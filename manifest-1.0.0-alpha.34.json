@@ -1,6 +1,6 @@
 {
   "version": "1.0.0-alpha.34",
-  "status": "controlled-test-candidate-not-validated",
+  "status": "published-experimental-controlled-test-not-validated",
   "source_repository": "celienbr/Surplus-PV",
   "source_branch": "work/alpha34",
   "source_commit": "b1ecafdb1041afe4b2c1df79972af1bb6a2fc935",
@@ -9,7 +9,7 @@
   "candidate_tree": "5d954a9da2cb33a7b1bb2e61eadcc70168855d7a",
   "architecture": "aarch64",
   "slug": "surplus_pv_diagnostic",
-  "publication_authorized": false,
+  "publication_authorized": true,
   "pi_installation_authorized": false,
   "physical_validation": false,
   "haos_aarch64_validation": false,
@@ -235,5 +235,8 @@
       "sha256": "5f265e28f14ec8e54e2f221177cd1afb22ff3b5725f304f8a1f504c73f8a7130",
       "mode": "0644"
     }
-  }
+  },
+  "publication_channel": "public-main-update-offer-for-controlled-test",
+  "publication_authorized_at_local_date": "2026-11-28",
+  "publication_scope": "Availability as a Home Assistant update for controlled test only; no Pi installation, physical operation, or safety acceptance by this publication"
 }
