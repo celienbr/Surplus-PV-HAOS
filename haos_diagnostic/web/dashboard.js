@@ -199,6 +199,34 @@ async function update(){
 $('expand-all').onclick=()=>{expanded=!expanded;document.querySelectorAll('#page-inputs details').forEach(e=>e.open=expanded);text('expand-all',expanded?'Masquer les détails':'Voir les détails des entrées');};
 window.surplusRefreshDashboard=update;
 let solarExpiry=null,solarBusy=false;
+const swissDateFormatter=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Zurich',
+ year:'numeric',month:'2-digit',day:'2-digit'});
+const swissDay=stamp=>swissDateFormatter.format(stamp);
+function nextSwissMidnight(now){
+ const day=swissDay(new Date(now));let low=now,high=now+27*3600000;
+ while(high-low>1){const mid=Math.floor((low+high)/2);
+  if(swissDay(new Date(mid))===day)low=mid;else high=mid;}
+ return high;
+}
+function renderSolarActual(pv){
+ const fresh=reading=>reading?.status==='OK' && isnum(reading.value) &&
+  Number.isFinite(Date.parse(reading.at||'')) && Date.parse(reading.at)<=Date.now()+2000 &&
+  Number.isFinite(Date.parse(reading.valid_until||'')) && Date.now()<=Date.parse(reading.valid_until);
+ const freshToday=reading=>fresh(reading) && swissDay(new Date(reading.at))===swissDay(new Date());
+ const power=fresh(pv.power)?watts(pv.power.value):'—';
+ const todayStale=pv.energy_today?.status==='STALE' ||
+  (pv.energy_today?.status==='OK' && !freshToday(pv.energy_today));
+ const today=freshToday(pv.energy_today)?kwh(pv.energy_today.value):todayStale?'— · périmée':'—';
+ text('solarman-power-detail',power);text('summary-pv-actual',power);
+ text('solarman-energy-detail',today);text('summary-pv-actual-today','Aujourd’hui : '+today);
+ text('summary-pv-actual-source',pv.source || pv.power?.source || 'Source indisponible');
+ const stale=pv.power?.status==='STALE' || (pv.power?.status==='OK' && !fresh(pv.power));
+ tag('solarman-tag',fresh(pv.power)?'ok':'bad',fresh(pv.power)?'Mesure disponible':stale?'Données périmées':'Indisponible');
+ const expiries=[fresh(pv.power)?pv.power:null,freshToday(pv.energy_today)?pv.energy_today:null]
+  .filter(Boolean).map(r=>Date.parse(r.valid_until));
+ if(freshToday(pv.energy_today))expiries.push(nextSwissMidnight(Date.now()));
+ return expiries;
+}
 async function updateSolarActual(){
  if(solarBusy)return;solarBusy=true;
  try{
@@ -206,22 +234,14 @@ async function updateSolarActual(){
   if(!response.ok)throw Error('HTTP '+response.status);
   const data=await response.json(),pv=data.pv_actual||{};
   clearTimeout(solarExpiry);
-  const fresh=reading=>reading?.status==='OK' && isnum(reading.value) &&
-   Number.isFinite(Date.parse(reading.at||'')) && Date.parse(reading.at)<=Date.now()+2000 &&
-   Number.isFinite(Date.parse(reading.valid_until||'')) && Date.now()<=Date.parse(reading.valid_until);
-  const power=fresh(pv.power)?watts(pv.power.value):'—';
-  const today=fresh(pv.energy_today)?kwh(pv.energy_today.value):'—';
-  text('solarman-power-detail',power);
-  text('solarman-energy-detail',today);
-  tag('solarman-tag',fresh(pv.power)?'ok':'bad',fresh(pv.power)?'Mesure disponible':'Indisponible');
-  const expiries=[pv.power,pv.energy_today].filter(fresh).map(r=>Date.parse(r.valid_until));
+  const expiries=renderSolarActual(pv);
   if(expiries.length)solarExpiry=setTimeout(()=>{
-   text('solarman-power-detail','—');text('solarman-energy-detail','—');
-   tag('solarman-tag','bad','Données périmées');updateSolarActual();
+   renderSolarActual(pv);updateSolarActual();
   },Math.max(10,Math.min(...expiries)-Date.now()+10));
  }catch(error){
   clearTimeout(solarExpiry);
-  text('solarman-power-detail','—');text('solarman-energy-detail','—');
+  renderSolarActual({});
+  text('summary-pv-actual-source','Source non vérifiable · connexion perdue');
   tag('solarman-tag','bad','Non vérifiable');
  }finally{solarBusy=false;}
 }

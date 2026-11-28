@@ -1,4 +1,4 @@
-# Surplus PV — Home Assistant OS 1.0.0-alpha.33
+# Surplus PV — Home Assistant OS 1.0.0-alpha.34 (recette contrôlée)
 
 Surplus PV utilise les mesures Home Assistant, les prévisions et le planificateur
 confort. Le GP8600 peut commander le chauffe-eau après configuration.
@@ -11,7 +11,7 @@ La puissance affichée est une demande, non une mesure physique.
 2. Dans Paramètres → Applications → Boutique, rechercher les mises à jour,
    ouvrir l'application Surplus PV existante et choisir Mettre à jour. Ne pas
    désinstaller l'application : son slug reste `surplus_pv_diagnostic`.
-3. Vérifier la version 1.0.0-alpha.33, les réglages de confort et les historiques.
+3. Vérifier la version 1.0.0-alpha.34, les réglages de confort et les historiques.
    Les bases SQLite et les préférences restent dans /data.
 
 Au démarrage, AUTO / Prévision est sélectionné et la chauffe reprend après

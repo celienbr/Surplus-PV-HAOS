@@ -84,24 +84,35 @@ class OutputControl:
         if self.energy_command is None or self.energy_command[0] != ma:
             self.energy_command = ma, datetime.now(timezone.utc)
 
-    def energy_estimate(self, max_age):
+    def energy_estimate(self, max_age, *, explain=False):
         with self.lock:
             state = self.snapshot()
             dac = state['dac']
             curve = self.power_curve
-            if (self.energy_command is None or self.error or self.auto_suspended
-                    or self.mode not in ('AUTO_REEL', 'MANUEL_REEL') or not self.enabled
-                    or not dac['ready'] or dac['driver'] != 'gp8600'
-                    or curve is None or not curve.validated
-                    or state['last_ack_age_s'] is None or state['last_ack_age_s'] > max_age):
-                return None
+            def unavailable(reason):
+                return (None, reason) if explain else None
+            if self.energy_command is None:
+                return unavailable('DAC_NO_CONFIRMED_COMMAND')
+            if self.error:
+                return unavailable('DAC_ERROR')
+            if self.auto_suspended:
+                return unavailable('DAC_AUTO_SUSPENDED')
+            if self.mode not in ('AUTO_REEL', 'MANUEL_REEL') or not self.enabled:
+                return unavailable('DAC_OUTPUT_NOT_ENABLED')
+            if not dac['ready'] or dac['driver'] != 'gp8600':
+                return unavailable('DAC_NOT_READY_OR_UNSUPPORTED')
+            if curve is None or not curve.validated:
+                return unavailable('DAC_CURVE_NOT_CONFIRMED')
+            if state['last_ack_age_s'] is None or state['last_ack_age_s'] > max_age:
+                return unavailable('DAC_ACK_ABSENT_OR_STALE')
             ma, changed_at = self.energy_command
             if ma != self.requested_ma or ma != dac.get('last_acknowledged_ma'):
-                return None
+                return unavailable('DAC_ACK_COMMAND_MISMATCH')
             watts = curve.power_for_current(ma)
             if watts is None:
-                return None
-            return watts, changed_at, 'estimated', (self.revision, changed_at)
+                return unavailable('DAC_CURVE_OUTSIDE_RANGE')
+            result = watts, changed_at, 'estimated', (self.revision, changed_at)
+            return (result, None) if explain else result
 
     def _temperature_ok(self, now):
         t = self.temperature

@@ -29,6 +29,7 @@ from .energy_dashboard import EnergyDashboard, live_grid
 from .comfort_energy import ZONE, daily_requested_estimate
 from .pv_actual import PVAcquisition, read_observation
 from .energy_balance import DailyEnergyBalance, synchronized_sample
+from .daily_comfort_goal import DailyComfortGoal
 from .gp8600 import make_dac, number
 from .output_control import OutputControl
 from .dac_calibration import CalibrationStore
@@ -399,9 +400,11 @@ class Diagnostic:
         self.balance_grid_epoch = 0
         self.balance_grid_direction = 0
         self.energy_balance = None
+        self.daily_comfort_goal = None
         if history_store is not None and self.options['pv_actual_power_entity']:
             try:
                 self.energy_balance = DailyEnergyBalance(history_store)
+                self.daily_comfort_goal = DailyComfortGoal(history_store)
             except (sqlite3.Error, OSError):
                 LOG.exception('Historique du bilan photovoltaïque indisponible')
         self._last_logged_status = None
@@ -456,6 +459,10 @@ class Diagnostic:
         generation = self.output.snapshot()['revision']
         meter_observation = None
         new_sample = False
+        meter_new_sample = False
+        meter_reports = ()
+        before_command = self.regulator.command_w
+        decision = None
         timing = None
         grid_generation = None
         temperature_invalid = False
@@ -621,6 +628,7 @@ class Diagnostic:
                 new_sample = meter_usable and (self._last_meter_reports is None or any(
                     fresh and current > previous for current, previous, fresh
                     in zip(meter_reports, self._last_meter_reports, meter_fresh)))
+                meter_new_sample = new_sample
                 if new_sample:
                     receipt = getattr(self.client, 'last_grid_read_stamp', None)
                     validated = time.monotonic_ns()
@@ -728,11 +736,16 @@ class Diagnostic:
                                                    target_export_w=reserve)
                     self.auto_applied = {**target, 'at': now.isoformat()}
                     if decision.state == 'AUTO_READY':
-                        surplus_command = decision.command_w if new_sample else old_command
-                        available = old_command - meter_w - reserve
-                        self.regulator.command_w = min(surplus_command, max(0, available))
+                        if new_sample:
+                            available = old_command - meter_w - reserve
+                            self.regulator.command_w = min(decision.command_w, max(0, available))
+                        else:
+                            # The thermal gate above must still run every cycle,
+                            # but one meter report must not drive repeated corrections.
+                            self.regulator.command_w = old_command
                         decision = Decision(self.regulator.command_w, decision.state,
-                                            'Automatic demand calculated from valid measurements')
+                                            'Automatic demand calculated from valid measurements' if new_sample
+                                            else 'Holding demand: no new meter report')
                     auto_calculated = True
                 if meter_usable:
                     self._last_meter_report = meter_report
@@ -916,6 +929,20 @@ class Diagnostic:
             self.comfort['backup_requested_w'] = (
                 self.latest['requested_boiler_w']
                 if self.latest['control_state'] == 'COMFORT_BACKUP' else 0)
+            self.latest['control_decision'] = {
+                'meter_report_at': [stamp.isoformat() for stamp in meter_reports],
+                'new_meter_sample': bool(meter_new_sample),
+                'meter_age_s': self.latest.get('meter_age_s'),
+                'meter_w': self.latest.get('meter_w'),
+                'coverage': self.latest.get('measurement_coverage'),
+                'mode': output['mode'], 'state': self.latest['control_state'],
+                'command_before_w': round(before_command),
+                'command_after_w': self.latest['requested_boiler_w'],
+                'reason': decision.explanation if decision is not None else self.latest.get('error'),
+                'dac_ack': (output.get('last_i2c') or {}).get('result'),
+                'heartbeat_state': self.heartbeat.snapshot().get('state'),
+                'alarms': {item['id']: item['state'] for item in self.alarms.snapshot()['alarms']},
+            }
             # Progress is a liveness report, not an aggregate sensor-health
             # flag. An invalid AUTO calculation has already been inhibited by
             # observe_auto; MANUEL does not depend on the grid meter at all.
@@ -1855,7 +1882,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.0.0-alpha.33",
+            "version": "1.0.0-alpha.34",
             "weather_toggle_token": self.weather_toggle_token,
             "read_only": False,
             "temperature_source": self.temperature_source,
@@ -1904,19 +1931,50 @@ class Diagnostic:
             grid_snapshot = {**self.latest, 'sensors': dict(self.sensor_diagnostics),
                              'balance_grid_epoch': self.balance_grid_epoch}
             command = None
-            if (meter is None and not self.dac_fault_latched and not self.resume_pending
-                    and grid_snapshot['control_state'] != 'COMFORT_BACKUP'):
-                heartbeat = self.heartbeat.snapshot()
-                if heartbeat['state'] == 'NORMAL' and heartbeat['driver'] == 'GPIO_REEL':
-                    command = self.output.energy_estimate(self.options['max_age_seconds'])
+            dac_reason = 'DAC_ESTIMATE_UNAVAILABLE'
+            if meter is None:
+                if self.dac_fault_latched:
+                    dac_reason = 'DAC_FAULT_LATCHED'
+                elif self.resume_pending:
+                    dac_reason = 'DAC_RECOVERY_PENDING'
+                elif grid_snapshot['control_state'] == 'COMFORT_BACKUP':
+                    dac_reason = 'DAC_COMFORT_BACKUP_NOT_ATTRIBUTABLE'
+                else:
+                    heartbeat = self.heartbeat.snapshot()
+                    if heartbeat['state'] != 'NORMAL' or heartbeat['driver'] != 'GPIO_REEL':
+                        dac_reason = 'HEARTBEAT_NOT_CONFIRMED'
+                    else:
+                        command, dac_reason = self.output.energy_estimate(
+                            self.options['max_age_seconds'], explain=True)
+        sample = None
         try:
             now = now or datetime.now(timezone.utc)
+            def reject(reason):
+                self.energy_balance.reject(dac_reason if reason == 'DAC_ESTIMATE_UNAVAILABLE'
+                                           and dac_reason else reason)
             sample = synchronized_sample(observations['power'], grid_snapshot, meter,
-                                         command, self.options, now)
+                                         command, self.options, now, reject)
             self.energy_balance.observe(sample)
         except (sqlite3.Error, OSError, ValueError):
+            sample = None
             self.energy_balance.previous = None
             LOG.exception('Écriture du bilan photovoltaïque impossible')
+        try:
+            # This display-only state must continue to advance even with no
+            # browser connected. It never participates in output decisions.
+            if self.daily_comfort_goal is not None and sample is not None:
+                with self.lock:
+                    with self.output.lock:
+                        temperature = self.output.temperature
+                        fresh = valid_boiler_temperature(temperature, now, self.output.max_age)
+                        water = temperature.value if fresh else None
+                    options = dict(self.options)
+                if water is not None:
+                    remaining = plan_comfort(options, now, water)['energy_needed_kwh']
+                    balance = self.energy_balance.daily(now)
+                    self.daily_comfort_goal.observe(now, options['weather_min_c'], water, remaining, balance)
+        except (sqlite3.Error, OSError, ValueError):
+            LOG.exception('Objectif quotidien de confort indisponible')
 
     def loop(self, stop: Event) -> None:
         while not stop.is_set():
@@ -2055,6 +2113,9 @@ def handler_factory(diag: Diagnostic):
                             data['production_through'] = today['at']
                     data['remaining_kwh'] = need
                     data['comfort_met'] = water is not None and water >= options['weather_min_c']
+                    daily_goal = getattr(diag, 'daily_comfort_goal', None)
+                    if daily_goal is not None:
+                        data.update(daily_goal.read(now, options['weather_min_c']))
                     data['reference_kwh'] = (data['provided_kwh'] + need
                         if data['provided_kwh'] is not None and need is not None else None)
                 except (ValueError, sqlite3.Error, OSError):
@@ -2194,10 +2255,12 @@ def handler_factory(diag: Diagnostic):
                     state = diag.snapshot()
                 if path == "/api/telemetry":
                     # Native HA REST sensors need no settings/session token.
+                    control_decision = state.get('control_decision')
                     state = {key: state[key] for key in (
                         "version", "read_only", "physical_outputs", "temperature_source",
                         "water_temperature_c", "updated_at", "status", "meter_w",
                         "requested_boiler_w", "control_state", "comfort")}
+                    state['control_decision'] = control_decision
                 body = json.dumps(state, ensure_ascii=False, allow_nan=False).encode("utf-8")
                 content_type = "application/json; charset=utf-8"
             else:

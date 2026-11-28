@@ -141,11 +141,13 @@
   }
 
   function render(data) {
-    el('ce-remaining').textContent = data.comfort_met ? 'Confort atteint' :
+    const dailyReached = data.daily_goal_reached === true;
+    const remaining = dailyReached ? 0 : data.remaining_kwh;
+    el('ce-remaining').textContent = dailyReached ? 'Objectif du jour atteint' : data.comfort_met ? 'Confort atteint' :
       valid(data.remaining_kwh) ? kwh(data.remaining_kwh) : '—';
-    el('ce-remaining-label').textContent = data.comfort_met ? '' :
+    el('ce-remaining-label').textContent = dailyReached || data.comfort_met ? '' :
       valid(data.remaining_kwh) ? 'à fournir' : 'Besoin restant indisponible';
-    el('ce-reference').textContent = kwh(data.reference_kwh);
+    el('ce-reference').textContent = kwh(valid(data.daily_goal_reference_kwh) ? data.daily_goal_reference_kwh : data.reference_kwh);
     el('ce-provided').textContent = kwh(data.provided_kwh);
     const split = matchesTotal(data.provided_kwh, data.pv_kwh, data.grid_kwh);
     const partial = !split &&
@@ -154,9 +156,9 @@
     const parts = split ? [['pv','Surplus PV',data.pv_kwh],['grid','Réseau',data.grid_kwh]] :
       partial ? [['pv','Surplus PV',data.covered_pv_kwh],['grid','Réseau',data.covered_grid_kwh]] :
       [['unknown','Déjà fournis',data.provided_kwh], ['pv','Surplus PV',null], ['grid','Réseau',null]];
-    if (!partial && valid(data.remaining_kwh)) parts.push(['rest','À fournir',data.remaining_kwh]);
+    if (!partial && valid(remaining)) parts.push(['rest','À fournir',remaining]);
     const denominator = partial ? data.covered_provided_kwh :
-      valid(data.remaining_kwh) ? data.reference_kwh : data.provided_kwh;
+      dailyReached ? data.provided_kwh : valid(remaining) ? data.reference_kwh : data.provided_kwh;
     draw(el('ce-bar'), el('ce-legend'), parts, denominator);
     el('ce-status').textContent = partial ? 'Sur les périodes couvertes · ' + kwh(data.covered_provided_kwh) :
       split ? '' : 'Répartition indisponible';

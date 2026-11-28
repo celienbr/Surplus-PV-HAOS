@@ -1,3 +1,15 @@
+# 1.0.0-alpha.34 — candidat de recette, sans acceptation d'installation en charge
+
+- Résumé Solarman synchronisé et valeurs journalières périmées rejetées à minuit suisse.
+- Jauge de confort journalier mémorisée à partir de bilans énergétiques complets vérifiés.
+- Diagnostics supplémentaires des rejets de bilan, du DAC et du heartbeat.
+- Commande AUTO corrigée pour ne pas réagir plusieurs fois au même rapport réseau.
+- Étude de stratégies de régulation et scénarios synthétiques supplémentaires.
+- **Réserves ouvertes :** cause réelle de la couverture à 0 minute inconnue ; AUTO
+  peut augmenter l'import simulé ; recette d'installation/Ingress sur Supervisor HAOS
+  incomplète ; pas de validation de chauffe physique.
+- **Usage : essai contrôlé uniquement ; ne pas alimenter la puissance du boiler.**
+
 # 1.0.0-alpha.33
 
 - Barre photovoltaïque visible avec une répartition indisponible.

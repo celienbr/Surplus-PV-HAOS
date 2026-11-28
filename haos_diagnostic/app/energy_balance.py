@@ -4,6 +4,8 @@ from datetime import datetime, timedelta, timezone
 import json
 from math import isfinite
 import sqlite3
+from collections import Counter
+from threading import Lock
 
 from .comfort_energy import ZONE, MAX_GAP
 from .energy_dashboard import live_grid
@@ -24,43 +26,49 @@ def allocate(pv, grid, boiler):
     return other_pv, solar, boiler - solar, injection
 
 
-def synchronized_sample(pv, grid, meter, command, options, now):
-    if not options['pv_self_consumption_topology_verified'] or pv['status'] != 'OK':
+def synchronized_sample(pv, grid, meter, command, options, now, reject=None):
+    def rejected(reason):
+        if reject is not None:
+            reject(reason)
         return None
+    if not options['pv_self_consumption_topology_verified']:
+        return rejected('TOPOLOGY_UNVERIFIED')
+    if pv['status'] != 'OK':
+        return rejected('PV_INVALID_OR_STALE')
     live = live_grid(grid, options['max_age_seconds'], now)
     if live['status'] != 'OK' or live['coverage'] != 'TWO_RECENT':
-        return None
+        return rejected('GRID_NOT_TWO_RECENT')
     sensors = grid.get('sensors', {})
     try:
         if now > parse_time(pv['valid_until']):
-            return None
+            return rejected('PV_STALE')
         reports = [parse_time(pv['at'])]
         pi, po = sensors.get('pi') or {}, sensors.get('po') or {}
         reports.extend(parse_time(channel['reported_at']) for channel in (pi, po))
         grid_w = 1000 * (pi['kw'] - po['kw'])
         if (pi['kw'] > 0 and po['kw'] > 0) or round(grid_w) != live['grid_w']:
-            return None
+            return rejected('GRID_INCONSISTENT')
         if not (0 <= (now - min(reports[1:])).total_seconds() <= options['max_age_seconds']
                 and max(reports) <= now):
-            return None
+            return rejected('GRID_STALE_OR_FUTURE')
         if meter is not None:
             if meter['status'] != 'OK' or now > parse_time(meter['valid_until']):
-                return None
+                return rejected('BOILER_METER_INVALID')
             reports.append(parse_time(meter['at']))
             watts, source, revision = meter['value'], 'measured', None
         else:
             if command is None:
-                return None
+                return rejected('DAC_ESTIMATE_UNAVAILABLE')
             watts, changed_at, source, revision = command
             if changed_at >= min(reports):
-                return None
+                return rejected('COMMAND_CHANGED_AFTER_REPORT')
         if (max(reports) - min(reports)).total_seconds() > SYNC_SECONDS or max(reports) > now:
-            return None
+            return rejected('CLOCK_SKEW')
     except (ValueError, TypeError, KeyError):
-        return None
+        return rejected('INVALID_OBSERVATION')
     parts = allocate(pv['value'], grid_w, watts)
     if parts is None:
-        return None
+        return rejected('BALANCE_INCONSISTENT')
     return max(reports), tuple(reports), parts, source, revision, grid['balance_grid_epoch'], grid_w
 
 
@@ -70,11 +78,17 @@ class DailyEnergyBalance:
     def __init__(self, store):
         self.store = store
         self.previous = None
+        self._diagnostic_lock = Lock()
+        self._diagnostic_counts = Counter()
         with store.lock, store.db:
             store.db.execute('''CREATE TABLE IF NOT EXISTS daily_energy_balance_v1(
                 end_at TEXT PRIMARY KEY, start_at TEXT NOT NULL,
                 other_pv TEXT NOT NULL, solar_boiler TEXT NOT NULL,
                 grid_boiler TEXT NOT NULL, injection TEXT NOT NULL, source TEXT NOT NULL)''')
+
+    def reject(self, reason):
+        with self._diagnostic_lock:
+            self._diagnostic_counts[reason] = min(1000000, self._diagnostic_counts[reason] + 1)
 
     def observe(self, sample):
         previous = self.previous
@@ -84,24 +98,35 @@ class DailyEnergyBalance:
         end, reports, parts, source, revision, epoch, grid = sample
         start, old_reports, old_parts, old_source, old_revision, old_epoch, old_grid = previous
         if old_reports == reports and (old_source, old_revision, old_epoch) == (source, revision, epoch):
+            self.reject('TIMESTAMPS_UNCHANGED')
             return
-        if (not 0 < (end - start).total_seconds() <= MAX_GAP
-                or not all(after > before for after, before in zip(reports, old_reports))
-                or (source, revision, epoch) != (old_source, old_revision, old_epoch)
-                or grid * old_grid < 0):
+        if not 0 < (end - start).total_seconds() <= MAX_GAP:
+            self.reject('INTERVAL_INVALID_OR_TOO_LONG')
+            return
+        if not all(after > before for after, before in zip(reports, old_reports)):
+            self.reject('TIMESTAMP_NOT_ADVANCING')
+            return
+        if (source, revision) != (old_source, old_revision):
+            self.reject('COMMAND_OR_SOURCE_CHANGED')
+            return
+        if epoch != old_epoch or grid * old_grid < 0:
+            self.reject('GRID_DIRECTION_OR_EPOCH_CHANGED')
             return
 
         # Linear interpolation also allows exact clipping at Swiss midnight.
         # Store endpoint powers together so daylight-saving days use elapsed UTC seconds.
         with self.store.lock, self.store.db:
-            self.store.db.execute('''INSERT OR IGNORE INTO daily_energy_balance_v1
+            cursor = self.store.db.execute('''INSERT OR IGNORE INTO daily_energy_balance_v1
                 VALUES(?,?,?,?,?,?,?)''', (end.isoformat(), start.isoformat(),
                     *(json.dumps([a, b]) for a, b in zip(old_parts, parts)), source))
+        self.reject('INTERVAL_ACCEPTED' if cursor.rowcount else 'INTERVAL_DUPLICATE')
 
     def daily(self, now):
         start = now.astimezone(ZONE).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
         result = {'balance_status': 'Couverture incomplète', 'balance_through': None,
                   'balance_covered_seconds': 0}
+        with self._diagnostic_lock:
+            result['balance_diagnostics_since_start'] = dict(self._diagnostic_counts)
         latest = self.previous
         with closing(sqlite3.connect(self.store.path.absolute().as_uri() + '?mode=ro',
                                      uri=True, timeout=5)) as db:
