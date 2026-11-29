@@ -1,20 +1,20 @@
-# Surplus PV — Home Assistant OS 1.0.0-alpha.38 (diagnostic de répartition)
+# Surplus PV — Home Assistant OS 1.0.0-alpha.39 (répartition PV/boiler)
 
 Surplus PV utilise les mesures Home Assistant, les prévisions et le planificateur
 confort. Le GP8600 peut commander le chauffe-eau après configuration.
 La puissance affichée est une demande, non une mesure physique.
 
-## Mise à jour depuis Alpha.37
+## Mise à jour depuis Alpha.38 (ou Alpha.37)
 
 1. Dans Paramètres → Système → Sauvegardes, sauvegarder l'application et ses
    données ; conserver une copie de la sauvegarde hors du Raspberry Pi.
 2. Dans Paramètres → Applications → Boutique, rechercher les mises à jour,
    ouvrir l'application Surplus PV existante et choisir Mettre à jour. Ne pas
    désinstaller l'application : son slug reste `surplus_pv_diagnostic`.
-3. Vérifier la version 1.0.0-alpha.38, les réglages de confort et les historiques.
+3. Vérifier la version 1.0.0-alpha.39, les réglages de confort et les historiques.
    Les bases SQLite et les préférences restent dans /data.
 
-**Nouveau diagnostic Alpha.38 :** dans « Affichage : Diagnostic », le panneau
+**Correction Alpha.39 :** dans « Affichage : Diagnostic », le panneau
 « Bilan PV — diagnostic de répartition » est visible sous « Production
 photovoltaïque ». Il indique : couverture depuis minuit (Europe/Zurich),
 intervalles acceptés et refusés, écart d'horodatage des rapports PV/Pi/Po
@@ -22,10 +22,27 @@ intervalles acceptés et refusés, écart d'horodatage des rapports PV/Pi/Po
 motifs détaillés de rejet. Les compteurs de refus redémarrent à zéro quand
 l'application redémarre, mais les périodes valides restent dans SQLite.
 Après quelques minutes, utiliser « Copier le diagnostic (sans jeton) » et
-transmettre seulement ce résultat pour identifier la cause réelle de #85.
+transmettre seulement ce résultat pour vérifier la correction de #85.
 Une capture d'écran du panneau est possible si le navigateur refuse la copie.
 Ne pas envoyer le résultat intégral de `/api/status`, qui peut contenir un
 jeton de commande. Le bouton de copie de ce panneau n'en contient pas.
+
+Avec Po frais et Pi affiché à zéro mais non republié, la répartition peut
+désormais utiliser le zéro de la direction inactive *sous condition* d'un
+rapport gPlugK valide. Le panneau affiche l'écart des rapports utiles :
+il exclut le vieux zéro déduit ; le JSON copié conserve aussi l'écart brut
+`raw_report_spread_seconds`. Avec un changement de commande DAC confirmé au
+milieu de l'intervalle, la couverture commence au plus tôt à l'ACK et la
+portion antérieure reste perdue ; une transition incertaine reste rejetée.
+Ni le zéro déduit ni un ACK DAC ne mesurent physiquement la puissance du
+boiler. La provenance indique l'estimation et, si applicable, `ONE_RECENT`.
+
+**À vérifier sur le Pi après mise à jour :** laisser le système produire
+quelques intervalles successifs, vérifier que « Intervalles acceptés » augmente,
+que « Couverture du jour » progresse, puis que la répartition s'affiche avec
+une provenance et des valeurs plausibles. Copier le diagnostic sans jeton.
+Si la couverture reste à zéro, relever les motifs de rejet et ne pas désactiver
+les gardes. Sans constat terrain, #85 reste ouvert.
 
 **Compatibilité :** aucun réglage ni valeur de puissance ne change par cette
 mise à jour. La correction fine Alpha.37 et les rampes enregistrées sont
@@ -36,7 +53,7 @@ Le propriétaire a signalé le 29.11.2026 ses vérifications de sécurité et le
 bon fonctionnement du boiler raccordé. Ce retour est conservé sans prétendre
 qu'une validation indépendante de conformité a été reçue ici.
 
-Alpha.38 conserve les limites de rampe par défaut de 1 000 W en montée et
+Alpha.39 conserve les limites de rampe par défaut de 1 000 W en montée et
 3 000 W en descente par nouveau relevé gPlugK, ainsi que la bande morte fine
 réglable héritée d'Alpha.37 (40 W par défaut). Dans **Affichage : Diagnostic**,
 le panneau « Rampe AUTO » permet

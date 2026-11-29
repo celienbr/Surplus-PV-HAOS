@@ -46,7 +46,7 @@ def synchronized_sample(pv, grid, meter, command, options, now, reject=None):
     if pv['status'] != 'OK':
         return rejected('PV_INVALID_OR_STALE')
     live = live_grid(grid, options['max_age_seconds'], now)
-    if live['status'] != 'OK' or live['coverage'] != 'TWO_RECENT':
+    if live['status'] != 'OK' or live['coverage'] not in ('TWO_RECENT', 'ONE_RECENT'):
         return rejected('GRID_NOT_TWO_RECENT')
     sensors = grid.get('sensors', {})
     try:
@@ -54,7 +54,25 @@ def synchronized_sample(pv, grid, meter, command, options, now, reject=None):
             return rejected('PV_STALE')
         reports = [parse_time(pv['at'])]
         pi, po = sensors.get('pi') or {}, sensors.get('po') or {}
-        reports.extend(parse_time(channel['reported_at']) for channel in (pi, po))
+        pi_w, po_w = pi['kw'], po['kw']
+        if not all(isinstance(value, (int, float)) and not isinstance(value, bool)
+                   and isfinite(value) and value >= 0 for value in (pi_w, po_w)):
+            return rejected('GRID_INCONSISTENT')
+        if live['coverage'] == 'TWO_RECENT':
+            # The live-grid gate has already certified TWO_RECENT. Preserve
+            # historical snapshots where per-channel health is not present.
+            reports.extend(parse_time(channel['reported_at']) for channel in (pi, po))
+        elif po.get('health') == 'FRESH' and pi.get('health') == 'STALE' and pi_w == 0:
+            # gPlugK directions are exclusive: Po>0 implies Pi=0, even if
+            # Home Assistant did not republish the inactive zero. Do NOT use
+            # its old timestamp as a new measurement or as a sync anchor.
+            active = parse_time(po['reported_at'])
+            reports.extend((active, active))
+        elif pi.get('health') == 'FRESH' and po.get('health') == 'STALE' and po_w == 0:
+            active = parse_time(pi['reported_at'])
+            reports.extend((active, active))
+        else:
+            return rejected('GRID_INACTIVE_DIRECTION_UNVERIFIED')
         grid_w = 1000 * (pi['kw'] - po['kw'])
         if (pi['kw'] > 0 and po['kw'] > 0) or round(grid_w) != live['grid_w']:
             return rejected('GRID_INCONSISTENT')
@@ -70,7 +88,10 @@ def synchronized_sample(pv, grid, meter, command, options, now, reject=None):
             if command is None:
                 return rejected('DAC_ESTIMATE_UNAVAILABLE')
             watts, changed_at, source, revision = command
-            if changed_at >= min(reports):
+            # Require a post-ACK grid report: a newer PV report alone cannot
+            # prove that the commanded boiler load was reflected on the grid.
+            # A transition inside the window is clipped later.
+            if changed_at >= max(reports[1:3]):
                 return rejected('COMMAND_CHANGED_AFTER_REPORT')
         if (max(reports) - min(reports)).total_seconds() > SYNC_SECONDS or max(reports) > now:
             return rejected('CLOCK_SKEW')
@@ -79,7 +100,11 @@ def synchronized_sample(pv, grid, meter, command, options, now, reject=None):
     parts = allocate(pv['value'], grid_w, watts)
     if parts is None:
         return rejected('BALANCE_INCONSISTENT')
-    return max(reports), tuple(reports), parts, source, revision, grid['balance_grid_epoch'], grid_w
+    metadata = {'coverage': live['coverage'], 'pv_w': pv['value'],
+                'boiler_w': watts, 'command_changed_at': (
+                    changed_at.isoformat() if source == 'estimated' else None)}
+    return (max(reports), tuple(reports), parts, source, revision,
+            grid['balance_grid_epoch'], grid_w, metadata)
 
 
 class DailyEnergyBalance:
@@ -131,6 +156,21 @@ class DailyEnergyBalance:
             'boiler': boiler,
         }
         report_times = [snapshot[key]['reported_at'] for key in ('pv', 'pi', 'po')]
+        # Keep both the raw three-source spread and the effective synchronous
+        # spread: an unchanged zero on the inactive gPlugK direction is not a
+        # second fresh observation and must not skew the acceptance display.
+        snapshot['raw_report_spread_seconds'] = (
+            round((max(parse_time(at) for at in report_times) -
+                   min(parse_time(at) for at in report_times)).total_seconds(), 1)
+            if all(report_times) else None)
+        if snapshot['grid_coverage'] == 'ONE_RECENT':
+            pi_data, po_data = sensors.get('pi') or {}, sensors.get('po') or {}
+            if (pi_data.get('health') == 'FRESH' and po_data.get('health') == 'STALE'
+                    and po_data.get('kw') == 0):
+                report_times = [snapshot['pv']['reported_at'], snapshot['pi']['reported_at']]
+            elif (po_data.get('health') == 'FRESH' and pi_data.get('health') == 'STALE'
+                    and pi_data.get('kw') == 0):
+                report_times = [snapshot['pv']['reported_at'], snapshot['po']['reported_at']]
         if meter is not None:
             report_times.append(boiler['reported_at'])
         snapshot['report_spread_seconds'] = (
@@ -150,30 +190,68 @@ class DailyEnergyBalance:
                         'reason': 'WAITING_NEXT_SAMPLE',
                         'at': (self._diagnostic_inputs or {}).get('checked_at')}
             return
-        end, reports, parts, source, revision, epoch, grid = sample
-        start, old_reports, old_parts, old_source, old_revision, old_epoch, old_grid = previous
+        end, reports, parts, source, revision, epoch, grid = sample[:7]
+        metadata = sample[7] if len(sample) > 7 else {}
+        start, old_reports, old_parts, old_source, old_revision, old_epoch, old_grid = previous[:7]
+        old_metadata = previous[7] if len(previous) > 7 else {}
         if old_reports == reports and (old_source, old_revision, old_epoch) == (source, revision, epoch):
             self.reject('TIMESTAMPS_UNCHANGED')
             return
         if not 0 < (end - start).total_seconds() <= MAX_GAP:
             self.reject('INTERVAL_INVALID_OR_TOO_LONG')
             return
-        if not all(after > before for after, before in zip(reports, old_reports)):
+        if len(reports) != len(old_reports) or not all(
+                after > before for after, before in zip(reports, old_reports)):
             self.reject('TIMESTAMP_NOT_ADVANCING')
             return
-        if (source, revision) != (old_source, old_revision):
+        if source != old_source:
             self.reject('COMMAND_OR_SOURCE_CHANGED')
             return
         if epoch != old_epoch or grid * old_grid < 0:
             self.reject('GRID_DIRECTION_OR_EPOCH_CHANGED')
             return
 
+        left, left_parts = start, old_parts
+        if revision != old_revision:
+            # The current DAC ACK gives a reliable bound for the *last*
+            # command only. Earlier transitions may have occurred, so discard
+            # the prefix and integrate only after that ACK, never across it.
+            if (source != 'estimated' or not isinstance(revision, tuple)
+                    or not isinstance(old_revision, tuple) or
+                    len(revision) != 2 or len(old_revision) != 2 or
+                    revision[0] != old_revision[0]):
+                self.reject('COMMAND_OR_SOURCE_CHANGED')
+                return
+            try:
+                changed_at = revision[1]
+                if not start < changed_at < end:
+                    raise ValueError('Command transition cannot be clipped')
+                fraction = (changed_at-start)/(end-start)
+                old_pv = sum(old_parts[i] for i in (0, 1, 3))
+                new_pv = metadata['pv_w']
+                new_boiler = metadata['boiler_w']
+                pv_at = old_pv + (new_pv-old_pv)*fraction
+                grid_at = old_grid + (grid-old_grid)*fraction
+                left_parts = allocate(pv_at, grid_at, new_boiler)
+                if left_parts is None:
+                    raise ValueError('Invalid interpolated transition')
+            except (ValueError, TypeError, KeyError, ZeroDivisionError):
+                self.reject('COMMAND_TRANSITION_UNCOVERED')
+                return
+            left = changed_at
+
+        # A one-direction zero inference is never presented as two fresh
+        # measurements. Keep its provenance in the existing source column.
+        inferred_zero = ('ONE_RECENT' in (metadata.get('coverage'),
+                                          old_metadata.get('coverage')))
+        stored_source = source + ('_derived_zero' if inferred_zero else '')
+
         # Linear interpolation also allows exact clipping at Swiss midnight.
         # Store endpoint powers together so daylight-saving days use elapsed UTC seconds.
         with self.store.lock, self.store.db:
             cursor = self.store.db.execute('''INSERT OR IGNORE INTO daily_energy_balance_v1
-                VALUES(?,?,?,?,?,?,?)''', (end.isoformat(), start.isoformat(),
-                    *(json.dumps([a, b]) for a, b in zip(old_parts, parts)), source))
+                VALUES(?,?,?,?,?,?,?)''', (end.isoformat(), left.isoformat(),
+                    *(json.dumps([a, b]) for a, b in zip(left_parts, parts)), stored_source))
         self.reject('INTERVAL_ACCEPTED' if cursor.rowcount else 'INTERVAL_DUPLICATE')
 
     def daily(self, now):
@@ -200,6 +278,7 @@ class DailyEnergyBalance:
         cursor = start
         continuous = True
         estimated = False
+        inferred_zero = False
         first = None
         for end_at, start_at, *values in rows:
             left, right = parse_time(start_at), parse_time(end_at)
@@ -215,7 +294,8 @@ class DailyEnergyBalance:
             for index, pair in enumerate(values[:4]):
                 a, b = json.loads(pair)
                 totals[index] += (a + (b-a)*fraction + b)/2 * width/3600000
-            estimated |= values[4] != 'measured'
+            estimated |= values[4].startswith('estimated')
+            inferred_zero |= values[4].endswith('_derived_zero')
             cursor = right
         if cursor > start:
             result['balance_through'] = cursor.isoformat()
@@ -224,16 +304,20 @@ class DailyEnergyBalance:
             result.update(covered_provided_kwh=solar + grid, covered_pv_kwh=solar,
                           covered_grid_kwh=grid, covered_production_kwh=other + solar + injection,
                           covered_other_pv_kwh=other, covered_injection_kwh=injection,
-                          balance_source='Commande DAC confirmée et étalonnée (estimation)' if estimated
-                          else 'Mesure dédiée du boiler')
+                          balance_source=('Commande DAC confirmée et étalonnée (estimation)'
+                                          if estimated else 'Mesure dédiée du boiler') +
+                          (' · zéro du canal réseau inactif déduit (ONE_RECENT)'
+                           if inferred_zero else ''))
         complete = (continuous and latest is not None and cursor == latest[0]
                     and cursor > start and now - cursor <= timedelta(seconds=MAX_GAP))
         result['balance_complete'] = complete
         if complete:
             other, solar, grid, injection = totals
             result.update(balance_status='Couverture complète jusqu’au dernier relevé',
-                          balance_source='Commande DAC confirmée et étalonnée (estimation)' if estimated
-                          else 'Mesure dédiée du boiler',
+                          balance_source=('Commande DAC confirmée et étalonnée (estimation)'
+                                          if estimated else 'Mesure dédiée du boiler') +
+                          (' · zéro du canal réseau inactif déduit (ONE_RECENT)'
+                           if inferred_zero else ''),
                           provided_kwh=solar + grid, pv_kwh=solar, grid_kwh=grid,
                           production_kwh=other + solar + injection, other_pv_kwh=other,
                           injection_kwh=injection, through=cursor.isoformat())

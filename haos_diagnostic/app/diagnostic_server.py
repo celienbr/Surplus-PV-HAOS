@@ -603,7 +603,11 @@ class Diagnostic:
                     grid_generation = None
                     self.alarms.observe('A004', 'DEFAUT', now)
 
-                if measurement_status != 'OK' or measurement_coverage != 'TWO_RECENT' or meter_w is None:
+                # Historical energy-balance epoch only. A valid ONE_RECENT
+                # reading with the other direction confirmed zero is not a
+                # loss of network direction, and must not erase attribution
+                # continuity. The regulator's safeguards remain below.
+                if measurement_status != 'OK' or meter_w is None:
                     self.balance_grid_epoch += 1
                 elif meter_w:
                     direction = 1 if meter_w > 0 else -1

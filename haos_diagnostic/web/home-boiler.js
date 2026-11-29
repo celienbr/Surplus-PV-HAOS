@@ -119,7 +119,8 @@
     TOPOLOGY_UNVERIFIED:'Topologie de l’autoconsommation non confirmée',
     PV_INVALID_OR_STALE:'Production PV absente, invalide ou périmée',
     PV_STALE:'Dernier rapport PV trop ancien',
-    GRID_NOT_TWO_RECENT:'Les deux canaux Pi et Po ne sont pas récents',
+    GRID_NOT_TWO_RECENT:'Aucune combinaison Pi/Po récente et exploitable',
+    GRID_INACTIVE_DIRECTION_UNVERIFIED:'Le canal Pi/Po inactif ne confirme pas une valeur nulle',
     GRID_INCONSISTENT:'Mesures Pi/Po incompatibles avec le bilan réseau',
     GRID_STALE_OR_FUTURE:'Rapport gPlugK périmé ou situé dans le futur',
     BOILER_METER_INVALID:'Compteur dédié du boiler non valide',
@@ -145,6 +146,7 @@
     TIMESTAMP_NOT_ADVANCING:'Un horodatage ne progresse pas',
     INTERVAL_INVALID_OR_TOO_LONG:'Intervalle nul, inversé ou supérieur à 180 secondes',
     COMMAND_OR_SOURCE_CHANGED:'Transition de commande ou de source boiler',
+    COMMAND_TRANSITION_UNCOVERED:'Transition DAC hors période calculable : intervalle écarté',
     GRID_DIRECTION_OR_EPOCH_CHANGED:'Transition import/export ou nouvelle période réseau',
     INTERVAL_DUPLICATE:'Intervalle déjà enregistré',
     INTERVAL_ACCEPTED:'Intervalle accepté',
@@ -169,7 +171,8 @@
     el('balance-diag-rejected').textContent = String(rejected);
     el('balance-diag-spread').textContent = typeof spread === 'number' && Number.isFinite(spread) ?
       spread.toLocaleString('fr-CH', {maximumFractionDigits:1}) + ' s' : '—';
-    el('balance-diag-summary').textContent = data.balance_status || 'Service du bilan non disponible.';
+    el('balance-diag-summary').textContent = (data.balance_status || 'Service du bilan non disponible.') +
+      (data.balance_source ? ' · '+data.balance_source : '');
     el('balance-diag-dominant').textContent = totals.length ?
       'Motif de refus le plus fréquent : ' + (rejectLabels[totals[0][0]] || totals[0][0]) +
       ' (' + totals[0][1] + ' fois depuis le démarrage).' :

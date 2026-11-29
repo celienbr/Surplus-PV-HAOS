@@ -1,3 +1,19 @@
+# 1.0.0-alpha.39 — correction prudente du bilan énergétique PV/boiler
+
+- #85 : couvre les périodes avec `ONE_RECENT` lorsque le canal Pi ou Po inactif
+  est explicitement à 0 kW et que le sens actif, récent, est cohérent ; pas de
+  simulation d'un nouvel horodatage sur le canal inactif.
+- Évite de réinitialiser la période du seul historique de bilan sur un
+  `ONE_RECENT` valide. Le contrôle de régulation conserve ses propres gardes.
+- Après un changement de consigne DAC confirmé, coupe l'intervalle à l'ACK,
+  et n'attribue que la partie postérieure, interpolée, si les bornes sont
+  cohérentes ; sinon le motif de rejet reste explicite.
+- Les périodes couvertes distinguent estimation DAC et zéro réseau déduit ;
+  le diagnostic présente l'écart temporel utile et conserve l'écart brut.
+- Tests automatisés et revue en simulation seulement ; aucun essai matériel
+  exécuté, aucune modification de consigne, rampe, confort ou interverrouillage.
+  La validation HAOS aarch64 et les réserves documentaires restent ouvertes.
+
 # 1.0.0-alpha.38 — diagnostic de répartition PV, sans changement de régulation
 
 - Issue #85 : panneau visible seulement en mode Diagnostic, sous les deux
