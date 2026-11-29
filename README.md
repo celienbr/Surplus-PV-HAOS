@@ -1,7 +1,7 @@
 # Surplus PV — Canal de distribution Home Assistant OS
 
-Version 1.0.0-alpha.40 — rapprochement historique des relevés PV, réseau et DAC,
-sur la base d'Alpha.39, sans changement de régulation ni de commande physique.
+Version 1.0.0-alpha.41 — diagnostic chiffré des refus du bilan PV/boiler,
+sur la base d'Alpha.40, sans changement de régulation ni de commande physique.
 Le propriétaire a confirmé le 29.11.2026 que la régulation fonctionnait, que le
 boiler était raccordé et que ses vérifications de sécurité avaient été effectuées.
 Ce retour d'exploitation ne remplace pas les justificatifs de conformité à
@@ -13,6 +13,15 @@ Pour une application déjà installée depuis ce dépôt, utiliser Mettre à jou
 après sauvegarde, sans réinstallation. Lire haos_diagnostic/DOCS.md pour la
 sauvegarde, les vérifications et le retour arrière. Les anciennes installations
 locales ne sont pas à migrer dans le cadre de cette livraison.
+
+Alpha.41 ajoute dans le panneau Diagnostic les watts PV, Pi, Po, réseau signé,
+boiler (estimé DAC ou mesuré), autres usages et injection du dernier refus
+`BALANCE_INCONSISTENT`, avec la date et l'inégalité observée. L'affichage et
+la copie sans jeton n'assouplissent aucun garde du bilan. Avec le constat
+terrain Alpha.40 (31 rejets de cohérence sur 38, synchronisation 9,8 s/30 s),
+ces mesures permettront d'isoler la cause avant tout correctif. Statut
+**développé / simulé**, vérification HAOS aarch64 nécessaire ; retour Alpha.40
+par sauvegarde complète de `/data`.
 
 Alpha.40 conserve les rampes asymétriques réglées en Alpha.36 et la
 correction fine près de la cible d'injection réseau (40 W de bande morte,

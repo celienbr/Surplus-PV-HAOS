@@ -32,6 +32,21 @@
       <dt>Boiler</dt><dd id="balance-diag-boiler">—</dd>
     </dl>
   </details>
+  <details open>
+    <summary>Puissances du dernier bilan incohérent (W)</summary>
+    <p id="balance-diag-power-at" class="note">Aucun bilan incohérent chiffré depuis ce démarrage.</p>
+    <dl class="balance-diag-sources">
+      <dt>PV Solarman</dt><dd id="balance-diag-power-pv">—</dd>
+      <dt>Import Pi (gPlugK)</dt><dd id="balance-diag-power-pi">—</dd>
+      <dt>Injection Po (gPlugK)</dt><dd id="balance-diag-power-po">—</dd>
+      <dt>Réseau signé Pi − Po</dt><dd id="balance-diag-power-grid">—</dd>
+      <dt>Boiler</dt><dd id="balance-diag-power-boiler">—</dd>
+      <dt>Autres usages = PV + Pi − Po − boiler</dt><dd id="balance-diag-power-other">—</dd>
+      <dt>Injection calculée = max(Po − Pi, 0)</dt><dd id="balance-diag-power-injection">—</dd>
+    </dl>
+    <p id="balance-diag-power-reason" class="balance-diag-highlight">En attente de valeurs comparables.</p>
+    <p class="note">Les valeurs proviennent du même essai de bilan, avec leurs dates ci-dessus. La puissance du boiler peut être une <strong>estimation par commande DAC</strong>, pas une mesure électrique. Aucun seuil de cohérence n'est modifié.</p>
+  </details>
   <details>
     <summary>Tous les motifs de rejet et leurs nombres</summary>
     <ol id="balance-diag-reasons" class="balance-diag-reasons"><li>En attente des premières acquisitions.</li></ol>

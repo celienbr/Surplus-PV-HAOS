@@ -1,18 +1,29 @@
-# Surplus PV — Home Assistant OS 1.0.0-alpha.40 (répartition PV/boiler)
+# Surplus PV — Home Assistant OS 1.0.0-alpha.41 (diagnostic en watts)
 
 Surplus PV utilise les mesures Home Assistant, les prévisions et le planificateur
 confort. Le GP8600 peut commander le chauffe-eau après configuration.
 La puissance affichée est une demande, non une mesure physique.
 
-## Mise à jour depuis Alpha.39
+## Mise à jour depuis Alpha.40
 
 1. Dans Paramètres → Système → Sauvegardes, sauvegarder l'application et ses
    données ; conserver une copie de la sauvegarde hors du Raspberry Pi.
 2. Dans Paramètres → Applications → Boutique, rechercher les mises à jour,
    ouvrir l'application Surplus PV existante et choisir Mettre à jour. Ne pas
    désinstaller l'application : son slug reste `surplus_pv_diagnostic`.
-3. Vérifier la version 1.0.0-alpha.40, les réglages de confort et les historiques.
+3. Vérifier la version 1.0.0-alpha.41, les réglages de confort et les historiques.
    Les bases SQLite et les préférences restent dans /data.
+
+**Nouveauté Alpha.41 :** sous le bilan PV en affichage Diagnostic, un bloc
+« Puissances du dernier bilan incohérent (W) » affiche les watts PV, Pi, Po,
+boiler et le calcul explicite des autres usages. Il identifie une valeur
+négative pour les autres usages ou une injection supérieure à la production PV
+au moment du rejet `BALANCE_INCONSISTENT`. Le bouton de copie sans jeton inclut
+ces chiffres pour faciliter l'analyse du périmètre des mesures et du DAC.
+Le boiler reste **estimé** si aucun compteur dédié n'est configuré.
+Le logiciel conserve exactement les refus Alpha.40 : aucune hausse de
+tolérance, aucune commande supplémentaire et aucun réglage modifié.
+Consulter DOCS.md pour le retour arrière vers Alpha.40 après sauvegarde /data.
 
 **Nouveauté Alpha.40 :** le bilan utilise une copie de la commande DAC confirmée
 qui était active **avant** la correction AUTO déclenchée par un nouveau relevé

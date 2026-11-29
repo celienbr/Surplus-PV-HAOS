@@ -1,3 +1,24 @@
+# 1.0.0-alpha.41 — diagnostic chiffré des bilans énergétiques incohérents
+
+- #85 : constat propriétaire Alpha.40 du 29.11.2026 à 14:27:16 : 0 min / 0
+  intervalle accepté, 31 rejets `BALANCE_INCONSISTENT` sur 38 ; écart utile
+  PV/réseau 9,8 s sous la limite historique de 30 s ; Pi inactif stale à 0,
+  Po frais et puissance boiler estimée par ACK DAC.
+- Le moteur enregistre **en lecture seule** les opérandes du dernier refus
+  de bilan incohérent, avec heure : PV, import Pi, injection Po, réseau signé,
+  boiler mesuré/estimé par DAC, consommation des autres usages et injection
+  calculée (watts). Les comparaisons « autres usages négatifs » et « injection
+  supérieure à la production » identifient les inégalités réelles.
+- Le panneau Diagnostic affiche le dernier essai incohérent même lorsqu'un
+  contrôle plus récent échoue pour une autre raison ; « Copier le diagnostic
+  (sans jeton) » inclut les puissances et leur provenance.
+- Aucun changement des conditions de validation, équations d'allocation,
+  bornes temporelles, historique SQLite, rampes, correction fine, confort ou
+  commandes de puissance. Aucun relevé physique ni mesure réelle de boiler
+  effectué par cette version. Retour arrière Alpha.40 après sauvegarde /data.
+- État : **développé et simulé**, validation terrain à effectuer ; réserves
+  documentaires B01–B10 et conformité électrique indépendante ouvertes.
+
 # 1.0.0-alpha.40 — rapprochement asynchrone PV/gPlugK/DAC pour le bilan
 
 - #85 : nouvelle preuve du propriétaire sur Alpha.39 à 14:00:10 : 0 min,

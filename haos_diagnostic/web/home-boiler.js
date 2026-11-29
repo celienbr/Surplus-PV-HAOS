@@ -204,6 +204,31 @@
     el('balance-diag-boiler').textContent = source('boiler',
       ' · ' + (boiler.source === 'measured' ? 'puissance mesurée' :
         'puissance estimée via DAC') + (boiler.reason ? ' · ' + (rejectLabels[boiler.reason] || boiler.reason) : ''));
+    // Preserve the last incoherent operands even if the most recent attempt
+    // fails another gate. Only values from the same checked attempt are shown.
+    const inconsistent = snapshot.last_balance_inconsistent || {};
+    const powers = inconsistent.powers || {};
+    const watt = key => typeof powers[key] === 'number' && Number.isFinite(powers[key]) ?
+      powers[key].toLocaleString('fr-CH', {maximumFractionDigits:1}) + ' W' : '—';
+    el('balance-diag-power-at').textContent = inconsistent.checked_at ?
+      'Dernier refus BALANCE_INCONSISTENT : ' + whenSafe(inconsistent.checked_at) :
+      'Aucun bilan incohérent chiffré depuis ce démarrage.';
+    for (const key of ['pv', 'pi', 'po', 'grid', 'boiler', 'other', 'injection'])
+      el('balance-diag-power-' + key).textContent = watt(key + '_w') +
+        (key === 'boiler' && powers.boiler_w != null ?
+          (powers.boiler_source === 'measured' ? ' (mesurée)' : ' (estimation DAC)') : '');
+    const violations = Array.isArray(powers.violations) ? powers.violations : [];
+    const descriptions = {
+      PV_NEGATIVE:'Production PV négative',
+      BOILER_NEGATIVE:'Puissance boiler négative',
+      OTHER_LOAD_NEGATIVE:'Autres usages négatifs : puissance PV + import − injection insuffisante pour le boiler déclaré',
+      EXPORT_EXCEEDS_PV:'Injection supérieure à la production PV déclarée'
+    };
+    el('balance-diag-power-reason').textContent = inconsistent.checked_at ?
+      (violations.length ? 'Inégalité(s) constatée(s) : ' +
+        violations.map(code => descriptions[code] || code).join(' · ') :
+        'Incohérence sans inégalité chiffrable : vérifier les valeurs et unités des sources.') :
+      'En attente d’un premier refus de cohérence chiffré.';
     const reasons = el('balance-diag-reasons');
     reasons.replaceChildren();
     for (const [reason, count] of totals) {
