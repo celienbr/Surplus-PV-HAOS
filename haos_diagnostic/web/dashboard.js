@@ -4,6 +4,8 @@ let currentData=null;
 let expanded=false;
 let rampDirty=false;
 let rampBusy=false;
+let fineDirty=false;
+let fineBusy=false;
 const $=id=>document.getElementById(id);
 const text=(id,value)=>{const el=$(id);if(el)el.textContent=value};
 const isnum=n=>typeof n==="number"&&Number.isFinite(n);
@@ -32,11 +34,28 @@ function renderRampSettings(options){
   if(isnum(down))$('auto-ramp-down').value=down;
  }
 }
+function renderFineSettings(options,status){
+ const band=options.auto_fine_deadband_w,gain=options.auto_fine_gain_pct,
+       step=options.auto_fine_step_w;
+ text('auto-fine-current',`Actuel : ±${watts(band)} · gain ${gain??'—'} % · pas maximal ${watts(step)} / rapport`);
+ if(!fineDirty&&!fineBusy){
+  if(isnum(band))$('auto-fine-deadband').value=band;
+  if(isnum(gain))$('auto-fine-gain').value=gain;
+  if(isnum(step))$('auto-fine-step').value=step;
+ }
+ const trace=status.control_decision||{};
+ const stamps=trace.meter_report_at;
+ text('auto-fine-report',Array.isArray(stamps)&&stamps.length?
+  'Derniers rapports compteur : '+stamps.join(' / ')+
+  (trace.new_meter_sample?' · nouvelle correction possible':' · rapport inchangé, correction en attente'):
+  'Horodatage de mesure compteur indisponible.');
+}
 function render(p){
  currentData=p;
  renderApplicationHealth(p);
  const o=p.options||{},w=p.weather||{},s=p.sensors||{},prof=p.profile||{};
  renderRampSettings(o);
+ renderFineSettings(o,p);
  const output=p.output_control||{};
  window.SurplusHomeBoiler?.render(output,p);
  text('home-boiler-mode',output.startup_pending?'Reprise en attente':({AUTO:'ARRÊT',AUTO_REEL:'AUTO',MANUEL_REEL:'MANUEL'})[output.mode]||'Non confirmé');
@@ -152,6 +171,43 @@ rampForm.addEventListener('submit',async event=>{
   $('auto-ramp-save').disabled=false;
   $('auto-ramp-up').disabled=false;
   $('auto-ramp-down').disabled=false;
+ }
+});
+
+const fineForm=$('auto-fine-form');
+fineForm.addEventListener('input',()=>{fineDirty=true;text('auto-fine-feedback','Modifications non enregistrées');});
+fineForm.addEventListener('submit',async event=>{
+ event.preventDefault();
+ if(fineBusy)return;
+ const band=Number($('auto-fine-deadband').value),
+       gain=Number($('auto-fine-gain').value),
+       step=Number($('auto-fine-step').value);
+ if(!Number.isInteger(band)||!Number.isInteger(gain)||!Number.isInteger(step)||
+    band<20||band>150||gain<20||gain>100||step<20||step>300){
+  text('auto-fine-feedback','Bande : 20–150 W ; gain : 20–100 % ; pas fin : 20–300 W (entiers).');
+  return;
+ }
+ if(!currentData?.weather_toggle_token){text('auto-fine-feedback','Session non prête : réessayez.');return;}
+ fineBusy=true;
+ for(const id of ['auto-fine-save','auto-fine-deadband','auto-fine-gain','auto-fine-step'])$(id).disabled=true;
+ text('auto-fine-feedback','Enregistrement…');
+ try{
+  const response=await fetch('./api/preferences',{
+   method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({token:currentData.weather_toggle_token,
+    command:{auto_fine_deadband_w:band,auto_fine_gain_pct:gain,auto_fine_step_w:step}})
+  });
+  if(!response.ok){
+   const error=await response.json().catch(()=>({}));
+   throw new Error(error.error||`Erreur HTTP ${response.status}`);
+  }
+  fineDirty=false;
+  text('auto-fine-feedback','Enregistré · actif au prochain nouveau relevé gPlugK.');
+  await update();
+ }catch(error){text('auto-fine-feedback','Non enregistré : '+error.message);}
+ finally{
+  fineBusy=false;
+  for(const id of ['auto-fine-save','auto-fine-deadband','auto-fine-gain','auto-fine-step'])$(id).disabled=false;
  }
 });
 

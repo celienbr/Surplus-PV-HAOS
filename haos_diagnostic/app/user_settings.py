@@ -10,8 +10,10 @@ USER_FIELDS = frozenset({"boiler_max_temp_c", "weather_min_c", "comfort_time",
 LEGACY_V2_FIELDS = (USER_FIELDS - {"boiler_max_temp_c"}) | {"demo_max_c"}
 LEGACY_FIELDS = (LEGACY_V2_FIELDS - {"grid_backup_enabled"}) | {"forecast_solar_entry_id"}
 RAMP_FIELDS = frozenset({'auto_ramp_up_w', 'auto_ramp_down_w'})
+FINE_FIELDS = frozenset({'auto_fine_deadband_w', 'auto_fine_gain_pct',
+                         'auto_fine_step_w'})
 B3_FIELDS = frozenset({'auto_target_c', 'predictive_target_enabled', 'weather_min_c',
-                       'comfort_time', 'manual_target_c', 'manual_percent'}) | RAMP_FIELDS
+                       'comfort_time', 'manual_target_c', 'manual_percent'}) | RAMP_FIELDS | FINE_FIELDS
 STORED_FIELDS = B3_FIELDS | {'requested_mode', 'dac_fault_latched'}
 
 
@@ -28,6 +30,19 @@ def read_ramp_settings(path: Path) -> dict:
             or not isinstance(saved['b3'], dict)
             or set(saved['b3']) - RAMP_FIELDS):
         raise ValueError('Invalid AUTO ramp preferences')
+    return dict(saved['b3'])
+
+
+def read_fine_settings(path: Path) -> dict:
+    """Independent sidecar: Alpha.36 can ignore it on rollback safely."""
+    if not path.exists():
+        return {}
+    saved = json.loads(path.read_text(encoding='utf-8'))
+    if (not isinstance(saved, dict) or set(saved) != {'schema_version', 'legacy', 'b3'}
+            or saved['schema_version'] != 3 or saved['legacy'] is not None
+            or not isinstance(saved['b3'], dict)
+            or set(saved['b3']) - FINE_FIELDS):
+        raise ValueError('Invalid AUTO fine preferences')
     return dict(saved['b3'])
 
 
