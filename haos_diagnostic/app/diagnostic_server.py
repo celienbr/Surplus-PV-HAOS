@@ -2007,6 +2007,8 @@ class Diagnostic:
         sample = None
         try:
             now = now or datetime.now(timezone.utc)
+            self.energy_balance.observe_inputs(observations['power'], grid_snapshot,
+                                               meter, command, dac_reason, now)
             def reject(reason):
                 self.energy_balance.reject(dac_reason if reason == 'DAC_ESTIMATE_UNAVAILABLE'
                                            and dac_reason else reason)

@@ -10,6 +10,38 @@
   <div id="pv-home-legend" class="comfort-energy-legend"></div>
   <p id="pv-home-note" class="diagnostic-only"></p>
 </section>
+<section class="panel diagnostic-only balance-diag" id="balance-diagnostic" aria-labelledby="balance-diagnostic-heading">
+  <h2 id="balance-diagnostic-heading">Bilan PV — diagnostic de répartition</h2>
+  <p class="note">Lecture seule : explique pourquoi les parts « Énergie de confort » et « Production photovoltaïque » sont disponibles ou refusées. Aucun réglage ni commande du boiler n’est effectué.</p>
+  <p id="balance-diag-summary" role="status" aria-live="polite">Lecture du bilan en cours…</p>
+  <div class="balance-diag-metrics">
+    <div><small>Couverture du jour</small><strong id="balance-diag-coverage">—</strong></div>
+    <div><small>Intervalles acceptés</small><strong id="balance-diag-accepted">—</strong></div>
+    <div><small>Refus depuis démarrage</small><strong id="balance-diag-rejected">—</strong></div>
+    <div><small>Écart des relevés / limite 15 s</small><strong id="balance-diag-spread">—</strong></div>
+  </div>
+  <p id="balance-diag-dominant" class="balance-diag-highlight">Motif dominant : en attente de relevés.</p>
+  <p id="balance-diag-events" class="note"></p>
+  <details open>
+    <summary>Horodatages et état des sources</summary>
+    <dl class="balance-diag-sources">
+      <dt>Contrôle du bilan</dt><dd id="balance-diag-check">—</dd>
+      <dt>PV Solarman</dt><dd id="balance-diag-pv">—</dd>
+      <dt>gPlugK import Pi</dt><dd id="balance-diag-pi">—</dd>
+      <dt>gPlugK injection Po</dt><dd id="balance-diag-po">—</dd>
+      <dt>Boiler</dt><dd id="balance-diag-boiler">—</dd>
+    </dl>
+  </details>
+  <details>
+    <summary>Tous les motifs de rejet et leurs nombres</summary>
+    <ol id="balance-diag-reasons" class="balance-diag-reasons"><li>En attente des premières acquisitions.</li></ol>
+  </details>
+  <div class="balance-diag-actions">
+    <button type="button" id="balance-diag-copy" class="secondary">Copier le diagnostic (sans jeton)</button>
+    <span id="balance-diag-copy-result" role="status" aria-live="polite"></span>
+  </div>
+  <p class="note">Les nombres de refus repartent à zéro au redémarrage ; la couverture couvre les périodes valides depuis minuit (Europe/Zurich), conservées dans l’historique. Le diagnostic ne certifie ni la puissance électrique réellement dissipée ni la sécurité matérielle.</p>
+</section>
 <section class="panel diagnostic-only" id="auto-ramp-settings" aria-labelledby="auto-ramp-heading">
   <h2 id="auto-ramp-heading">Rampe AUTO — réglage diagnostic</h2>
   <p class="note">Pas maximal par <strong>nouveau rapport gPlugK exploitable</strong> (pas par rafraîchissement de l’écran). Des pas plus petits adoucissent la correction.</p>
