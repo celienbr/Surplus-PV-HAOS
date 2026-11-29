@@ -415,10 +415,13 @@ class Diagnostic:
         self.regulator = SurplusRegulator(Parameters(
             max_power_w=self.options["max_power_w"],
             target_export_w=self.options["target_export_w"],
-            # Track the available PV surplus on each fresh meter report.
-            # Grid-backed comfort heating uses its own timed ramp.
+            # AUTO surplus: asymmetric limits per new usable gPlugK report.
+            # The separate 300 W comfort-backup ramp remains unchanged.
             gain=1.0,
             max_step_w=self.options["max_power_w"],
+            max_rise_step_w=1000.0,
+            max_fall_step_w=3000.0,
+            grid_deadband_w=150.0,
             temp_limit_c=self.options["boiler_max_temp_c"],
         ))
         self.lock = Lock()
@@ -737,8 +740,12 @@ class Diagnostic:
                     self.auto_applied = {**target, 'at': now.isoformat()}
                     if decision.state == 'AUTO_READY':
                         if new_sample:
-                            available = old_command - meter_w - reserve
-                            self.regulator.command_w = min(decision.command_w, max(0, available))
+                            # Honor the deadband when balanced. For import
+                            # exceeding it, the available-power cap may bypass
+                            # the fall ramp to avoid sustained grid purchases.
+                            if meter_w + reserve > self.regulator.params.grid_deadband_w:
+                                available = old_command - meter_w - reserve
+                                self.regulator.command_w = min(decision.command_w, max(0, available))
                         else:
                             # The thermal gate above must still run every cycle,
                             # but one meter report must not drive repeated corrections.
@@ -1882,7 +1889,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.0.0-alpha.34",
+            "version": "1.0.0-alpha.33",
             "weather_toggle_token": self.weather_toggle_token,
             "read_only": False,
             "temperature_source": self.temperature_source,
