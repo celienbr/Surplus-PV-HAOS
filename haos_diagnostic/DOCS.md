@@ -1,18 +1,49 @@
-# Surplus PV — Home Assistant OS 1.0.0-alpha.42 (diagnostic différentiel)
+# Surplus PV — Home Assistant OS 1.0.0-alpha.43 (barres indicatives)
 
 Surplus PV utilise les mesures Home Assistant, les prévisions et le planificateur
 confort. Le GP8600 peut commander le chauffe-eau après configuration.
 La puissance affichée est une demande, non une mesure physique.
 
-## Mise à jour depuis Alpha.41
+## Mise à jour depuis Alpha.42
 
 1. Dans Paramètres → Système → Sauvegardes, sauvegarder l'application et ses
    données ; conserver une copie de la sauvegarde hors du Raspberry Pi.
 2. Dans Paramètres → Applications → Boutique, rechercher les mises à jour,
    ouvrir l'application Surplus PV existante et choisir Mettre à jour. Ne pas
    désinstaller l'application : son slug reste `surplus_pv_diagnostic`.
-3. Vérifier la version 1.0.0-alpha.42, les réglages de confort et les historiques.
+3. Vérifier la version 1.0.0-alpha.43, les réglages de confort et les historiques.
    Les bases SQLite et les préférences restent dans /data.
+
+**Barres de répartition Alpha.43 (lecture seule, approximation assumée) :**
+le propriétaire ne dispose plus d'ensoleillement pour d'autres essais ce
+29.11.2026 et accepte une approximation **dans les barres uniquement**.
+En cas de couverture stricte vide, le rendu utilise trois observations
+distinctes, sans les fusionner en périodes réputées cohérentes :
+
+- Solarman : production PV totale du jour, si son compteur est récent.
+- gPlugK : intégrale d'injection depuis minuit sur les seuls intervalles
+  réseau réellement couverts ; elle peut sous-estimer l'injection totale.
+- Commande boiler : intégrale de la puissance **demandée** sur les seuls
+  intervalles de même session distants d'au plus 180 s. Elle n'est pas la
+  mesure de puissance absorbée, particulièrement en appoint confort.
+
+Si la topologie utilisateur est confirmée et que les deux premiers éléments
+sont présents sans contradiction, un **plafond** de PV potentiellement
+affectable aux commandes boiler est calculé :
+`min(commandes couvertes, max(0, PV journalier − injection couverte))`.
+Ce chiffre n'est ni une moyenne probable ni un bilan de consommation :
+les autres appareils peuvent absorber l'intégralité de ce PV potentiel.
+Les segments affichent « hypothétique », « non attribué » ou « partiel » ;
+le label « ≈ » évite de confondre ce scénario avec les énergies validées.
+Si un élément manque, le segment reste « non ventilé » ; **aucune lacune
+ne compte pour zéro** et aucun seuil d'acceptation n'est abaissé.
+
+Les indicateurs de refus et de couverture restent ceux du bilan strict.
+Un vrai bilan accepté remplace automatiquement la représentation indicative.
+Aucune modification du contrôle boiler, du plan confort, du DAC, des rampes,
+de la base SQLite ni de la validation électrique. Réaliser la vérification
+visuelle HAOS au prochain ensoleillement, sans ordonner de variation de
+puissance pour déclencher le diagnostic. Retour Alpha.42 et sauvegarde `/data`.
 
 **Diagnostic différentiel Alpha.42 (passif et expérimental) :** après
 Alpha.41, le propriétaire observe PV 690 W, Pi 0 W, Po 118 W, soit 572 W

@@ -1,8 +1,8 @@
 # Surplus PV — Canal de distribution Home Assistant OS
 
-Version 1.0.0-alpha.42 — comparaison différentielle passive entre puissance
-commandée et consommation observée, sur la base d'Alpha.41. Aucune sortie
-physique ou valeur de régulation modifiée par cette version.
+Version 1.0.0-alpha.43 — barres d'énergie indicatives en présence de lacunes,
+sur la base d'Alpha.42. Aucune sortie physique, valeur de régulation ou
+condition d'acceptation du bilan n'est modifiée par cette version.
 Le propriétaire a confirmé le 29.11.2026 que la régulation fonctionnait, que le
 boiler était raccordé et que ses vérifications de sécurité avaient été effectuées.
 Ce retour d'exploitation ne remplace pas les justificatifs de conformité à
@@ -14,6 +14,16 @@ Pour une application déjà installée depuis ce dépôt, utiliser Mettre à jou
 après sauvegarde, sans réinstallation. Lire haos_diagnostic/DOCS.md pour la
 sauvegarde, les vérifications et le retour arrière. Les anciennes installations
 locales ne sont pas à migrer dans le cadre de cette livraison.
+
+Alpha.43 propose une répartition **graphique approximative et explicitement
+hypothétique** lorsque le bilan strict est vide : cumul des demandes boiler
+sur les seuls intervalles journalisés, injection gPlugK sur les seuls
+intervalles couverts, production journalière Solarman. La part PV vers le
+boiler, si elle est chiffrable, est un **plafond possible** calculé après
+injection, jamais une attribution mesurée ; les autres charges ne sont pas
+identifiables. Les barres strictes priment sur cette estimation et les refus
+restent affichés tels quels. Aucun essai PV supplémentaire n'est requis pour
+installer ou vérifier l'interface. Retour Alpha.42 + sauvegarde de `/data`.
 
 Alpha.42 ajoute en Diagnostic une comparaison indicative entre deux plateaux
 de commande DAC stables, chacun appuyé sur deux relevés distincts et
