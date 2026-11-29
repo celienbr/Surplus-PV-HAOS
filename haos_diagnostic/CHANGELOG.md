@@ -1,3 +1,16 @@
+# 1.0.0-alpha.36 — réglage des rampes AUTO en mode Diagnostic (expérimental)
+
+- Montée et descente AUTO ajustables dans l'affichage Diagnostic, en watts par
+  nouveau rapport gPlugK valide ; préférences sauvegardées et conservées au
+  redémarrage, appliquées dès le prochain rapport sans commande directe.
+- Par défaut, les rampes Alpha.35 de +1 000 W / −3 000 W restent inchangées.
+  Exemple d'essai plus doux : +500 W / −1 500 W ; réglage volontaire uniquement.
+- Import réseau important et défauts thermiques / DAC / watchdog gardent la
+  priorité ; appoint de confort et bande morte 150 W inchangés.
+- Préférences de rampe dans un fichier annexe : les options B3 historiques
+  restent intactes pour le retour Alpha.35 ; voir DOCS.
+- Tests sur doubles, pas de validation HAOS ni de chauffe physique. #86 / PR #88.
+
 # 1.0.0-alpha.35 — rampes AUTO asymétriques (recette expérimentale)
 
 - Issue #86 / PR #87 : montée de +1 000 W et descente de −3 000 W maximum
