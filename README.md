@@ -1,7 +1,8 @@
 # Surplus PV — Canal de distribution Home Assistant OS
 
-Version 1.0.0-alpha.41 — diagnostic chiffré des refus du bilan PV/boiler,
-sur la base d'Alpha.40, sans changement de régulation ni de commande physique.
+Version 1.0.0-alpha.42 — comparaison différentielle passive entre puissance
+commandée et consommation observée, sur la base d'Alpha.41. Aucune sortie
+physique ou valeur de régulation modifiée par cette version.
 Le propriétaire a confirmé le 29.11.2026 que la régulation fonctionnait, que le
 boiler était raccordé et que ses vérifications de sécurité avaient été effectuées.
 Ce retour d'exploitation ne remplace pas les justificatifs de conformité à
@@ -13,6 +14,14 @@ Pour une application déjà installée depuis ce dépôt, utiliser Mettre à jou
 après sauvegarde, sans réinstallation. Lire haos_diagnostic/DOCS.md pour la
 sauvegarde, les vérifications et le retour arrière. Les anciennes installations
 locales ne sont pas à migrer dans le cadre de cette livraison.
+
+Alpha.42 ajoute en Diagnostic une comparaison indicative entre deux plateaux
+de commande DAC stables, chacun appuyé sur deux relevés distincts et
+valides PV/réseau. Elle montre les variations de commande, de consommation
+totale `PV + Pi − Po`, leur écart et les conditions d'attente. L'outil ne
+déclenche aucune transition DAC et ne prétend pas mesurer la puissance réelle
+du boiler. Le logiciel et les préférences Alpha.41 sont conservés ; retour
+Alpha.41 et `/data` via sauvegarde. Vérification propriétaire HAOS nécessaire.
 
 Alpha.41 ajoute dans le panneau Diagnostic les watts PV, Pi, Po, réseau signé,
 boiler (estimé DAC ou mesuré), autres usages et injection du dernier refus

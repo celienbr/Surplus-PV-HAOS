@@ -47,6 +47,25 @@
     <p id="balance-diag-power-reason" class="balance-diag-highlight">En attente de valeurs comparables.</p>
     <p class="note">Les valeurs proviennent du même essai de bilan, avec leurs dates ci-dessus. La puissance du boiler peut être une <strong>estimation par commande DAC</strong>, pas une mesure électrique. Aucun seuil de cohérence n'est modifié.</p>
   </details>
+  <details open>
+    <summary>Diagnostic différentiel DAC / consommation (lecture seule)</summary>
+    <p class="note">Comparaison de deux périodes de commande DAC stable, avec au moins deux rapports PV/réseau distincts par période. Aucune variation de puissance n'est provoquée par ce diagnostic.</p>
+    <p id="balance-diag-diff-state" class="balance-diag-highlight">En attente de périodes stables.</p>
+    <p id="balance-diag-diff-count" class="note">Comparaisons indicatives : 0</p>
+    <dl class="balance-diag-sources">
+      <dt>Deux périodes comparées</dt><dd id="balance-diag-diff-times">—</dd>
+      <dt>Commande boiler avant → après</dt><dd id="balance-diag-diff-command">—</dd>
+      <dt>Variation de la commande DAC</dt><dd id="balance-diag-diff-command-delta">—</dd>
+      <dt>Consommation totale avant → après</dt><dd id="balance-diag-diff-load">—</dd>
+      <dt>Variation observée de consommation</dt><dd id="balance-diag-diff-observed-delta">—</dd>
+      <dt>Écart observé − commande</dt><dd id="balance-diag-diff-residual">—</dd>
+      <dt>Rapport variation observée / DAC</dt><dd id="balance-diag-diff-ratio">—</dd>
+      <dt>Variation PV entre périodes</dt><dd id="balance-diag-diff-pv">—</dd>
+      <dt>Écart maximal de rapports</dt><dd id="balance-diag-diff-sync">—</dd>
+    </dl>
+    <p id="balance-diag-diff-warning" class="note">Aucune comparaison disponible.</p>
+    <p class="note"><strong>Indication uniquement :</strong> la variation PV + Pi − Po inclut tous les consommateurs. Une autre charge peut changer en même temps que le boiler. Même avec deux périodes stables, cette comparaison ne mesure pas la puissance réelle du boiler et ne calibre pas automatiquement le DAC. Seuls les relevés exploités en mémoire sont comparés ; aucun cumul ni seuil de validation n'est modifié.</p>
+  </details>
   <details>
     <summary>Tous les motifs de rejet et leurs nombres</summary>
     <ol id="balance-diag-reasons" class="balance-diag-reasons"><li>En attente des premières acquisitions.</li></ol>

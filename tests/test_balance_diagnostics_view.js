@@ -46,7 +46,16 @@ async function run() {
         powers:{pv_w:1000,pi_w:0,po_w:200,grid_w:-200,boiler_w:1000,
           other_w:-200,injection_w:200,boiler_source:'estimated_dac',
           violations:['OTHER_LOAD_NEGATIVE']}
-      }
+      },
+      differential:{state:'COMPARISON_AVAILABLE',points_observed_since_start:8,
+        comparisons_since_start:1,
+        last_comparison:{before_at:'2026-11-29T11:59:00+00:00',
+          after_at:'2026-11-29T12:00:00+00:00',
+          command_before_w:500,command_after_w:900,command_delta_w:400,
+          observed_before_w:600,observed_after_w:945,observed_delta_w:345,
+          residual_w:-55,observed_to_command_ratio:.863,pv_delta_w:0,
+          max_report_spread_seconds:16.1,
+          conclusion:'OBSERVED_TOTAL_LOAD_DELTA_NOT_BOILER_MEASUREMENT'}}
     }
   };
   let copied = null;
@@ -75,12 +84,20 @@ async function run() {
   assert.match(el('balance-diag-power-other').textContent, /-200 W/);
   assert.match(el('balance-diag-power-boiler').textContent, /estimation DAC/);
   assert.match(el('balance-diag-power-reason').textContent, /Autres usages négatifs/);
+  assert.match(el('balance-diag-diff-state').textContent, /Comparaison indicative disponible/);
+  assert.match(el('balance-diag-diff-count').textContent, /comparaisons indicatives|Comparaisons indicatives/);
+  assert.match(el('balance-diag-diff-command-delta').textContent, /400 W/);
+  assert.match(el('balance-diag-diff-observed-delta').textContent, /345 W/);
+  assert.match(el('balance-diag-diff-residual').textContent, /-55 W/);
+  assert.match(el('balance-diag-diff-ratio').textContent, /86,3 %/);
+  assert.match(el('balance-diag-diff-warning').textContent, /recalibration automatique/);
   assert.equal(el('balance-diag-reasons').children.length, 2);
   await el('balance-diag-copy').events.click();
   const report = JSON.parse(copied);
   assert.equal(report.counts.CLOCK_SKEW, 8);
   assert.equal(report.diagnostic.inputs.boiler.source, 'estimated_dac');
   assert.equal(report.diagnostic.last_balance_inconsistent.powers.other_w, -200);
+  assert.equal(report.diagnostic.differential.last_comparison.residual_w, -55);
   assert.doesNotMatch(copied, /token/i);
   assert.match(el('balance-diag-copy-result').textContent, /copié/);
 }

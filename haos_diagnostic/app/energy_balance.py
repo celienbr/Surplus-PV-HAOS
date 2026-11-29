@@ -9,6 +9,7 @@ from collections import Counter, deque
 from threading import Lock
 
 from .comfort_energy import ZONE, MAX_GAP
+from .energy_differential import PassiveDifferentialDiagnostic
 from .energy_dashboard import live_grid
 from .history_store import parse_time
 from .pv_actual import SYNC_SECONDS
@@ -89,7 +90,8 @@ def diagnostic_powers(pv, pi, po, meter, command):
 
 
 def synchronized_sample(pv, grid, meter, command, options, now, reject=None,
-                        *, sync_limit_seconds=SYNC_SECONDS, grid_anchor=False):
+                        *, sync_limit_seconds=SYNC_SECONDS, grid_anchor=False,
+                        on_qualified_powers=None):
     def rejected(reason):
         if reject is not None:
             reject(reason)
@@ -151,6 +153,25 @@ def synchronized_sample(pv, grid, meter, command, options, now, reject=None,
             return rejected('CLOCK_SKEW')
     except (ValueError, TypeError, KeyError):
         return rejected('INVALID_OBSERVATION')
+    # Diagnostic only: after the original freshness/time/source gates, but
+    # BEFORE the absolute balance consistency gate. A rejected balance still
+    # contains useful *observations* for comparing successive DAC plateaux.
+    # Best effort; this callback cannot alter acceptance or physical outputs.
+    if on_qualified_powers is not None and source == 'estimated':
+        try:
+            powers = diagnostic_powers(pv, pi, po, meter, command)
+            if powers['other_w'] is not None:
+                on_qualified_powers({
+                    'at': max(reports[1:3]) if grid_anchor else max(reports),
+                    'pv_at': reports[0],
+                    'pv_w': powers['pv_w'], 'grid_w': powers['grid_w'],
+                    'boiler_w': powers['boiler_w'], 'source': source,
+                    'revision': revision, 'grid_epoch': grid.get('balance_grid_epoch'),
+                    'sync_spread_seconds': spread,
+                })
+        except Exception:
+            # Non-critical read-only telemetry must never block the ledger.
+            pass
     parts = allocate(pv['value'], grid_w, watts)
     if parts is None:
         return rejected('BALANCE_INCONSISTENT')
@@ -179,6 +200,7 @@ class DailyEnergyBalance:
         self._diagnostic_last_rejection = None
         self._diagnostic_last_accepted = None
         self._diagnostic_last_inconsistent = None
+        self._differential = PassiveDifferentialDiagnostic()
         self._grid_events = deque(maxlen=16)
         self._pv_events = deque(maxlen=12)
         self._last_grid_event_at = None
@@ -254,6 +276,11 @@ class DailyEnergyBalance:
             if all(report_times) else None)
         with self._diagnostic_lock:
             self._diagnostic_inputs = snapshot
+
+    def observe_differential_point(self, point):
+        """Memory-only telemetry: never feeds back to the allocator or AUTO."""
+        with self._diagnostic_lock:
+            self._differential.observe(point)
 
     def record_grid_event(self, grid, command, dac_reason):
         """Capture the pre-control ACK for one newly reported grid sample.
@@ -340,7 +367,8 @@ class DailyEnergyBalance:
             sample = synchronized_sample(paired_pv, grid, meter, command,
                                          options, now, reject,
                                          sync_limit_seconds=BALANCE_SYNC_SECONDS,
-                                         grid_anchor=True)
+                                         grid_anchor=True,
+                                         on_qualified_powers=self.observe_differential_point)
             self.observe(sample)
             if sample is not None:
                 latest_sample = sample
@@ -437,6 +465,7 @@ class DailyEnergyBalance:
                                   if self._diagnostic_last_accepted else None),
                 'last_balance_inconsistent': (deepcopy(self._diagnostic_last_inconsistent)
                                               if self._diagnostic_last_inconsistent else None),
+                'differential': self._differential.status(),
             }
         latest = self.previous
         with closing(sqlite3.connect(self.store.path.absolute().as_uri() + '?mode=ro',

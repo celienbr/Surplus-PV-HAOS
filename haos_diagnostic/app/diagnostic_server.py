@@ -1976,7 +1976,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.0.0-alpha.41",
+            "version": "1.0.0-alpha.42",
             "weather_toggle_token": self.weather_toggle_token,
             "read_only": False,
             "temperature_source": self.temperature_source,
@@ -2055,7 +2055,9 @@ class Diagnostic:
                     self.energy_balance.reject(dac_reason if reason == 'DAC_ESTIMATE_UNAVAILABLE'
                                                and dac_reason else reason)
                 sample = synchronized_sample(observations['power'], grid_snapshot, meter,
-                                             command, self.options, now, reject)
+                                             command, self.options, now, reject,
+                                             on_qualified_powers=(
+                                                 self.energy_balance.observe_differential_point))
                 self.energy_balance.observe(sample)
         except (sqlite3.Error, OSError, ValueError):
             sample = None

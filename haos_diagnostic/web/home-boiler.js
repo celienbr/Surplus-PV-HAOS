@@ -229,6 +229,66 @@
         violations.map(code => descriptions[code] || code).join(' · ') :
         'Incohérence sans inégalité chiffrable : vérifier les valeurs et unités des sources.') :
       'En attente d’un premier refus de cohérence chiffré.';
+    const differential = snapshot.differential || {};
+    const comparison = differential.last_comparison || {};
+    const diffStates = {
+      WAITING_VALID_REPORTS:'En attente de relevés PV/réseau et DAC exploitables.',
+      WAITING_SECOND_REPORT:'En attente d’un second relevé de la même commande.',
+      WAITING_STABLE_PLATEAU:'Commande modifiée : attente d’une période stable.',
+      WAITING_COMMAND_CHANGE:'Période stable trouvée : attente d’une variation DAC.',
+      PV_REPORT_NOT_ADVANCING:'Rapport PV inchangé : comparaison impossible.',
+      LOAD_NOT_STABLE:'Consommation totale trop variable pendant la période.',
+      PV_NOT_STABLE:'Production PV trop variable pendant la période.',
+      PLATEAU_REPORTS_TOO_FAR:'Deux relevés de période trop éloignés.',
+      COMMAND_CHANGE_TOO_SMALL:'Variation DAC trop faible pour une comparaison fiable (minimum 200 W).',
+      PLATEAUS_TOO_FAR:'Périodes comparées trop éloignées (maximum 180 s).',
+      PV_CHANGED_TOO_MUCH:'Production PV trop différente entre les deux périodes.',
+      NEW_GRID_PERIOD_OR_GAP:'Nouvelle période réseau ou interruption : comparaison réinitialisée.',
+      REPORT_NOT_ADVANCING:'Horodatage réseau inchangé.',
+      NON_COMPARABLE_SOURCE:'Puissance DAC ou rapports non comparables.',
+      INVALID_POWER:'Valeurs de puissance invalides.',
+      INVALID_TIMESTAMPS:'Horodatages invalides.',
+      INVALID_POINT:'Données insuffisantes pour la comparaison.',
+      COMPARISON_AVAILABLE:'Comparaison indicative disponible (sans mesure dédiée du boiler).'
+    };
+    el('balance-diag-diff-state').textContent = diffStates[differential.state] ||
+      'Diagnostic différentiel en attente.';
+    el('balance-diag-diff-count').textContent =
+      'Comparaisons indicatives depuis le démarrage : ' +
+      (Number.isSafeInteger(differential.comparisons_since_start) ?
+        differential.comparisons_since_start : 0) +
+      ' · rapports exploités : ' +
+      (Number.isSafeInteger(differential.points_observed_since_start) ?
+        differential.points_observed_since_start : 0);
+    const diffWatt = value => typeof value === 'number' && Number.isFinite(value) ?
+      value.toLocaleString('fr-CH', {maximumFractionDigits:1}) + ' W' : '—';
+    const diffPair = (before, after) => comparison.before_at && comparison.after_at ?
+      diffWatt(before) + ' → ' + diffWatt(after) : '—';
+    el('balance-diag-diff-times').textContent = comparison.before_at && comparison.after_at ?
+      whenSafe(comparison.before_at) + ' → ' + whenSafe(comparison.after_at) : '—';
+    el('balance-diag-diff-command').textContent =
+      diffPair(comparison.command_before_w, comparison.command_after_w);
+    el('balance-diag-diff-command-delta').textContent = diffWatt(comparison.command_delta_w);
+    el('balance-diag-diff-load').textContent =
+      diffPair(comparison.observed_before_w, comparison.observed_after_w);
+    el('balance-diag-diff-observed-delta').textContent = diffWatt(comparison.observed_delta_w);
+    el('balance-diag-diff-residual').textContent = diffWatt(comparison.residual_w);
+    el('balance-diag-diff-ratio').textContent =
+      typeof comparison.observed_to_command_ratio === 'number' &&
+      Number.isFinite(comparison.observed_to_command_ratio) ?
+        (comparison.observed_to_command_ratio*100).toLocaleString('fr-CH',
+          {maximumFractionDigits:1}) + ' % (indicatif)' : '—';
+    el('balance-diag-diff-pv').textContent = diffWatt(comparison.pv_delta_w);
+    el('balance-diag-diff-sync').textContent =
+      typeof comparison.max_report_spread_seconds === 'number' &&
+      Number.isFinite(comparison.max_report_spread_seconds) ?
+        comparison.max_report_spread_seconds.toLocaleString('fr-CH',
+          {maximumFractionDigits:1}) + ' s' : '—';
+    el('balance-diag-diff-warning').textContent = comparison.after_at ?
+      (comparison.conclusion === 'DIRECTION_OPPOSITE_INCONCLUSIVE' ?
+        'Variation observée de sens opposé à la commande : résultat non attribuable au boiler.' :
+        'Écart indicatif : d’autres appareils peuvent avoir changé simultanément. Aucune recalibration automatique.') :
+      'Aucune comparaison disponible : attendre deux périodes stables distinctes.';
     const reasons = el('balance-diag-reasons');
     reasons.replaceChildren();
     for (const [reason, count] of totals) {

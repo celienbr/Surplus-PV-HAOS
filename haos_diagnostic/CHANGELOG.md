@@ -1,3 +1,26 @@
+# 1.0.0-alpha.42 — comparaison différentielle passive DAC / consommation
+
+- #85 : preuves Alpha.41 du propriétaire (29.11.2026 vers 14:49) : PV
+  690 W, Pi 0 W, Po 118 W, boiler **787 W estimés DAC**, consommation
+  totale 572 W et autres usages −215 W. Ce refus de cohérence est justifié,
+  mais ne prouve pas la puissance réelle du boiler.
+- Nouveau diagnostic **lecture seule** : recherche deux plateaux de commande
+  DAC stable, chacun avec deux rapports PV/réseau distincts et exploitables.
+  Compare `Δ(PV + Pi − Po)` à `Δ(puissance DAC estimée)`, montre écart, ratio,
+  dates et raisons d'attente/rejet d'une comparaison.
+- Filtre observatoire : écart de commande >=200 W, deux rapports d'un plateau
+  <=90 s d'écart, variation de consommation <=80 W et PV <=150 W à
+  l'intérieur, PV entre plateaux <=300 W, comparaison <=180 s. Ces seuils
+  limitent **uniquement le diagnostic différentiel** ; ils n'influencent
+  aucun intervalle du bilan ni la régulation.
+- Le calcul demeure **indicatif** : une variation d'un autre appareil ou un
+  décalage PV/gPlugK peuvent fausser l'attribution. Ni compteur boiler, ni
+  recalibrage automatique, ni nouvelle commande DAC/GPIO, ni adaptation des
+  rampes, correction fine, sécurité, confort, SQLite ou `/data`.
+- Statut : **développé / simulé** ; installation HAOS aarch64, comparaison
+  sur installation réelle et retour arrière Alpha.41 à vérifier. Réserves
+  B01–B10 et conformité électrique indépendante non clôturées.
+
 # 1.0.0-alpha.41 — diagnostic chiffré des bilans énergétiques incohérents
 
 - #85 : constat propriétaire Alpha.40 du 29.11.2026 à 14:27:16 : 0 min / 0
