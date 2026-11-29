@@ -40,7 +40,13 @@ async function run() {
         po:{status:'FRESH',reported_at:'2026-11-29T11:59:58+00:00',age_seconds:2},
         boiler:{status:'OK',source:'estimated_dac',reported_at:'2026-11-29T11:58:50+00:00',age_seconds:70}},
       last_event:{reason:'CLOCK_SKEW',at:'2026-11-29T12:00:00+00:00'},
-      last_rejection:{reason:'CLOCK_SKEW',at:'2026-11-29T12:00:00+00:00'}
+      last_rejection:{reason:'CLOCK_SKEW',at:'2026-11-29T12:00:00+00:00'},
+      last_balance_inconsistent:{
+        checked_at:'2026-11-29T11:59:47+00:00',
+        powers:{pv_w:1000,pi_w:0,po_w:200,grid_w:-200,boiler_w:1000,
+          other_w:-200,injection_w:200,boiler_source:'estimated_dac',
+          violations:['OTHER_LOAD_NEGATIVE']}
+      }
     }
   };
   let copied = null;
@@ -65,11 +71,16 @@ async function run() {
   assert.match(el('balance-diag-spread-label').textContent, /limite 30 s/);
   assert.match(el('balance-diag-dominant').textContent, /Décalage des rapports/);
   assert.match(el('balance-diag-pv').textContent, /âge 27 s/);
+  assert.match(el('balance-diag-power-at').textContent, /11:59:47|12:59:47/);
+  assert.match(el('balance-diag-power-other').textContent, /-200 W/);
+  assert.match(el('balance-diag-power-boiler').textContent, /estimation DAC/);
+  assert.match(el('balance-diag-power-reason').textContent, /Autres usages négatifs/);
   assert.equal(el('balance-diag-reasons').children.length, 2);
   await el('balance-diag-copy').events.click();
   const report = JSON.parse(copied);
   assert.equal(report.counts.CLOCK_SKEW, 8);
   assert.equal(report.diagnostic.inputs.boiler.source, 'estimated_dac');
+  assert.equal(report.diagnostic.last_balance_inconsistent.powers.other_w, -200);
   assert.doesNotMatch(copied, /token/i);
   assert.match(el('balance-diag-copy-result').textContent, /copié/);
 }

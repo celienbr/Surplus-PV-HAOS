@@ -1,18 +1,42 @@
-# Surplus PV — Home Assistant OS 1.0.0-alpha.40 (répartition PV/boiler)
+# Surplus PV — Home Assistant OS 1.0.0-alpha.41 (diagnostic bilan en watts)
 
 Surplus PV utilise les mesures Home Assistant, les prévisions et le planificateur
 confort. Le GP8600 peut commander le chauffe-eau après configuration.
 La puissance affichée est une demande, non une mesure physique.
 
-## Mise à jour depuis Alpha.39
+## Mise à jour depuis Alpha.40
 
 1. Dans Paramètres → Système → Sauvegardes, sauvegarder l'application et ses
    données ; conserver une copie de la sauvegarde hors du Raspberry Pi.
 2. Dans Paramètres → Applications → Boutique, rechercher les mises à jour,
    ouvrir l'application Surplus PV existante et choisir Mettre à jour. Ne pas
    désinstaller l'application : son slug reste `surplus_pv_diagnostic`.
-3. Vérifier la version 1.0.0-alpha.40, les réglages de confort et les historiques.
+3. Vérifier la version 1.0.0-alpha.41, les réglages de confort et les historiques.
    Les bases SQLite et les préférences restent dans /data.
+
+**Diagnostic Alpha.41 (lecture seule) :** le propriétaire constate après
+Alpha.40 une synchronisation PV/réseau exploitable (9,8 s pour 30 s) mais
+31 refus de bilan incohérent et aucune minute couverte. Dans « Affichage :
+Diagnostic », ouvrir « Puissances du dernier bilan incohérent (W) ». Le panneau
+montre, avec la date de cet essai, la production PV, Pi, Po, Pi−Po, la puissance
+boiler et sa provenance (commande DAC **estimée**, sauf compteur dédié), les
+autres usages `PV + Pi − Po − boiler`, et l'injection réseau `max(Po−Pi, 0)`.
+Il explique les deux causes vérifiables de refus : autres usages calculés
+négatifs, ou injection calculée supérieure à la production PV. Plusieurs
+causes peuvent être affichées. Le bilan ne modifie **aucune** de ces valeurs,
+n'admet aucun intervalle incohérent et ne change aucun seuil. La dernière
+incohérence est conservée en mémoire même si le dernier contrôle échoue ensuite
+sur un autre motif ; elle disparaît à un redémarrage.
+
+Laisser fonctionner quelques nouveaux rapports, puis utiliser « Copier le
+diagnostic (sans jeton) » ou transmettre une capture du nouveau sous-panneau.
+Ne pas transmettre `/api/status` intégralement (jeton possible). Les valeurs
+en watts permettront de comparer l'estimation DAC et le périmètre des
+mesures Solarman/gPlugK **avant** de décider d'un correctif d'allocation.
+L'absence de compteur boiler interdit de traiter un ACK DAC comme une mesure
+physique. Aucun ordre au boiler, installation distante, ni approbation de
+sécurité n'est réalisé par cette livraison. Retour Alpha.40 via sauvegarde
+intégrale add-on et `/data` ; aucun schéma SQLite ni réglage à migrer.
 
 **Correction Alpha.40 :** dans « Affichage : Diagnostic », le panneau
 « Bilan PV — diagnostic de répartition » est visible sous « Production

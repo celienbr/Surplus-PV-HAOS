@@ -41,6 +41,53 @@ def diagnostic_report(status, timestamp, now):
         return {'status': status, 'reported_at': None, 'age_seconds': None}
 
 
+def diagnostic_powers(pv, pi, po, meter, command):
+    """Expose operands of the *existing* allocation gate, without changing it.
+
+    Only finite, numeric power measurements/estimates are exported to JSON.
+    Missing operands are displayed as unavailable, never imputed as zero.
+    """
+    def watts(value, multiplier=1):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        try:
+            result = value * multiplier
+            return float(result) if isfinite(result) else None
+        except (OverflowError, ValueError, TypeError):
+            return None
+
+    try:
+        boiler_value = meter.get('value') if meter is not None else (
+            command[0] if command is not None else None)
+    except (IndexError, TypeError):
+        boiler_value = None
+    result = {
+        'pv_w': watts(pv.get('value')),
+        'pi_w': watts(pi.get('kw'), 1000),
+        'po_w': watts(po.get('kw'), 1000),
+        'boiler_w': watts(boiler_value),
+        'boiler_source': 'measured' if meter is not None else 'estimated_dac',
+    }
+    pv_w, pi_w, po_w, boiler_w = (result[key] for key in
+                                    ('pv_w', 'pi_w', 'po_w', 'boiler_w'))
+    result.update(grid_w=None, other_w=None, injection_w=None, violations=[])
+    if None in (pv_w, pi_w, po_w, boiler_w):
+        return result
+    grid_w = pi_w - po_w
+    other_w = pv_w + grid_w - boiler_w
+    injection_w = max(0., -grid_w)
+    if not all(isfinite(power) for power in (grid_w, other_w, injection_w)):
+        return result
+    result.update(grid_w=grid_w, other_w=other_w, injection_w=injection_w)
+    result['violations'] = ([name for name, invalid in (
+        ('PV_NEGATIVE', pv_w < 0),
+        ('BOILER_NEGATIVE', boiler_w < 0),
+        ('OTHER_LOAD_NEGATIVE', other_w < 0),
+        ('EXPORT_EXCEEDS_PV', injection_w > pv_w),
+    ) if invalid])
+    return result
+
+
 def synchronized_sample(pv, grid, meter, command, options, now, reject=None,
                         *, sync_limit_seconds=SYNC_SECONDS, grid_anchor=False):
     def rejected(reason):
@@ -131,6 +178,7 @@ class DailyEnergyBalance:
         self._diagnostic_last_event = None
         self._diagnostic_last_rejection = None
         self._diagnostic_last_accepted = None
+        self._diagnostic_last_inconsistent = None
         self._grid_events = deque(maxlen=16)
         self._pv_events = deque(maxlen=12)
         self._last_grid_event_at = None
@@ -152,6 +200,14 @@ class DailyEnergyBalance:
                 self._diagnostic_last_accepted = event
             else:
                 self._diagnostic_last_rejection = event
+            if reason == 'BALANCE_INCONSISTENT':
+                # Retain the last *rejected* operands when subsequent attempts
+                # fail a different gate; no measurements or secrets are stored.
+                powers = (self._diagnostic_inputs or {}).get('powers')
+                self._diagnostic_last_inconsistent = {
+                    'checked_at': checked_at,
+                    'powers': deepcopy(powers) if powers is not None else None,
+                }
 
     def observe_inputs(self, pv, grid, meter, command, dac_reason, now,
                        *, sync_limit_seconds=SYNC_SECONDS):
@@ -172,6 +228,7 @@ class DailyEnergyBalance:
             'pi': diagnostic_report(pi.get('health', 'UNKNOWN'), pi.get('reported_at'), now),
             'po': diagnostic_report(po.get('health', 'UNKNOWN'), po.get('reported_at'), now),
             'boiler': boiler,
+            'powers': diagnostic_powers(pv, pi, po, meter, command),
         }
         report_times = [snapshot[key]['reported_at'] for key in ('pv', 'pi', 'po')]
         # Keep both the raw three-source spread and the effective synchronous
@@ -378,6 +435,8 @@ class DailyEnergyBalance:
                                    if self._diagnostic_last_rejection else None),
                 'last_accepted': (dict(self._diagnostic_last_accepted)
                                   if self._diagnostic_last_accepted else None),
+                'last_balance_inconsistent': (deepcopy(self._diagnostic_last_inconsistent)
+                                              if self._diagnostic_last_inconsistent else None),
             }
         latest = self.previous
         with closing(sqlite3.connect(self.store.path.absolute().as_uri() + '?mode=ro',
