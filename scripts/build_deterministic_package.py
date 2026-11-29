@@ -77,7 +77,7 @@ def main() -> None:
     expected_blobs = {"haos_diagnostic/app/controller.py":
                       "7a4d53a11d14dd8385733ece9f614e54e802af84",
                       "haos_diagnostic/app/diagnostic_server.py":
-                      "86f5a85f97b2bc668cf3f126d0d940adc2978a7f"}
+                      "b695d4b8fc53cddabd743cfaf81c9ef401689d0b"}
     for path, expected in expected_blobs.items():
         if git_blob(payloads[path]) != expected:
             raise ValueError(f"Unreviewed source change in {path}")

@@ -12,9 +12,12 @@
 - Numéro de version cible : `1.0.0-alpha.35` ; slug inchangé :
   `surplus_pv_diagnostic` ; architecture `aarch64`, canal `experimental`.
 - Archive : `SurplusPV-HAOS-1.0.0-alpha.35-RECETTE-25927254.zip`.
-- SHA-256 : `63c10570f59f5e405799cceea64533222c68882f5078a382cf9977916ba9c75b`.
+- SHA-256 : `15be55788c64c5775c558410e43b314440683bf25c088ffbaf5b04c22cc18cc6`.
 - Manifeste : `manifest-1.0.0-alpha.35.json` ; 53 fichiers, 7 fichiers modifiés
   par rapport au manifeste Alpha.34, tous les autres octets inchangés.
+- La distribution reprend les deux modules source de la PR #87, avec un ajustement
+  explicite de l'identifiant renvoyé par `api/status` (`Alpha.33` hérité de la
+  branche privée → `Alpha.35`). Le reste de la logique est inchangé.
 
 ## Périmètre logiciel
 

@@ -26,7 +26,7 @@
     "No approval of energized boiler operation or electrical safety"
   ],
   "archive": "SurplusPV-HAOS-1.0.0-alpha.35-RECETTE-25927254.zip",
-  "archive_sha256": "63c10570f59f5e405799cceea64533222c68882f5078a382cf9977916ba9c75b",
+  "archive_sha256": "15be55788c64c5775c558410e43b314440683bf25c088ffbaf5b04c22cc18cc6",
   "file_count": 53,
   "changed_from_alpha34": [
     "README.md",
@@ -103,7 +103,7 @@
       "mode": "0644"
     },
     "haos_diagnostic/app/diagnostic_server.py": {
-      "sha256": "2ae3751884d789d1667d24cc278c41fa9ba9235a3a20663feb703fced890ef8c",
+      "sha256": "d914d72e28c25105233f8effc30b1a8052e1a680da74290823d3de9d7c5f800c",
       "mode": "0644"
     },
     "haos_diagnostic/app/energy_balance.py": {
