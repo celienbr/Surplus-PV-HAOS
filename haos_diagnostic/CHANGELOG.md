@@ -1,3 +1,23 @@
+# 1.0.0-alpha.40 — rapprochement asynchrone PV/gPlugK/DAC pour le bilan
+
+- #85 : nouvelle preuve du propriétaire sur Alpha.39 à 14:00:10 : 0 min,
+  52 refus, dont 24 `COMMAND_CHANGED_AFTER_REPORT` ; PV/Po séparés de 16,1 s
+  pour une ancienne limite historique de 15 s.
+- Le contrôle observe en lecture seule la puissance DAC **avant** l'éventuel
+  nouvel ACK commandé à la suite d'un rapport gPlugK. Aucun ordre supplémentaire.
+- Les événements réseau nouveaux sont associés une seule fois à des rapports
+  PV proches, au plus 30 s, et ancrés au temps du rapport réseau. Les événements
+  perdus, les PV invalides, les temps trop éloignés et les ACK non vérifiés
+  excluent l'attribution au lieu d'inventer de la puissance.
+- Le bilan garde ses limites 180 s, interpolation après dernier ACK, gardes
+  de cohérence, et marque les segments de synchronisation élargie comme
+  **estimés**. Le calcul instantané et la régulation gardent leur limite 15 s.
+- Affichage Diagnostic de la tolérance effectivement employée, tests de
+  synchronisation et de capture pré-commande, aucun réglage de rampe,
+  correction fine, confort, DAC ou sécurité modifié.
+- État **développé et simulé** : compatibilité HAOS aarch64 et réponse réelle
+  du système après mise à jour à confirmer ; réserves B01–B10 non levées.
+
 # 1.0.0-alpha.39 — correction prudente du bilan énergétique PV/boiler
 
 - #85 : couvre les périodes avec `ONE_RECENT` lorsque le canal Pi ou Po inactif

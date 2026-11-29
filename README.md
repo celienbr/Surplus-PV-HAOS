@@ -1,7 +1,7 @@
 # Surplus PV — Canal de distribution Home Assistant OS
 
-Version 1.0.0-alpha.39 — correction limitée à l'attribution énergétique PV/boiler,
-sur la base d'Alpha.38, sans changement de régulation ni de commande physique.
+Version 1.0.0-alpha.40 — rapprochement historique des relevés PV, réseau et DAC,
+sur la base d'Alpha.39, sans changement de régulation ni de commande physique.
 Le propriétaire a confirmé le 29.11.2026 que la régulation fonctionnait, que le
 boiler était raccordé et que ses vérifications de sécurité avaient été effectuées.
 Ce retour d'exploitation ne remplace pas les justificatifs de conformité à
@@ -14,7 +14,7 @@ après sauvegarde, sans réinstallation. Lire haos_diagnostic/DOCS.md pour la
 sauvegarde, les vérifications et le retour arrière. Les anciennes installations
 locales ne sont pas à migrer dans le cadre de cette livraison.
 
-Alpha.39 conserve les rampes asymétriques réglées en Alpha.36 et la
+Alpha.40 conserve les rampes asymétriques réglées en Alpha.36 et la
 correction fine près de la cible d'injection réseau (40 W de bande morte,
 gain 50 %, pas fin 100 W par nouveau relevé gPlugK par défaut).
 Les trois paramètres sont réglables en affichage Diagnostic, avec mémorisation
@@ -28,6 +28,10 @@ sens est récent et le bilan réseau reste cohérent ; l'hypothèse apparaît da
 la provenance. Après un changement de consigne DAC confirmée, seule la portion
 de temps postérieure à l'ACK peut être intégrée. Les lacunes et transitions
 ambiguës restent exclues, et les énergies couvertes sont des estimations lorsque
-la puissance boiler provient du DAC. #85 reste à vérifier sur HAOS réel.
+la puissance boiler provient du DAC. Alpha.40 conserve la commande confirmée
+**avant** chaque nouveau relevé gPlugK pour ce seul historique, puis rapproche
+Solarman dans une fenêtre bornée à 30 s (15 s pour la mesure synchrone directe).
+Les périodes de commande ambiguës restent exclues ; l'affichage précise qu'il
+s'agit d'une estimation asynchrone. #85 reste à vérifier sur HAOS réel.
 
 Ce dépôt ne contient ni schémas, BOM, archives privées, SQLite ou secrets.
