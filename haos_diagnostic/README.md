@@ -1,30 +1,48 @@
-# Surplus PV — Home Assistant OS 1.0.0-alpha.36 (recette contrôlée)
+# Surplus PV — Home Assistant OS 1.0.0-alpha.37 (recette contrôlée)
 
 Surplus PV utilise les mesures Home Assistant, les prévisions et le planificateur
 confort. Le GP8600 peut commander le chauffe-eau après configuration.
 La puissance affichée est une demande, non une mesure physique.
 
-## Mise à jour depuis Alpha.35
+## Mise à jour depuis Alpha.36
 
 1. Dans Paramètres → Système → Sauvegardes, sauvegarder l'application et ses
    données ; conserver une copie de la sauvegarde hors du Raspberry Pi.
 2. Dans Paramètres → Applications → Boutique, rechercher les mises à jour,
    ouvrir l'application Surplus PV existante et choisir Mettre à jour. Ne pas
    désinstaller l'application : son slug reste `surplus_pv_diagnostic`.
-3. Vérifier la version 1.0.0-alpha.36, les réglages de confort et les historiques.
+3. Vérifier la version 1.0.0-alpha.37, les réglages de confort et les historiques.
    Les bases SQLite et les préférences restent dans /data.
 
-Alpha.36 conserve, dans le suivi AUTO du surplus, une montée de 1 000 W et
+Alpha.37 conserve, dans le suivi AUTO du surplus, une montée de 1 000 W et
 une descente de 3 000 W maximum par nouveau relevé gPlugK et une bande morte
 de 150 W. Dans **Affichage : Diagnostic**, le panneau « Rampe AUTO » permet
 de saisir séparément une montée de 100 à 3 000 W et une descente de 100 à
 6 000 W par *nouveau* rapport de compteur, puis de cliquer sur « Enregistrer ».
-Les valeurs sont conservées au redémarrage et s'appliquent au prochain rapport
+Les valeurs des rampes sont conservées au redémarrage et s'appliquent au prochain rapport
 valide, sans redémarrage. Exemple exploratoire plus doux : 500 W / 1 500 W ;
 ne modifier les valeurs que dans le cadre d'une recette supervisée. Une
 importation importante peut imposer une baisse plus rapide que ce réglage.
 Le cycle d'appoint confort n'est pas modifié. **Cette version reste
 expérimentale : pas de chauffe réelle avant validation indépendante.**
+
+**Régulation fine Alpha.37 :** dans le même panneau Diagnostic, trois champs
+supplémentaires sont accessibles : bande morte (20 à 150 W), gain de correction
+(20 à 100 %) et pas fin maximal (20 à 300 W) par nouveau relevé gPlugK.
+Les valeurs initiales sont respectivement **40 W, 50 % et 100 W**. À partir d'un
+écart supérieur à 300 W, la correction augmente continûment vers les rampes
+classiques. Au-dessous de la bande morte, la demande est maintenue. Le suivi
+ne réagit jamais deux fois au même relevé horodaté ; une injection immobile
+avec rapports inchangés nécessite un diagnostic du compteur.
+Pour reproduire les réglages Alpha.36 : **150 W, 100 %, 300 W**. Il ne faut pas
+changer la courbe de calibration DAC pour ces essais.
+
+**Retour à Alpha.36 :** les nouvelles préférences de régulation fine sont
+sauvegardées dans un fichier annexe séparé (`<préférences B3>.auto_fine`). Les
+préférences historiques et les rampes Alpha.36 ne sont pas modifiées ; Alpha.36
+ignore l'annexe et retrouve sa bande morte 150 W et son calcul précédent.
+Faire une sauvegarde complète et conserver `/data`. La rétrogradation sur HAOS
+réel n'a pas été validée.
 
 **Retour à Alpha.35 :** les rampes Alpha.36 sont sauvegardées dans un fichier
 annexe (`<préférences B3>.auto_ramps`) de `/data`. Le fichier B3 historique

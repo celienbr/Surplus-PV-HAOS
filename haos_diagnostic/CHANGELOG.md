@@ -1,3 +1,16 @@
+# 1.0.0-alpha.37 — régulation fine AUTO (recette expérimentale)
+
+- Lorsque l'écart à la cible réseau est inférieur à 300 W, correction progressive
+  avec bande morte réduite à ±40 W, gain 50 % et pas maximal 100 W par nouveau
+  relevé gPlugK. Transition continue avec la rampe asymétrique au-delà de 300 W.
+- Trois réglages persistants dans Diagnostic (bande morte, gain, pas fin). Les
+  rampes Alpha.36 et préférences de confort sont conservées sans modification.
+- Les réglages fins sont dans un fichier annexe de /data que l'Alpha.36 ignore,
+  afin de conserver son retour arrière. Les coupures sur défaut et la limitation
+  prioritaire d'import ne sont pas ralenties.
+- Réserve : pas de preuve d'amélioration sur la mesure gPlugK réelle ou le DAC
+  physique ; test sur doubles seulement. L'appoint confort reste inchangé.
+
 # 1.0.0-alpha.36 — réglage des rampes AUTO en mode Diagnostic (expérimental)
 
 - Montée et descente AUTO ajustables dans l'affichage Diagnostic, en watts par

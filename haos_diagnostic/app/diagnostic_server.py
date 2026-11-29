@@ -17,7 +17,8 @@ import time
 
 from .controller import Parameters, SurplusRegulator, Decision
 from .user_settings import (read_settings, write_b3_settings, read_ramp_settings,
-                            remember_stop, stop_marker, B3_FIELDS, RAMP_FIELDS)
+                            read_fine_settings, remember_stop, stop_marker,
+                            B3_FIELDS, RAMP_FIELDS, FINE_FIELDS)
 from .auto_target import resolve_auto_target
 from .comfort_planner import plan_comfort
 from .ha_client import HomeAssistantClient
@@ -139,7 +140,10 @@ def parse_options(source: dict) -> dict:
     # Reject coercion (including bools and floats) of persisted UI settings.
     for name, default, minimum, maximum in (
             ("auto_ramp_up_w", 1000, 100, 3000),
-            ("auto_ramp_down_w", 3000, 100, 6000)):
+            ("auto_ramp_down_w", 3000, 100, 6000),
+            ("auto_fine_deadband_w", 40, 20, 150),
+            ("auto_fine_gain_pct", 50, 20, 100),
+            ("auto_fine_step_w", 100, 20, 300)):
         value = source.get(name, default)
         if type(value) is not int or not minimum <= value <= maximum:
             raise ValueError("Invalid AUTO ramp setting: " + name)
@@ -293,6 +297,9 @@ class Diagnostic:
         self.ramp_settings_path = (self.user_settings_path.with_name(
             self.user_settings_path.name + '.auto_ramps') if
             self.user_settings_path is not None else None)
+        self.fine_settings_path = (self.user_settings_path.with_name(
+            self.user_settings_path.name + '.auto_fine') if
+            self.user_settings_path is not None else None)
         self.migrated_forecast_solar_entry_id = ""
         self.settings_error = None
         self.stop_persistence_pending = False
@@ -308,6 +315,8 @@ class Diagnostic:
                     self.user_settings_path, configured_options)
                 if self.ramp_settings_path is not None:
                     options = {**options, **read_ramp_settings(self.ramp_settings_path)}
+                if self.fine_settings_path is not None:
+                    options = {**options, **read_fine_settings(self.fine_settings_path)}
                 parse_options(options)
                 self.stop_persistence_pending = stop_marker(self.user_settings_path).exists()
             except (OSError, ValueError, TypeError) as exc:
@@ -437,7 +446,10 @@ class Diagnostic:
             max_step_w=self.options["max_power_w"],
             max_rise_step_w=self.options["auto_ramp_up_w"],
             max_fall_step_w=self.options["auto_ramp_down_w"],
-            grid_deadband_w=150.0,
+            grid_deadband_w=self.options["auto_fine_deadband_w"],
+            fine_threshold_w=300.0,
+            fine_gain=self.options["auto_fine_gain_pct"] / 100.0,
+            fine_step_w=self.options["auto_fine_step_w"],
             temp_limit_c=self.options["boiler_max_temp_c"],
         ))
         self.lock = Lock()
@@ -1374,8 +1386,10 @@ class Diagnostic:
         """Validate and persist preferences without issuing an output command."""
         if not isinstance(changes, dict) or not changes or set(changes) - B3_FIELDS:
             raise ValueError('Champs de préférences interdits')
-        if set(changes) & RAMP_FIELDS and set(changes) - RAMP_FIELDS:
-            raise ValueError('Réglages de rampe et de confort à enregistrer séparément')
+        fields = set(changes)
+        if ((fields & RAMP_FIELDS and fields - RAMP_FIELDS)
+                or (fields & FINE_FIELDS and fields - FINE_FIELDS)):
+            raise ValueError('Réglages AUTO et confort à enregistrer séparément')
         if self.user_settings_path is None:
             raise ValueError('Stockage des préférences indisponible')
         with self.preferences_lock:
@@ -1397,7 +1411,8 @@ class Diagnostic:
             # Storage can be slow: never hold the fast control lock over fsync.
             # Ramp preferences use a separate atomically-written B3 sidecar.
             # Alpha.35 can still load the original settings on rollback.
-            destination = (self.ramp_settings_path if set(changes) & RAMP_FIELDS
+            destination = (self.ramp_settings_path if fields & RAMP_FIELDS
+                           else self.fine_settings_path if fields & FINE_FIELDS
                            else self.user_settings_path)
             write_b3_settings(destination, saved)
             with self.lock:
@@ -1410,6 +1425,12 @@ class Diagnostic:
                         self.regulator.params,
                         max_rise_step_w=self.options['auto_ramp_up_w'],
                         max_fall_step_w=self.options['auto_ramp_down_w'])
+                if fields & FINE_FIELDS:
+                    self.regulator.params = replace(
+                        self.regulator.params,
+                        grid_deadband_w=self.options['auto_fine_deadband_w'],
+                        fine_gain=self.options['auto_fine_gain_pct'] / 100.0,
+                        fine_step_w=self.options['auto_fine_step_w'])
                 if set(changes) & {'auto_target_c', 'predictive_target_enabled', 'weather_min_c', 'comfort_time'}:
                     self.auto_applied = None
                     self.predictive = {'status': 'WAITING', 'target_c': None, 'fallback': True,
@@ -1919,7 +1940,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.0.0-alpha.36",
+            "version": "1.0.0-alpha.37",
             "weather_toggle_token": self.weather_toggle_token,
             "read_only": False,
             "temperature_source": self.temperature_source,

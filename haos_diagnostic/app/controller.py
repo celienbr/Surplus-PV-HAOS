@@ -20,12 +20,19 @@ class Parameters:
     max_rise_step_w: float | None = None
     max_fall_step_w: float | None = None
     grid_deadband_w: float = 0.0
+    # Optional fine regulation; None keeps legacy controllers byte-for-byte in
+    # their historical proportional mode. Threshold is error at the grid meter.
+    fine_threshold_w: float | None = None
+    fine_gain: float = 0.5
+    fine_step_w: float | None = None
 
     def __post_init__(self) -> None:
         numeric = (self.max_power_w, self.target_export_w, self.gain,
                    self.max_step_w, self.temp_limit_c, self.temp_hysteresis_c,
-                   self.grid_deadband_w)
+                   self.grid_deadband_w, self.fine_gain)
         numeric += tuple(x for x in (self.max_rise_step_w, self.max_fall_step_w)
+                         if x is not None)
+        numeric += tuple(x for x in (self.fine_threshold_w, self.fine_step_w)
                          if x is not None)
         if not all(isfinite(float(x)) for x in numeric):
             raise ValueError("Controller parameters must be finite")
@@ -33,6 +40,13 @@ class Parameters:
             raise ValueError("Invalid boiler power")
         if not 0 < self.gain <= 1:
             raise ValueError("Gain must be within (0, 1]")
+        if not 0 < self.fine_gain <= 1:
+            raise ValueError("Fine gain must be within (0, 1]")
+        if (self.fine_threshold_w is None) != (self.fine_step_w is None):
+            raise ValueError("Fine settings must be enabled together")
+        if self.fine_threshold_w is not None and not (
+                0 < self.fine_threshold_w <= 1000 and 0 < self.fine_step_w <= 6000):
+            raise ValueError("Invalid fine adjustment limits")
         if self.max_step_w <= 0:
             raise ValueError("Maximum step must be positive")
         if any(x is not None and x <= 0 for x in
@@ -108,7 +122,20 @@ class SurplusRegulator:
             return self.invalid_data("Invalid priority export margin")
         target_grid_w = -desired_export
         error_w = target_grid_w - grid_w
-        correction_w = 0.0 if abs(error_w) <= p.grid_deadband_w else p.gain * error_w
+        if abs(error_w) <= p.grid_deadband_w:
+            correction_w = 0.0
+        elif p.fine_threshold_w is None:
+            correction_w = p.gain * error_w
+        else:
+            # Continuous two-slope correction: no jump at the transition from
+            # fine to coarse regulation, even when the fine step is saturated.
+            magnitude = abs(error_w)
+            if magnitude <= p.fine_threshold_w:
+                correction = min(p.fine_step_w, p.fine_gain * magnitude)
+            else:
+                correction = (min(p.fine_step_w, p.fine_gain * p.fine_threshold_w)
+                              + p.gain * (magnitude - p.fine_threshold_w))
+            correction_w = correction if error_w > 0 else -correction
         desired_w = max(0.0, min(p.max_power_w, self.command_w + correction_w))
         rise_limit = p.max_step_w if p.max_rise_step_w is None else p.max_rise_step_w
         fall_limit = p.max_step_w if p.max_fall_step_w is None else p.max_fall_step_w
