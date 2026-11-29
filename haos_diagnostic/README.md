@@ -1,18 +1,32 @@
-# Surplus PV — Home Assistant OS 1.0.0-alpha.42 (diagnostic différentiel)
+# Surplus PV — Home Assistant OS 1.0.0-alpha.43 (barres indicatives)
 
 Surplus PV utilise les mesures Home Assistant, les prévisions et le planificateur
 confort. Le GP8600 peut commander le chauffe-eau après configuration.
 La puissance affichée est une demande, non une mesure physique.
 
-## Mise à jour depuis Alpha.41
+## Mise à jour depuis Alpha.42
 
 1. Dans Paramètres → Système → Sauvegardes, sauvegarder l'application et ses
    données ; conserver une copie de la sauvegarde hors du Raspberry Pi.
 2. Dans Paramètres → Applications → Boutique, rechercher les mises à jour,
    ouvrir l'application Surplus PV existante et choisir Mettre à jour. Ne pas
    désinstaller l'application : son slug reste `surplus_pv_diagnostic`.
-3. Vérifier la version 1.0.0-alpha.42, les réglages de confort et les historiques.
+3. Vérifier la version 1.0.0-alpha.43, les réglages de confort et les historiques.
    Les bases SQLite et les préférences restent dans /data.
+
+**Nouveauté Alpha.43 :** si la répartition stricte est indisponible,
+les deux barres affichent une hypothèse graphique marquée **≈** à partir de
+la production journalière Solarman, de l'injection gPlugK intégrée sur les
+seuls relevés couverts, et des commandes de chauffe journalisées sans
+extrapoler les lacunes. La part « PV vers boiler » est un **plafond
+hypothétique**, pas une consommation mesurée ni même une attribution probable.
+Le reste de la demande boiler est d'origine inconnue (il n'est pas identifié
+comme réseau) ; les autres usages peuvent inclure une part significative du PV.
+Lorsque l'export manque ou que les périmètres se contredisent, la partie
+concernée reste « non ventilée ». Le compteur de refus, l'historique strict,
+les critères de cohérence, les sorties, la régulation, le confort et les
+préférences restent inchangés. Alpha.43 est **développée / simulée** ;
+vérification HAOS aarch64 à réaliser, avec retour Alpha.42 après sauvegarde.
 
 **Nouveauté Alpha.42 :** panneau de comparaison différentielle purement
 passive sous le diagnostic en watts Alpha.41. Il compare deux périodes de

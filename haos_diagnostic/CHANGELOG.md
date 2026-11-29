@@ -1,3 +1,20 @@
+# 1.0.0-alpha.43 — répartition indicative des barres sans validation du bilan
+
+- #85 : captures propriétaire Alpha.42 (29.11.2026 15:31) : 0 min et
+  0 intervalle strict accepté, 72 refus dont 49 appoints confort non
+  attribuables à la commande DAC. Pi récent, Po 206 s ancien ; aucune
+  comparaison différentielle disponible. Pas d'autre essai PV ce jour.
+- Fallback **visuel uniquement** lorsque les deux barres strictes sont
+  indisponibles : production PV Solarman de la journée, injection observée
+  sur périodes réseau couvertes, puissance demandée boiler sur intervalles
+  journalisés, sans extrapolation des lacunes ni présomption d'export nul.
+- Un éventuel segment « boiler sur PV » est un **plafond hypothétique**,
+  pas une attribution effective. Une différence de périmètre ou l'absence
+  de sources supprime l'hypothèse et conserve « non ventilé ».
+- Couverture, motifs de refus, exigences du bilan, objectifs validés,
+  régulation et sorties inchangés. État développé/simulé, installation HAOS
+  aarch64 et réversibilité Alpha.42 à tester, conformité B01–B10 ouverte.
+
 # 1.0.0-alpha.42 — comparaison différentielle passive DAC / consommation
 
 - #85 : preuves Alpha.41 du propriétaire (29.11.2026 vers 14:49) : PV

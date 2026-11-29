@@ -29,7 +29,8 @@ from .profile_forecast import make_hourly_profile, read_current_temperature_c
 from .predictive_target import predictive_target
 from .history_store import HistoryStore, parse_time
 from .energy_dashboard import EnergyDashboard, live_grid
-from .comfort_energy import ZONE, daily_requested_estimate
+from .comfort_energy import ZONE, daily_requested_estimate, daily_partial_requested_energy
+from .display_estimates import indicative_display
 from .pv_actual import PVAcquisition, read_observation
 from .energy_balance import DailyEnergyBalance, synchronized_sample
 from .daily_comfort_goal import DailyComfortGoal
@@ -1976,7 +1977,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.0.0-alpha.42",
+            "version": "1.0.0-alpha.43",
             "weather_toggle_token": self.weather_toggle_token,
             "read_only": False,
             "temperature_source": self.temperature_source,
@@ -2220,6 +2221,23 @@ def handler_factory(diag: Diagnostic):
                     daily_goal = getattr(diag, 'daily_comfort_goal', None)
                     if daily_goal is not None:
                         data.update(daily_goal.read(now, options['weather_min_c']))
+                    # Visual fallback only: partial observation of commands and
+                    # export, not part of the strict acceptance/goal/controller.
+                    if diag.history_store and diag.energy_dashboard:
+                        try:
+                            requested = daily_partial_requested_energy(diag.history_store, now)
+                            grid_day = diag.energy_dashboard.query(
+                                'day', now.astimezone(ZONE).date().isoformat(), now)
+                            data['indicative_display'] = indicative_display(
+                                data.get('production_kwh'),
+                                grid_day['totals']['export_kwh'],
+                                requested['requested_covered_kwh'],
+                                request_seconds=requested['requested_covered_seconds'],
+                                grid_seconds=grid_day['covered_seconds'],
+                                elapsed_seconds=grid_day['elapsed_seconds'],
+                                topology_verified=options.get('pv_self_consumption_topology_verified', False))
+                        except (sqlite3.Error, OSError, ValueError, KeyError, TypeError):
+                            LOG.warning('Estimation graphique indicative indisponible')
                     data['reference_kwh'] = (data['provided_kwh'] + need
                         if data['provided_kwh'] is not None and need is not None else None)
                 except (ValueError, sqlite3.Error, OSError):
