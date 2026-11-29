@@ -1,18 +1,60 @@
-# Surplus PV — Home Assistant OS 1.0.0-alpha.41 (diagnostic bilan en watts)
+# Surplus PV — Home Assistant OS 1.0.0-alpha.42 (diagnostic différentiel)
 
 Surplus PV utilise les mesures Home Assistant, les prévisions et le planificateur
 confort. Le GP8600 peut commander le chauffe-eau après configuration.
 La puissance affichée est une demande, non une mesure physique.
 
-## Mise à jour depuis Alpha.40
+## Mise à jour depuis Alpha.41
 
 1. Dans Paramètres → Système → Sauvegardes, sauvegarder l'application et ses
    données ; conserver une copie de la sauvegarde hors du Raspberry Pi.
 2. Dans Paramètres → Applications → Boutique, rechercher les mises à jour,
    ouvrir l'application Surplus PV existante et choisir Mettre à jour. Ne pas
    désinstaller l'application : son slug reste `surplus_pv_diagnostic`.
-3. Vérifier la version 1.0.0-alpha.41, les réglages de confort et les historiques.
+3. Vérifier la version 1.0.0-alpha.42, les réglages de confort et les historiques.
    Les bases SQLite et les préférences restent dans /data.
+
+**Diagnostic différentiel Alpha.42 (passif et expérimental) :** après
+Alpha.41, le propriétaire observe PV 690 W, Pi 0 W, Po 118 W, soit 572 W
+de consommation totale, alors que le boiler est annoncé à **787 W par
+estimation DAC**. Il en résulte −215 W d'autres usages, impossibles dans
+le bilan mesuré. Cette incohérence n'établit ni la valeur réelle du boiler
+ni une erreur de la courbe ; périmètre et horaires doivent aussi être examinés.
+
+Dans « Affichage : Diagnostic », ouvrir « Diagnostic différentiel DAC /
+consommation ». Le logiciel observe uniquement les événements déjà produits
+par la régulation, et compare deux périodes de commande DAC **stable** avec
+deux rapports PV/réseau **distincts** par période. La comparaison porte sur :
+
+- Variation de la demande DAC estimée (W).
+- Variation simultanément observée de la consommation totale `PV + Pi − Po`
+  (W), et écart de ces deux variations.
+- Ratio `variation observée / variation commandée`, **indicatif uniquement**.
+- Dates, variation de production PV et synchronisation maximale des rapports.
+
+Les filtres du diagnostic seul demandent au moins 200 W de changement DAC,
+deux rapports à moins de 90 s par période, charge totale stable à ±80 W
+et PV à ±150 W *dans* chaque période, PV entre périodes à 300 W au plus,
+et deux périodes séparées de 180 s au plus. Un rapport PV non renouvelé,
+des courbes instables ou de petites corrections n'engendrent **pas**
+d'estimation : la raison d'attente est affichée. L'observation utilise les
+points qui ont passé les gardes de qualité et de synchronisation préexistants,
+**même** si le bilan absolu a ensuite rejeté `BALANCE_INCONSISTENT` ; elle ne
+les intègre jamais dans la comptabilité énergétique rejetée.
+
+**Limite de causalité :** la consommation totale inclut tous les appareils.
+Un autre consommateur peut varier pendant la commande DAC, ou les relevés
+Solarman et gPlugK peuvent ne pas être exactement simultanés. Même un ratio
+proche de 100 % n'est **pas** une mesure indépendante du boiler. Aucun
+réglage de la courbe DAC, du CELDUC, de la rampe ou du bilan n'est adapté
+automatiquement ; aucun test électrique n'a été effectué par l'agent.
+
+Après quelques variations naturelles de la commande, copier le diagnostic
+sans jeton ou fournir une capture du nouveau bloc. Si le diagnostic reste
+« en attente », cela signifie seulement que les conditions conservatrices
+ne sont pas réunies : ne pas provoquer artificiellement une variation
+de puissance pour obtenir un résultat. Sauvegarder `/data` avant mise à jour ;
+retour Alpha.41 avec sauvegarde complète sans désinstallation si nécessaire.
 
 **Diagnostic Alpha.41 (lecture seule) :** le propriétaire constate après
 Alpha.40 une synchronisation PV/réseau exploitable (9,8 s pour 30 s) mais
