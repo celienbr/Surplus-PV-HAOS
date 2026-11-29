@@ -1,24 +1,37 @@
-# Surplus PV — Home Assistant OS 1.0.0-alpha.35 (recette contrôlée)
+# Surplus PV — Home Assistant OS 1.0.0-alpha.36 (recette contrôlée)
 
 Surplus PV utilise les mesures Home Assistant, les prévisions et le planificateur
 confort. Le GP8600 peut commander le chauffe-eau après configuration.
 La puissance affichée est une demande, non une mesure physique.
 
-## Mise à jour depuis Alpha.34
+## Mise à jour depuis Alpha.35
 
 1. Dans Paramètres → Système → Sauvegardes, sauvegarder l'application et ses
    données ; conserver une copie de la sauvegarde hors du Raspberry Pi.
 2. Dans Paramètres → Applications → Boutique, rechercher les mises à jour,
    ouvrir l'application Surplus PV existante et choisir Mettre à jour. Ne pas
    désinstaller l'application : son slug reste `surplus_pv_diagnostic`.
-3. Vérifier la version 1.0.0-alpha.35, les réglages de confort et les historiques.
+3. Vérifier la version 1.0.0-alpha.36, les réglages de confort et les historiques.
    Les bases SQLite et les préférences restent dans /data.
 
-Alpha.35 applique, dans le suivi AUTO du surplus uniquement, une montée de
-1 000 W et une baisse de 3 000 W maximum par nouveau relevé gPlugK, et une
-bande morte de 150 W. Une importation importante peut déclencher une baisse
-plus rapide. Le cycle d'appoint confort n'est pas modifié. **Cette version
-reste expérimentale : pas de chauffe réelle avant validation indépendante.**
+Alpha.36 conserve, dans le suivi AUTO du surplus, une montée de 1 000 W et
+une descente de 3 000 W maximum par nouveau relevé gPlugK et une bande morte
+de 150 W. Dans **Affichage : Diagnostic**, le panneau « Rampe AUTO » permet
+de saisir séparément une montée de 100 à 3 000 W et une descente de 100 à
+6 000 W par *nouveau* rapport de compteur, puis de cliquer sur « Enregistrer ».
+Les valeurs sont conservées au redémarrage et s'appliquent au prochain rapport
+valide, sans redémarrage. Exemple exploratoire plus doux : 500 W / 1 500 W ;
+ne modifier les valeurs que dans le cadre d'une recette supervisée. Une
+importation importante peut imposer une baisse plus rapide que ce réglage.
+Le cycle d'appoint confort n'est pas modifié. **Cette version reste
+expérimentale : pas de chauffe réelle avant validation indépendante.**
+
+**Retour à Alpha.35 :** les rampes Alpha.36 sont sauvegardées dans un fichier
+annexe (`<préférences B3>.auto_ramps`) de `/data`. Le fichier B3 historique
+n'est pas modifié ; Alpha.35 ignore le fichier annexe et retrouve ses limites
+fixes +1 000 / −3 000 W. Effectuer une sauvegarde complète, conserver `/data`,
+ne pas désinstaller. Le retour arrière avec données réelles n'a pas encore
+été testé sur HAOS.
 
 Au démarrage, AUTO / Prévision est sélectionné et la chauffe reprend après
 validation des mesures et sécurités. Un ARRÊT volontaire reste mémorisé.

@@ -2,6 +2,8 @@
 "use strict";
 let currentData=null;
 let expanded=false;
+let rampDirty=false;
+let rampBusy=false;
 const $=id=>document.getElementById(id);
 const text=(id,value)=>{const el=$(id);if(el)el.textContent=value};
 const isnum=n=>typeof n==="number"&&Number.isFinite(n);
@@ -21,10 +23,20 @@ function manualPower(output){
 function tag(id,state,label){
  const e=$(id);e.className="tag"+(state?" "+state:"");e.textContent=label;
 }
+function renderRampSettings(options){
+ const up=options.auto_ramp_up_w, down=options.auto_ramp_down_w;
+ text('auto-ramp-current',`Actuel : montée ${watts(up)} / rapport · descente ${watts(down)} / rapport`);
+ // Status refresh must not overwrite a setting while it is being edited.
+ if(!rampDirty&&!rampBusy){
+  if(isnum(up))$('auto-ramp-up').value=up;
+  if(isnum(down))$('auto-ramp-down').value=down;
+ }
+}
 function render(p){
  currentData=p;
  renderApplicationHealth(p);
  const o=p.options||{},w=p.weather||{},s=p.sensors||{},prof=p.profile||{};
+ renderRampSettings(o);
  const output=p.output_control||{};
  window.SurplusHomeBoiler?.render(output,p);
  text('home-boiler-mode',output.startup_pending?'Reprise en attente':({AUTO:'ARRÊT',AUTO_REEL:'AUTO',MANUEL_REEL:'MANUEL'})[output.mode]||'Non confirmé');
@@ -104,6 +116,44 @@ function render(p){
   (w.pv_status||"non évalué")+" · PAC "+(w.pac_model_status||"non évaluée")+
   " · "+p.version);
 }
+
+const rampForm=$('auto-ramp-form');
+rampForm.addEventListener('input',()=>{rampDirty=true;text('auto-ramp-feedback','Modifications non enregistrées');});
+rampForm.addEventListener('submit',async event=>{
+ event.preventDefault();
+ if(rampBusy)return;
+ const up=Number($('auto-ramp-up').value),down=Number($('auto-ramp-down').value);
+ if(!Number.isInteger(up)||!Number.isInteger(down)||up<100||up>3000||down<100||down>6000){
+  text('auto-ramp-feedback','Montée : 100–3 000 W ; descente : 100–6 000 W (entiers).');
+  return;
+ }
+ if(!currentData?.weather_toggle_token){text('auto-ramp-feedback','Session non prête : réessayez.');return;}
+ rampBusy=true;
+ $('auto-ramp-save').disabled=true;
+ $('auto-ramp-up').disabled=true;
+ $('auto-ramp-down').disabled=true;
+ text('auto-ramp-feedback','Enregistrement…');
+ try{
+  const response=await fetch('./api/preferences',{
+   method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({token:currentData.weather_toggle_token,
+    command:{auto_ramp_up_w:up,auto_ramp_down_w:down}})
+  });
+  if(!response.ok){
+   const error=await response.json().catch(()=>({}));
+   throw new Error(error.error||`Erreur HTTP ${response.status}`);
+  }
+  rampDirty=false;
+  text('auto-ramp-feedback','Enregistré · actif au prochain rapport gPlugK valide.');
+  await update();
+ }catch(error){text('auto-ramp-feedback','Non enregistré : '+error.message);}
+ finally{
+  rampBusy=false;
+  $('auto-ramp-save').disabled=false;
+  $('auto-ramp-up').disabled=false;
+  $('auto-ramp-down').disabled=false;
+ }
+});
 
 function renderApplicationHealth(p){
  const health=p.application_health||{}, rows=health.alarms||[], heartbeat=p.heartbeat||{};

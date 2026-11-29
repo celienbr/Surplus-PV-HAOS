@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import deque
+from dataclasses import replace
 from datetime import datetime, timezone, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -15,7 +16,8 @@ import sqlite3
 import time
 
 from .controller import Parameters, SurplusRegulator, Decision
-from .user_settings import read_settings, write_b3_settings, remember_stop, stop_marker, B3_FIELDS
+from .user_settings import (read_settings, write_b3_settings, read_ramp_settings,
+                            remember_stop, stop_marker, B3_FIELDS, RAMP_FIELDS)
 from .auto_target import resolve_auto_target
 from .comfort_planner import plan_comfort
 from .ha_client import HomeAssistantClient
@@ -133,6 +135,15 @@ def parse_options(source: dict) -> dict:
         raise ValueError("Invalid target export")
     if not 100 <= options["max_power_w"] <= 6000:
         raise ValueError("Invalid boiler power")
+    # AUTO steps are watts per NEW gPlugK report, not watts per polling tick.
+    # Reject coercion (including bools and floats) of persisted UI settings.
+    for name, default, minimum, maximum in (
+            ("auto_ramp_up_w", 1000, 100, 3000),
+            ("auto_ramp_down_w", 3000, 100, 6000)):
+        value = source.get(name, default)
+        if type(value) is not int or not minimum <= value <= maximum:
+            raise ValueError("Invalid AUTO ramp setting: " + name)
+        options[name] = value
     # Params validates values including NaN/Infinity.
     Parameters(
         max_power_w=options["max_power_w"],
@@ -279,6 +290,9 @@ class Diagnostic:
                  user_settings_path=None, dac=None, calibration_store=None, calibration_path=':memory:'):
         self.user_settings_path = (Path(user_settings_path) if
                                    user_settings_path is not None else None)
+        self.ramp_settings_path = (self.user_settings_path.with_name(
+            self.user_settings_path.name + '.auto_ramps') if
+            self.user_settings_path is not None else None)
         self.migrated_forecast_solar_entry_id = ""
         self.settings_error = None
         self.stop_persistence_pending = False
@@ -292,6 +306,8 @@ class Diagnostic:
             try:
                 options, self.migrated_forecast_solar_entry_id = read_settings(
                     self.user_settings_path, configured_options)
+                if self.ramp_settings_path is not None:
+                    options = {**options, **read_ramp_settings(self.ramp_settings_path)}
                 parse_options(options)
                 self.stop_persistence_pending = stop_marker(self.user_settings_path).exists()
             except (OSError, ValueError, TypeError) as exc:
@@ -419,8 +435,8 @@ class Diagnostic:
             # The separate 300 W comfort-backup ramp remains unchanged.
             gain=1.0,
             max_step_w=self.options["max_power_w"],
-            max_rise_step_w=1000.0,
-            max_fall_step_w=3000.0,
+            max_rise_step_w=self.options["auto_ramp_up_w"],
+            max_fall_step_w=self.options["auto_ramp_down_w"],
             grid_deadband_w=150.0,
             temp_limit_c=self.options["boiler_max_temp_c"],
         ))
@@ -1358,6 +1374,8 @@ class Diagnostic:
         """Validate and persist preferences without issuing an output command."""
         if not isinstance(changes, dict) or not changes or set(changes) - B3_FIELDS:
             raise ValueError('Champs de préférences interdits')
+        if set(changes) & RAMP_FIELDS and set(changes) - RAMP_FIELDS:
+            raise ValueError('Réglages de rampe et de confort à enregistrer séparément')
         if self.user_settings_path is None:
             raise ValueError('Stockage des préférences indisponible')
         with self.preferences_lock:
@@ -1377,9 +1395,21 @@ class Diagnostic:
                 validated = parse_options(candidate)
                 saved = {key: validated[key] for key in changes}
             # Storage can be slow: never hold the fast control lock over fsync.
-            write_b3_settings(self.user_settings_path, saved)
+            # Ramp preferences use a separate atomically-written B3 sidecar.
+            # Alpha.35 can still load the original settings on rollback.
+            destination = (self.ramp_settings_path if set(changes) & RAMP_FIELDS
+                           else self.user_settings_path)
+            write_b3_settings(destination, saved)
             with self.lock:
                 self.options.update(saved)
+                # Swap immutable control limits only after durable persistence.
+                # The next fresh meter report uses these limits; no output
+                # command is issued by a preference change.
+                if set(changes) & {'auto_ramp_up_w', 'auto_ramp_down_w'}:
+                    self.regulator.params = replace(
+                        self.regulator.params,
+                        max_rise_step_w=self.options['auto_ramp_up_w'],
+                        max_fall_step_w=self.options['auto_ramp_down_w'])
                 if set(changes) & {'auto_target_c', 'predictive_target_enabled', 'weather_min_c', 'comfort_time'}:
                     self.auto_applied = None
                     self.predictive = {'status': 'WAITING', 'target_c': None, 'fallback': True,
@@ -1889,7 +1919,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.0.0-alpha.35",
+            "version": "1.0.0-alpha.36",
             "weather_toggle_token": self.weather_toggle_token,
             "read_only": False,
             "temperature_source": self.temperature_source,

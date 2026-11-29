@@ -36,6 +36,13 @@ body:has(#page-monitor){max-width:1000px;padding-bottom:35px}.value,.big,.status
 #boiler-frame{display:block;width:100%;min-height:300px;border:0;overflow:hidden}
 html.embedded .head,html.embedded .bottom{display:none}
 html[data-view-mode="normal"] .diagnostic-only{display:none!important}
+.auto-ramp-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
+.auto-ramp-fields label{display:grid;gap:5px;font-weight:600}
+.auto-ramp-fields input{width:100%}
+.auto-ramp-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#auto-ramp-current{font-weight:600;margin-bottom:8px}
+#auto-ramp-feedback{color:var(--muted-ui)}
+@media(max-width:600px){.auto-ramp-fields{grid-template-columns:1fr}}
 html[data-view-mode="normal"] .b3-top{grid-template-columns:minmax(0,1fr)}
 /* The embedded boiler repeats the dashboard's network and temperature KPIs. */
 html.embedded[data-view-mode="normal"] .boiler-kpis,
