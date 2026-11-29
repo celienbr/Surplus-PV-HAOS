@@ -1,7 +1,7 @@
 # Surplus PV — Canal de distribution Home Assistant OS
 
-Version 1.0.0-alpha.38 — diagnostic en lecture seule du bilan photovoltaïque,
-sur la base d'Alpha.37 et sans changement de régulation ni de commande physique.
+Version 1.0.0-alpha.39 — correction limitée à l'attribution énergétique PV/boiler,
+sur la base d'Alpha.38, sans changement de régulation ni de commande physique.
 Le propriétaire a confirmé le 29.11.2026 que la régulation fonctionnait, que le
 boiler était raccordé et que ses vérifications de sécurité avaient été effectuées.
 Ce retour d'exploitation ne remplace pas les justificatifs de conformité à
@@ -14,15 +14,20 @@ après sauvegarde, sans réinstallation. Lire haos_diagnostic/DOCS.md pour la
 sauvegarde, les vérifications et le retour arrière. Les anciennes installations
 locales ne sont pas à migrer dans le cadre de cette livraison.
 
-Alpha.38 conserve les rampes asymétriques réglées en Alpha.36 et la
+Alpha.39 conserve les rampes asymétriques réglées en Alpha.36 et la
 correction fine près de la cible d'injection réseau (40 W de bande morte,
 gain 50 %, pas fin 100 W par nouveau relevé gPlugK par défaut).
 Les trois paramètres sont réglables en affichage Diagnostic, avec mémorisation
 indépendante dans /data. Le cycle de confort et les protections restent inchangés.
 Une importation importante peut toujours forcer une baisse plus rapide.
-Un nouveau panneau « Bilan PV — diagnostic de répartition » affiche la durée
+Le panneau « Bilan PV — diagnostic de répartition » affiche la durée
 couverte aujourd'hui, les horodatages Solarman/Pi/Po/DAC, les motifs de rejet
 et leurs comptes depuis le démarrage ; copier le diagnostic n'inclut aucun jeton.
-Le calcul énergétique et ses critères d'acceptation restent inchangés.
+Alpha.39 admet le zéro non republié du sens de réseau inactif lorsque l'autre
+sens est récent et le bilan réseau reste cohérent ; l'hypothèse apparaît dans
+la provenance. Après un changement de consigne DAC confirmée, seule la portion
+de temps postérieure à l'ACK peut être intégrée. Les lacunes et transitions
+ambiguës restent exclues, et les énergies couvertes sont des estimations lorsque
+la puissance boiler provient du DAC. #85 reste à vérifier sur HAOS réel.
 
 Ce dépôt ne contient ni schémas, BOM, archives privées, SQLite ou secrets.
