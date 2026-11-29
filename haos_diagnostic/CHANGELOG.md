@@ -1,3 +1,15 @@
+# 1.0.0-alpha.35 — rampes AUTO asymétriques (recette expérimentale)
+
+- Issue #86 / PR #87 : montée de +1 000 W et descente de −3 000 W maximum
+  par nouveau rapport réseau gPlugK valide ; tolérance de ±150 W autour
+  de la cible d'export. Un import au-delà de cette bande peut commander
+  une baisse plus rapide.
+- Une mesure identique sans nouvel horodatage ne peut déclencher une deuxième
+  correction ; limites thermiques et arrêt pour défaut restent immédiats.
+- L'appoint réseau de confort conserve sa rampe indépendante et son cycle.
+- Tests ciblés et simulations isolées ; résultat sur HAOS réel et comportement
+  électrique non validés. Usage limité à la recette contrôlée hors charge boiler.
+
 # 1.0.0-alpha.34 — candidat de recette, sans acceptation d'installation en charge
 
 - Résumé Solarman synchronisé et valeurs journalières périmées rejetées à minuit suisse.

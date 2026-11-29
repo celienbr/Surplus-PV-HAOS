@@ -15,10 +15,18 @@ class Parameters:
     max_step_w: float = 300.0
     temp_limit_c: float = 60.0  # EXAMPLE only: validate boiler limits before production
     temp_hysteresis_c: float = 3.0
+    # Optional independent AUTO limits, expressed per *new* usable meter report.
+    # Legacy controllers still use max_step_w for both directions.
+    max_rise_step_w: float | None = None
+    max_fall_step_w: float | None = None
+    grid_deadband_w: float = 0.0
 
     def __post_init__(self) -> None:
         numeric = (self.max_power_w, self.target_export_w, self.gain,
-                   self.max_step_w, self.temp_limit_c, self.temp_hysteresis_c)
+                   self.max_step_w, self.temp_limit_c, self.temp_hysteresis_c,
+                   self.grid_deadband_w)
+        numeric += tuple(x for x in (self.max_rise_step_w, self.max_fall_step_w)
+                         if x is not None)
         if not all(isfinite(float(x)) for x in numeric):
             raise ValueError("Controller parameters must be finite")
         if not 0 < self.max_power_w <= 6000:
@@ -27,6 +35,11 @@ class Parameters:
             raise ValueError("Gain must be within (0, 1]")
         if self.max_step_w <= 0:
             raise ValueError("Maximum step must be positive")
+        if any(x is not None and x <= 0 for x in
+               (self.max_rise_step_w, self.max_fall_step_w)):
+            raise ValueError("AUTO ramp steps must be positive")
+        if not 0 <= self.grid_deadband_w <= 1000:
+            raise ValueError("Invalid grid deadband")
         if not 0 <= self.target_export_w <= 2000:
             raise ValueError("Export margin outside prototype envelope")
         if not 30 <= self.temp_limit_c <= 80:
@@ -94,8 +107,11 @@ class SurplusRegulator:
         if not isfinite(desired_export) or not 0 <= desired_export <= 6000:
             return self.invalid_data("Invalid priority export margin")
         target_grid_w = -desired_export
-        correction_w = p.gain * (target_grid_w - grid_w)
+        error_w = target_grid_w - grid_w
+        correction_w = 0.0 if abs(error_w) <= p.grid_deadband_w else p.gain * error_w
         desired_w = max(0.0, min(p.max_power_w, self.command_w + correction_w))
-        delta_w = max(-p.max_step_w, min(p.max_step_w, desired_w - self.command_w))
+        rise_limit = p.max_step_w if p.max_rise_step_w is None else p.max_rise_step_w
+        fall_limit = p.max_step_w if p.max_fall_step_w is None else p.max_fall_step_w
+        delta_w = max(-fall_limit, min(rise_limit, desired_w - self.command_w))
         self.command_w = max(0.0, min(p.max_power_w, self.command_w + delta_w))
         return Decision(self.command_w, "AUTO_READY", "Valid data; logical command only")
