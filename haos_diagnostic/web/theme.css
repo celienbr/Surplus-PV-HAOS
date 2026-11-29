@@ -245,6 +245,21 @@ html[data-view-mode="normal"] .boiler-page #heat-state{display:none!important}
 .pv-home h2{margin:0;font-size:clamp(16px,3.3vw,22px)}
 #pv-home-total{white-space:nowrap;font-size:clamp(20px,4vw,28px)}
 .pv-home-day,.pv-home p.diagnostic-only{color:var(--muted-ui);margin:7px 0;font-size:13px}
+.balance-diag{margin-top:14px}
+.balance-diag h2{margin:0 0 9px;font-size:clamp(18px,3.4vw,23px)}
+.balance-diag-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:9px;margin:12px 0}
+.balance-diag-metrics>div{padding:12px;border:1px solid var(--border-ui);border-radius:10px;display:flex;flex-direction:column;gap:5px}
+.balance-diag-metrics small{color:var(--muted-ui);font-size:12px}
+.balance-diag-metrics strong{font-size:19px;font-variant-numeric:tabular-nums}
+.balance-diag-highlight{font-weight:700;padding:10px 12px;border-left:4px solid var(--accent-ui);background:var(--panel-soft);border-radius:6px;overflow-wrap:anywhere}
+.balance-diag details{margin:10px 0}
+.balance-diag-sources{display:grid;grid-template-columns:minmax(110px,1fr) minmax(0,2fr);gap:8px 12px;padding:10px 0}
+.balance-diag-sources dt{font-weight:700}
+.balance-diag-sources dd{margin:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.balance-diag-reasons{padding-left:24px;overflow-wrap:anywhere}
+.balance-diag-reasons li{margin:8px 0}
+.balance-diag-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:12px}
+@media(max-width:540px){.balance-diag-sources{grid-template-columns:1fr;gap:4px}.balance-diag-sources dd{margin-bottom:9px}}
 .ce-segment{flex:none}
 .ce-segment>span{visibility:hidden;white-space:nowrap;flex:none}
 .ce-segment.has-room>span{visibility:visible}

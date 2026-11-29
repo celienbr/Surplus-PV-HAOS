@@ -1,30 +1,53 @@
-# Surplus PV — Home Assistant OS 1.0.0-alpha.37 (recette contrôlée)
+# Surplus PV — Home Assistant OS 1.0.0-alpha.38 (diagnostic de répartition)
 
 Surplus PV utilise les mesures Home Assistant, les prévisions et le planificateur
 confort. Le GP8600 peut commander le chauffe-eau après configuration.
 La puissance affichée est une demande, non une mesure physique.
 
-## Mise à jour depuis Alpha.36
+## Mise à jour depuis Alpha.37
 
 1. Dans Paramètres → Système → Sauvegardes, sauvegarder l'application et ses
    données ; conserver une copie de la sauvegarde hors du Raspberry Pi.
 2. Dans Paramètres → Applications → Boutique, rechercher les mises à jour,
    ouvrir l'application Surplus PV existante et choisir Mettre à jour. Ne pas
    désinstaller l'application : son slug reste `surplus_pv_diagnostic`.
-3. Vérifier la version 1.0.0-alpha.37, les réglages de confort et les historiques.
+3. Vérifier la version 1.0.0-alpha.38, les réglages de confort et les historiques.
    Les bases SQLite et les préférences restent dans /data.
 
-Alpha.37 conserve, dans le suivi AUTO du surplus, une montée de 1 000 W et
-une descente de 3 000 W maximum par nouveau relevé gPlugK et une bande morte
-de 150 W. Dans **Affichage : Diagnostic**, le panneau « Rampe AUTO » permet
+**Nouveau diagnostic Alpha.38 :** dans « Affichage : Diagnostic », le panneau
+« Bilan PV — diagnostic de répartition » est visible sous « Production
+photovoltaïque ». Il indique : couverture depuis minuit (Europe/Zurich),
+intervalles acceptés et refusés, écart d'horodatage des rapports PV/Pi/Po
+(limite actuelle : 15 s), états et dates des sources, motif dominant et
+motifs détaillés de rejet. Les compteurs de refus redémarrent à zéro quand
+l'application redémarre, mais les périodes valides restent dans SQLite.
+Après quelques minutes, utiliser « Copier le diagnostic (sans jeton) » et
+transmettre seulement ce résultat pour identifier la cause réelle de #85.
+Une capture d'écran du panneau est possible si le navigateur refuse la copie.
+Ne pas envoyer le résultat intégral de `/api/status`, qui peut contenir un
+jeton de commande. Le bouton de copie de ce panneau n'en contient pas.
+
+**Compatibilité :** aucun réglage ni valeur de puissance ne change par cette
+mise à jour. La correction fine Alpha.37 et les rampes enregistrées sont
+conservées. Le repli vers Alpha.37 consiste à restaurer son code avec une
+sauvegarde complète de /data, sans désinstaller l'application ; les nouveaux
+champs de diagnostic sont volatils et n'exigent aucune migration de données.
+Le propriétaire a signalé le 29.11.2026 ses vérifications de sécurité et le
+bon fonctionnement du boiler raccordé. Ce retour est conservé sans prétendre
+qu'une validation indépendante de conformité a été reçue ici.
+
+Alpha.38 conserve les limites de rampe par défaut de 1 000 W en montée et
+3 000 W en descente par nouveau relevé gPlugK, ainsi que la bande morte fine
+réglable héritée d'Alpha.37 (40 W par défaut). Dans **Affichage : Diagnostic**,
+le panneau « Rampe AUTO » permet
 de saisir séparément une montée de 100 à 3 000 W et une descente de 100 à
 6 000 W par *nouveau* rapport de compteur, puis de cliquer sur « Enregistrer ».
 Les valeurs des rampes sont conservées au redémarrage et s'appliquent au prochain rapport
 valide, sans redémarrage. Exemple exploratoire plus doux : 500 W / 1 500 W ;
 ne modifier les valeurs que dans le cadre d'une recette supervisée. Une
 importation importante peut imposer une baisse plus rapide que ce réglage.
-Le cycle d'appoint confort n'est pas modifié. **Cette version reste
-expérimentale : pas de chauffe réelle avant validation indépendante.**
+Le cycle d'appoint confort n'est pas modifié. La validation de conformité
+indépendante reste distincte du retour favorable du propriétaire.
 
 **Régulation fine Alpha.37 :** dans le même panneau Diagnostic, trois champs
 supplémentaires sont accessibles : bande morte (20 à 150 W), gain de correction

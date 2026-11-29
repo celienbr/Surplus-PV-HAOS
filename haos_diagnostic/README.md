@@ -1,4 +1,4 @@
-# Surplus PV — Home Assistant OS 1.0.0-alpha.37 (recette contrôlée)
+# Surplus PV — Home Assistant OS 1.0.0-alpha.38 (diagnostic de répartition)
 
 Surplus PV utilise les mesures Home Assistant, les prévisions et le planificateur
 confort. Le GP8600 peut commander le chauffe-eau après configuration.

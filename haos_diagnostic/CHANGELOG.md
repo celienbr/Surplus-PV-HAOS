@@ -1,3 +1,19 @@
+# 1.0.0-alpha.38 — diagnostic de répartition PV, sans changement de régulation
+
+- Issue #85 : panneau visible seulement en mode Diagnostic, sous les deux
+  barres d'énergie, avec couverture du jour, nombre d'intervalles acceptés
+  et rejetés, motif dominant, dernier résultat et dates des sources Solarman,
+  gPlugK Pi/Po et puissance boiler (mesurée ou estimée via DAC).
+- Les motifs détaillés depuis le démarrage sont déjà comptés dans le moteur ;
+  Alpha.38 expose aussi les horodatages du dernier essai et leur écart, sans
+  relâcher la synchronisation de 15 s ni modifier les cumuls historiques.
+- Bouton de copie du seul diagnostic de bilan, sans jeton de commande.
+- Six tests Python nouveaux, test de rendu JavaScript et trente régressions de
+  régulation Alpha.37 réussis en simulation. Résultat sur HAOS réel à recueillir.
+- Le propriétaire a confirmé le 29.11.2026 que la régulation était satisfaisante,
+  le boiler raccordé et ses contrôles de sécurité effectués. Les justificatifs
+  de conformité et réserves historiques restent à documenter séparément.
+
 # 1.0.0-alpha.37 — régulation fine AUTO (recette expérimentale)
 
 - Lorsque l'écart à la cible réseau est inférieur à 300 W, correction progressive

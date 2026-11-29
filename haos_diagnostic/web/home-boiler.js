@@ -114,6 +114,121 @@
   const matchesTotal = (total, ...parts) => [total, ...parts].every(valid) &&
     Math.abs(parts.reduce((sum, part) => sum + part, 0) - total) < 0.001;
   const when = value => new Date(value).toLocaleString('fr-CH', {timeZone:'Europe/Zurich'});
+  const whenSafe = value => value && Number.isFinite(new Date(value).getTime()) ? when(value) : '—';
+  const rejectLabels = {
+    TOPOLOGY_UNVERIFIED:'Topologie de l’autoconsommation non confirmée',
+    PV_INVALID_OR_STALE:'Production PV absente, invalide ou périmée',
+    PV_STALE:'Dernier rapport PV trop ancien',
+    GRID_NOT_TWO_RECENT:'Les deux canaux Pi et Po ne sont pas récents',
+    GRID_INCONSISTENT:'Mesures Pi/Po incompatibles avec le bilan réseau',
+    GRID_STALE_OR_FUTURE:'Rapport gPlugK périmé ou situé dans le futur',
+    BOILER_METER_INVALID:'Compteur dédié du boiler non valide',
+    DAC_ESTIMATE_UNAVAILABLE:'Estimation DAC du boiler indisponible',
+    DAC_FAULT_LATCHED:'Défaut DAC mémorisé',
+    DAC_RECOVERY_PENDING:'Rétablissement du DAC en cours',
+    DAC_COMFORT_BACKUP_NOT_ATTRIBUTABLE:'Appoint confort non attribuable à la commande',
+    HEARTBEAT_NOT_CONFIRMED:'Heartbeat / driver de sortie non confirmé',
+    DAC_NO_CONFIRMED_COMMAND:'Aucune commande DAC confirmée',
+    DAC_ERROR:'Erreur de communication DAC',
+    DAC_AUTO_SUSPENDED:'Commande AUTO suspendue',
+    DAC_OUTPUT_NOT_ENABLED:'Sortie physique non autorisée ou mode incompatible',
+    DAC_NOT_READY_OR_UNSUPPORTED:'DAC non prêt ou non pris en charge',
+    DAC_CURVE_NOT_CONFIRMED:'Courbe puissance/courant non confirmée',
+    DAC_ACK_ABSENT_OR_STALE:'Acquittement DAC absent ou périmé',
+    DAC_ACK_COMMAND_MISMATCH:'Commande et acquittement DAC différents',
+    DAC_CURVE_OUTSIDE_RANGE:'Commande hors courbe DAC',
+    COMMAND_CHANGED_AFTER_REPORT:'Commande boiler modifiée après un relevé',
+    CLOCK_SKEW:'Décalage des rapports supérieur à 15 secondes',
+    INVALID_OBSERVATION:'Donnée ou horodatage invalide',
+    BALANCE_INCONSISTENT:'Bilan énergétique incohérent',
+    TIMESTAMPS_UNCHANGED:'Rapports identiques au contrôle précédent',
+    TIMESTAMP_NOT_ADVANCING:'Un horodatage ne progresse pas',
+    INTERVAL_INVALID_OR_TOO_LONG:'Intervalle nul, inversé ou supérieur à 180 secondes',
+    COMMAND_OR_SOURCE_CHANGED:'Transition de commande ou de source boiler',
+    GRID_DIRECTION_OR_EPOCH_CHANGED:'Transition import/export ou nouvelle période réseau',
+    INTERVAL_DUPLICATE:'Intervalle déjà enregistré',
+    INTERVAL_ACCEPTED:'Intervalle accepté',
+    WAITING_NEXT_SAMPLE:'Premier relevé valide ; attente du suivant'
+  };
+  let balanceDiagnosticCopy = null;
+  function renderBalanceDiagnostic(data) {
+    if (!el('balance-diagnostic')) return;
+    const snapshot = data.balance_diagnostic || {};
+    const inputs = snapshot.inputs || {};
+    const counts = data.balance_diagnostics_since_start || {};
+    const totals = Object.entries(counts).filter(([key, count]) =>
+      key !== 'INTERVAL_ACCEPTED' && Number.isSafeInteger(count) && count > 0)
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    const accepted = Number.isSafeInteger(counts.INTERVAL_ACCEPTED) ? counts.INTERVAL_ACCEPTED : 0;
+    const rejected = totals.reduce((sum, [, count]) => sum + count, 0);
+    const minutes = valid(data.balance_covered_seconds) ?
+      (data.balance_covered_seconds / 60).toLocaleString('fr-CH', {maximumFractionDigits:1}) + ' min' : '—';
+    const spread = inputs.report_spread_seconds;
+    el('balance-diag-coverage').textContent = minutes;
+    el('balance-diag-accepted').textContent = String(accepted);
+    el('balance-diag-rejected').textContent = String(rejected);
+    el('balance-diag-spread').textContent = typeof spread === 'number' && Number.isFinite(spread) ?
+      spread.toLocaleString('fr-CH', {maximumFractionDigits:1}) + ' s' : '—';
+    el('balance-diag-summary').textContent = data.balance_status || 'Service du bilan non disponible.';
+    el('balance-diag-dominant').textContent = totals.length ?
+      'Motif de refus le plus fréquent : ' + (rejectLabels[totals[0][0]] || totals[0][0]) +
+      ' (' + totals[0][1] + ' fois depuis le démarrage).' :
+      'Aucun motif de refus enregistré depuis le démarrage.';
+    const event = snapshot.last_event;
+    const lastReject = snapshot.last_rejection;
+    el('balance-diag-events').textContent = [
+      event ? 'Dernier résultat : ' + (rejectLabels[event.reason] || event.reason) + ' · ' + whenSafe(event.at) : null,
+      lastReject ? 'Dernier refus : ' + (rejectLabels[lastReject.reason] || lastReject.reason) + ' · ' + whenSafe(lastReject.at) : null,
+      data.balance_through ? 'Dernière période couverte jusqu’au ' + whenSafe(data.balance_through) : null
+    ].filter(Boolean).join(' | ') || 'Aucun contrôle achevé depuis le démarrage.';
+    el('balance-diag-check').textContent = whenSafe(inputs.checked_at);
+    const source = (key, fallback) => {
+      const item = inputs[key] || {};
+      const age = typeof item.age_seconds === 'number' && Number.isFinite(item.age_seconds) ?
+        ' · âge ' + item.age_seconds.toLocaleString('fr-CH', {maximumFractionDigits:1}) + ' s' : '';
+      return (item.status || 'Non vérifié') + ' · rapport ' + whenSafe(item.reported_at) + age + (fallback || '');
+    };
+    el('balance-diag-pv').textContent = source('pv');
+    el('balance-diag-pi').textContent = source('pi');
+    el('balance-diag-po').textContent = source('po');
+    const boiler = inputs.boiler || {};
+    el('balance-diag-boiler').textContent = source('boiler',
+      ' · ' + (boiler.source === 'measured' ? 'puissance mesurée' :
+        'puissance estimée via DAC') + (boiler.reason ? ' · ' + (rejectLabels[boiler.reason] || boiler.reason) : ''));
+    const reasons = el('balance-diag-reasons');
+    reasons.replaceChildren();
+    for (const [reason, count] of totals) {
+      const li = document.createElement('li');
+      li.textContent = (rejectLabels[reason] || reason) + ' · ' + count + ' (' + reason + ')';
+      reasons.append(li);
+    }
+    if (!totals.length) {
+      const li = document.createElement('li');
+      li.textContent = 'Aucun refus enregistré.';
+      reasons.append(li);
+    }
+    balanceDiagnosticCopy = {
+      checked_at:inputs.checked_at || null, balance_status:data.balance_status || null,
+      balance_covered_seconds:data.balance_covered_seconds ?? null,
+      balance_from:data.balance_from || null, balance_through:data.balance_through || null,
+      counts:counts, diagnostic:snapshot
+    };
+    el('balance-diag-copy').disabled = false;
+  }
+  const balanceCopyButton = el('balance-diag-copy');
+  if (balanceCopyButton) {
+    balanceCopyButton.disabled = true;
+    balanceCopyButton.addEventListener('click', async () => {
+      const feedback = el('balance-diag-copy-result');
+      if (!balanceDiagnosticCopy) return;
+      try {
+        await navigator.clipboard.writeText(JSON.stringify(balanceDiagnosticCopy, null, 2));
+        feedback.textContent = 'Diagnostic copié. Aucun jeton de commande inclus.';
+      } catch (_) {
+        feedback.textContent = 'Copie refusée par le navigateur ; utiliser une capture du panneau.';
+      }
+    });
+  }
   const fits = segment => segment.classList.toggle('has-room',
     segment.clientWidth >= segment.firstChild.getBoundingClientRect().width + 8);
   const resize = new ResizeObserver(entries => entries.forEach(({target}) => fits(target)));
@@ -141,6 +256,7 @@
   }
 
   function render(data) {
+    renderBalanceDiagnostic(data);
     const dailyReached = data.daily_goal_reached === true;
     const remaining = dailyReached ? 0 : data.remaining_kwh;
     el('ce-remaining').textContent = dailyReached ? 'Objectif du jour atteint' : data.comfort_met ? 'Confort atteint' :

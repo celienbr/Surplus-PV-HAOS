@@ -1,9 +1,11 @@
 # Surplus PV — Canal de distribution Home Assistant OS
 
-Version 1.0.0-alpha.37 — candidat expérimental avec régulation AUTO fine réglable,
-non validé pour chauffe réelle.
-La liaison GP8600–CELDUC a été déclarée validée par le propriétaire ; les autres
-essais et l'inhibition matérielle restent à vérifier séparément.
+Version 1.0.0-alpha.38 — diagnostic en lecture seule du bilan photovoltaïque,
+sur la base d'Alpha.37 et sans changement de régulation ni de commande physique.
+Le propriétaire a confirmé le 29.11.2026 que la régulation fonctionnait, que le
+boiler était raccordé et que ses vérifications de sécurité avaient été effectuées.
+Ce retour d'exploitation ne remplace pas les justificatifs de conformité à
+rapprocher des réserves documentaires B01–B10.
 Conserve les acquisitions gPlugK et Sofar optionnelles.
 Dépôt : https://github.com/celienbr/Surplus-PV-HAOS
 
@@ -12,12 +14,15 @@ après sauvegarde, sans réinstallation. Lire haos_diagnostic/DOCS.md pour la
 sauvegarde, les vérifications et le retour arrière. Les anciennes installations
 locales ne sont pas à migrer dans le cadre de cette livraison.
 
-Alpha.37 conserve les rampes asymétriques réglées en Alpha.36 et ajoute une
+Alpha.38 conserve les rampes asymétriques réglées en Alpha.36 et la
 correction fine près de la cible d'injection réseau (40 W de bande morte,
 gain 50 %, pas fin 100 W par nouveau relevé gPlugK par défaut).
 Les trois paramètres sont réglables en affichage Diagnostic, avec mémorisation
 indépendante dans /data. Le cycle de confort et les protections restent inchangés.
 Une importation importante peut toujours forcer une baisse plus rapide.
-Cette régulation n'a pas fait l'objet d'une validation sur le boiler en charge.
+Un nouveau panneau « Bilan PV — diagnostic de répartition » affiche la durée
+couverte aujourd'hui, les horodatages Solarman/Pi/Po/DAC, les motifs de rejet
+et leurs comptes depuis le démarrage ; copier le diagnostic n'inclut aucun jeton.
+Le calcul énergétique et ses critères d'acceptation restent inchangés.
 
 Ce dépôt ne contient ni schémas, BOM, archives privées, SQLite ou secrets.
