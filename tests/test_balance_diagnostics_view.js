@@ -34,6 +34,7 @@ async function run() {
     balance_diagnostics_since_start:{CLOCK_SKEW:8, COMMAND_CHANGED_AFTER_REPORT:3},
     balance_diagnostic:{
       inputs:{checked_at:'2026-11-29T12:00:00+00:00', report_spread_seconds:27,
+        sync_tolerance_seconds:30,
         pv:{status:'OK',reported_at:'2026-11-29T11:59:33+00:00',age_seconds:27},
         pi:{status:'FRESH',reported_at:'2026-11-29T12:00:00+00:00',age_seconds:0},
         po:{status:'FRESH',reported_at:'2026-11-29T11:59:58+00:00',age_seconds:2},
@@ -61,6 +62,7 @@ async function run() {
   assert.equal(el('balance-diag-accepted').textContent, '0');
   assert.equal(el('balance-diag-rejected').textContent, '11');
   assert.equal(el('balance-diag-spread').textContent, '27 s');
+  assert.match(el('balance-diag-spread-label').textContent, /limite 30 s/);
   assert.match(el('balance-diag-dominant').textContent, /Décalage des rapports/);
   assert.match(el('balance-diag-pv').textContent, /âge 27 s/);
   assert.equal(el('balance-diag-reasons').children.length, 2);

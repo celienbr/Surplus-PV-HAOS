@@ -139,7 +139,9 @@
     DAC_ACK_COMMAND_MISMATCH:'Commande et acquittement DAC différents',
     DAC_CURVE_OUTSIDE_RANGE:'Commande hors courbe DAC',
     COMMAND_CHANGED_AFTER_REPORT:'Commande boiler modifiée après un relevé',
-    CLOCK_SKEW:'Décalage des rapports supérieur à 15 secondes',
+    CLOCK_SKEW:'Décalage des rapports supérieur à la limite de synchronisation',
+    GRID_EVENT_NO_PV_PAIR:'Aucun rapport PV utilisable près du relevé réseau',
+    GRID_EVENT_QUEUE_OVERFLOW:'Trop de relevés réseau non traités ; continuité réinitialisée',
     INVALID_OBSERVATION:'Donnée ou horodatage invalide',
     BALANCE_INCONSISTENT:'Bilan énergétique incohérent',
     TIMESTAMPS_UNCHANGED:'Rapports identiques au contrôle précédent',
@@ -166,6 +168,10 @@
     const minutes = valid(data.balance_covered_seconds) ?
       (data.balance_covered_seconds / 60).toLocaleString('fr-CH', {maximumFractionDigits:1}) + ' min' : '—';
     const spread = inputs.report_spread_seconds;
+    if (el('balance-diag-spread-label'))
+      el('balance-diag-spread-label').textContent =
+        'Écart des relevés / limite ' +
+        (Number.isFinite(inputs.sync_tolerance_seconds) ? inputs.sync_tolerance_seconds : 15) + ' s';
     el('balance-diag-coverage').textContent = minutes;
     el('balance-diag-accepted').textContent = String(accepted);
     el('balance-diag-rejected').textContent = String(rejected);

@@ -863,6 +863,38 @@ class Diagnostic:
                     "meter_age_s": round(meter_age, 1) if meter_ok else None,
                     "control_state": "FAULT",
                 }
+            # Snapshot a newly reported grid event *before* any new DAC ACK.
+            # This read-only history is separate from regulation: otherwise
+            # the next AUTO adjustment would be mistakenly used for a meter
+            # reading that predates the adjustment.
+            if (self.energy_balance is not None and meter_new_sample
+                    and self.options['pv_self_consumption_topology_verified']
+                    and self.latest['status'] == 'OK'):
+                try:
+                    historical_command = None
+                    historical_reason = 'DAC_ESTIMATE_UNAVAILABLE'
+                    if self.options['boiler_actual_power_entity']:
+                        historical_reason = 'BOILER_METER_EXPECTED'
+                    elif self.dac_fault_latched:
+                        historical_reason = 'DAC_FAULT_LATCHED'
+                    elif self.resume_pending:
+                        historical_reason = 'DAC_RECOVERY_PENDING'
+                    elif self.latest['control_state'] == 'COMFORT_BACKUP':
+                        historical_reason = 'DAC_COMFORT_BACKUP_NOT_ATTRIBUTABLE'
+                    else:
+                        heartbeat = self.heartbeat.snapshot()
+                        if heartbeat['state'] != 'NORMAL' or heartbeat['driver'] != 'GPIO_REEL':
+                            historical_reason = 'HEARTBEAT_NOT_CONFIRMED'
+                        else:
+                            historical_command, historical_reason = self.output.energy_estimate(
+                                self.options['max_age_seconds'], explain=True)
+                    self.energy_balance.record_grid_event(
+                        {**self.latest, 'sensors': dict(self.sensor_diagnostics),
+                         'balance_grid_epoch': self.balance_grid_epoch},
+                        historical_command, historical_reason)
+                except Exception:
+                    # The optional energy ledger can never inhibit control.
+                    LOG.exception('Capture historique du bilan PV indisponible')
             auto_healthy = False
             try:
                 observation_i2c = None
@@ -2011,14 +2043,20 @@ class Diagnostic:
         sample = None
         try:
             now = now or datetime.now(timezone.utc)
-            self.energy_balance.observe_inputs(observations['power'], grid_snapshot,
-                                               meter, command, dac_reason, now)
-            def reject(reason):
-                self.energy_balance.reject(dac_reason if reason == 'DAC_ESTIMATE_UNAVAILABLE'
-                                           and dac_reason else reason)
-            sample = synchronized_sample(observations['power'], grid_snapshot, meter,
-                                         command, self.options, now, reject)
-            self.energy_balance.observe(sample)
+            if self.energy_balance.grid_event_mode:
+                sample = self.energy_balance.consume_grid_events(
+                    observations['power'], meter, self.options, now)
+            else:
+                # Backward-compatible diagnostic when no eligible network
+                # event has been observed yet (also used by isolated tests).
+                self.energy_balance.observe_inputs(observations['power'], grid_snapshot,
+                                                   meter, command, dac_reason, now)
+                def reject(reason):
+                    self.energy_balance.reject(dac_reason if reason == 'DAC_ESTIMATE_UNAVAILABLE'
+                                               and dac_reason else reason)
+                sample = synchronized_sample(observations['power'], grid_snapshot, meter,
+                                             command, self.options, now, reject)
+                self.energy_balance.observe(sample)
         except (sqlite3.Error, OSError, ValueError):
             sample = None
             self.energy_balance.previous = None

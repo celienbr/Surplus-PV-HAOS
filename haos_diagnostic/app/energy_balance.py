@@ -1,16 +1,21 @@
 """Daily Sofar / gPlugK / boiler attribution, independent of regulation."""
 from contextlib import closing
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 import json
 from math import isfinite
 import sqlite3
-from collections import Counter
+from collections import Counter, deque
 from threading import Lock
 
 from .comfort_energy import ZONE, MAX_GAP
 from .energy_dashboard import live_grid
 from .history_store import parse_time
 from .pv_actual import SYNC_SECONDS
+
+# Historical-only matching of asynchronous Home Assistant observations.
+# The live PV self-consumption display and all control gates retain 15 s.
+BALANCE_SYNC_SECONDS = 30
 
 # No additional watt tolerance: preserve the three balance identities exactly.
 # Use the existing gPlugK and PV quality gates before comparing powers.
@@ -36,7 +41,8 @@ def diagnostic_report(status, timestamp, now):
         return {'status': status, 'reported_at': None, 'age_seconds': None}
 
 
-def synchronized_sample(pv, grid, meter, command, options, now, reject=None):
+def synchronized_sample(pv, grid, meter, command, options, now, reject=None,
+                        *, sync_limit_seconds=SYNC_SECONDS, grid_anchor=False):
     def rejected(reason):
         if reject is not None:
             reject(reason)
@@ -93,7 +99,8 @@ def synchronized_sample(pv, grid, meter, command, options, now, reject=None):
             # A transition inside the window is clipped later.
             if changed_at >= max(reports[1:3]):
                 return rejected('COMMAND_CHANGED_AFTER_REPORT')
-        if (max(reports) - min(reports)).total_seconds() > SYNC_SECONDS or max(reports) > now:
+        spread = (max(reports) - min(reports)).total_seconds()
+        if spread > sync_limit_seconds or max(reports) > now:
             return rejected('CLOCK_SKEW')
     except (ValueError, TypeError, KeyError):
         return rejected('INVALID_OBSERVATION')
@@ -102,8 +109,13 @@ def synchronized_sample(pv, grid, meter, command, options, now, reject=None):
         return rejected('BALANCE_INCONSISTENT')
     metadata = {'coverage': live['coverage'], 'pv_w': pv['value'],
                 'boiler_w': watts, 'command_changed_at': (
-                    changed_at.isoformat() if source == 'estimated' else None)}
-    return (max(reports), tuple(reports), parts, source, revision,
+                    changed_at.isoformat() if source == 'estimated' else None),
+                'asynchronous': spread > SYNC_SECONDS,
+                'sync_spread_seconds': round(spread, 1)}
+    # When pairing old network events with later PV reports, store the interval
+    # at the network measurement time, not at the later acquisition time.
+    end_at = max(reports[1:3]) if grid_anchor else max(reports)
+    return (end_at, tuple(reports), parts, source, revision,
             grid['balance_grid_epoch'], grid_w, metadata)
 
 
@@ -119,6 +131,11 @@ class DailyEnergyBalance:
         self._diagnostic_last_event = None
         self._diagnostic_last_rejection = None
         self._diagnostic_last_accepted = None
+        self._grid_events = deque(maxlen=16)
+        self._pv_events = deque(maxlen=12)
+        self._last_grid_event_at = None
+        self._last_pv_event_at = None
+        self.grid_event_mode = False
         with store.lock, store.db:
             store.db.execute('''CREATE TABLE IF NOT EXISTS daily_energy_balance_v1(
                 end_at TEXT PRIMARY KEY, start_at TEXT NOT NULL,
@@ -136,7 +153,8 @@ class DailyEnergyBalance:
             else:
                 self._diagnostic_last_rejection = event
 
-    def observe_inputs(self, pv, grid, meter, command, dac_reason, now):
+    def observe_inputs(self, pv, grid, meter, command, dac_reason, now,
+                       *, sync_limit_seconds=SYNC_SECONDS):
         """Record the sources of one attempted balance, without changing gates."""
         sensors = grid.get('sensors') or {}
         pi, po = sensors.get('pi') or {}, sensors.get('po') or {}
@@ -148,7 +166,7 @@ class DailyEnergyBalance:
         if meter is None and command is None:
             boiler['reason'] = dac_reason
         snapshot = {
-            'checked_at': now.isoformat(), 'sync_tolerance_seconds': SYNC_SECONDS,
+            'checked_at': now.isoformat(), 'sync_tolerance_seconds': sync_limit_seconds,
             'grid_coverage': grid.get('measurement_coverage') or 'UNKNOWN',
             'pv': diagnostic_report(pv.get('status', 'UNKNOWN'), pv.get('at'), now),
             'pi': diagnostic_report(pi.get('health', 'UNKNOWN'), pi.get('reported_at'), now),
@@ -179,6 +197,97 @@ class DailyEnergyBalance:
             if all(report_times) else None)
         with self._diagnostic_lock:
             self._diagnostic_inputs = snapshot
+
+    def record_grid_event(self, grid, command, dac_reason):
+        """Capture the pre-control ACK for one newly reported grid sample.
+
+        Called by the control worker BEFORE it may issue the next DAC write;
+        this is an independent, read-only copy for energy attribution.
+        """
+        try:
+            sensors = grid['sensors']
+            fresh = [parse_time(sensors[k]['reported_at']) for k in ('pi', 'po')
+                     if (sensors.get(k) or {}).get('health') == 'FRESH']
+            if grid.get('status') != 'OK' or not fresh:
+                return False
+            at = max(fresh)
+        except (KeyError, ValueError, TypeError):
+            return False
+        overflow = False
+        with self._diagnostic_lock:
+            if self._last_grid_event_at is not None and at <= self._last_grid_event_at:
+                return False
+            self.grid_event_mode = True
+            self._last_grid_event_at = at
+            overflow = len(self._grid_events) == self._grid_events.maxlen
+            if overflow:
+                # Dropped events make the intervening history unprovable.
+                self._grid_events.clear()
+            self._grid_events.append((at, deepcopy(grid), command, dac_reason))
+        if overflow:
+            self.previous = None
+            self.reject('GRID_EVENT_QUEUE_OVERFLOW')
+        return True
+
+    def consume_grid_events(self, pv, meter, options, now):
+        """Pair queued network events with nearby PV reports; no controls.
+
+        No network report is counted twice. Missing/remote PV observations
+        expire without inventing energy, while a newer PV sample can match an
+        older (but still fresh) network event within the 30-second bound.
+        """
+        if pv.get('status') != 'OK':
+            with self._diagnostic_lock:
+                self._pv_events.clear()
+                self._grid_events.clear()
+                self._last_pv_event_at = None
+            self.previous = None
+            self.reject('PV_INVALID_OR_STALE')
+            return None
+        try:
+            pv_at = parse_time(pv['at']) if pv.get('status') == 'OK' else None
+        except (ValueError, TypeError):
+            pv_at = None
+        with self._diagnostic_lock:
+            if (pv_at is not None and (self._last_pv_event_at is None
+                                       or pv_at > self._last_pv_event_at)):
+                self._pv_events.append((pv_at, deepcopy(pv)))
+                self._last_pv_event_at = pv_at
+        latest_sample = None
+        while True:
+            with self._diagnostic_lock:
+                if not self._grid_events:
+                    break
+                at, grid, command, reason = self._grid_events[0]
+                candidate = (min(self._pv_events, key=lambda item: abs((item[0]-at).total_seconds()))
+                             if self._pv_events else None)
+                eligible = (candidate is not None and
+                            abs((candidate[0]-at).total_seconds()) <= BALANCE_SYNC_SECONDS)
+                expired = ((now-at).total_seconds() > options['max_age_seconds'] or
+                           (candidate is not None and
+                            (candidate[0]-at).total_seconds() > BALANCE_SYNC_SECONDS))
+                if not eligible and not expired:
+                    break
+                self._grid_events.popleft()
+            if not eligible:
+                self.previous = None
+                self.reject('GRID_EVENT_NO_PV_PAIR')
+                continue
+            paired_pv = candidate[1]
+            self.observe_inputs(paired_pv, grid, meter, command, reason, now,
+                                sync_limit_seconds=BALANCE_SYNC_SECONDS)
+
+            def reject(code):
+                self.reject(reason if code == 'DAC_ESTIMATE_UNAVAILABLE' and reason else code)
+
+            sample = synchronized_sample(paired_pv, grid, meter, command,
+                                         options, now, reject,
+                                         sync_limit_seconds=BALANCE_SYNC_SECONDS,
+                                         grid_anchor=True)
+            self.observe(sample)
+            if sample is not None:
+                latest_sample = sample
+        return latest_sample
 
     def observe(self, sample):
         previous = self.previous
@@ -244,7 +353,9 @@ class DailyEnergyBalance:
         # measurements. Keep its provenance in the existing source column.
         inferred_zero = ('ONE_RECENT' in (metadata.get('coverage'),
                                           old_metadata.get('coverage')))
-        stored_source = source + ('_derived_zero' if inferred_zero else '')
+        asynchronous = bool(metadata.get('asynchronous') or old_metadata.get('asynchronous'))
+        stored_source = source + ('_derived_zero' if inferred_zero else '') + (
+            '_asynchronous' if asynchronous else '')
 
         # Linear interpolation also allows exact clipping at Swiss midnight.
         # Store endpoint powers together so daylight-saving days use elapsed UTC seconds.
@@ -279,6 +390,7 @@ class DailyEnergyBalance:
         continuous = True
         estimated = False
         inferred_zero = False
+        asynchronous = False
         first = None
         for end_at, start_at, *values in rows:
             left, right = parse_time(start_at), parse_time(end_at)
@@ -295,7 +407,8 @@ class DailyEnergyBalance:
                 a, b = json.loads(pair)
                 totals[index] += (a + (b-a)*fraction + b)/2 * width/3600000
             estimated |= values[4].startswith('estimated')
-            inferred_zero |= values[4].endswith('_derived_zero')
+            inferred_zero |= '_derived_zero' in values[4]
+            asynchronous |= '_asynchronous' in values[4]
             cursor = right
         if cursor > start:
             result['balance_through'] = cursor.isoformat()
@@ -307,7 +420,9 @@ class DailyEnergyBalance:
                           balance_source=('Commande DAC confirmée et étalonnée (estimation)'
                                           if estimated else 'Mesure dédiée du boiler') +
                           (' · zéro du canal réseau inactif déduit (ONE_RECENT)'
-                           if inferred_zero else ''))
+                           if inferred_zero else '') +
+                          (' · synchronisation PV/réseau jusqu’à 30 s (estimation)'
+                           if asynchronous else ''))
         complete = (continuous and latest is not None and cursor == latest[0]
                     and cursor > start and now - cursor <= timedelta(seconds=MAX_GAP))
         result['balance_complete'] = complete
@@ -317,7 +432,9 @@ class DailyEnergyBalance:
                           balance_source=('Commande DAC confirmée et étalonnée (estimation)'
                                           if estimated else 'Mesure dédiée du boiler') +
                           (' · zéro du canal réseau inactif déduit (ONE_RECENT)'
-                           if inferred_zero else ''),
+                           if inferred_zero else '') +
+                          (' · synchronisation PV/réseau jusqu’à 30 s (estimation)'
+                           if asynchronous else ''),
                           provided_kwh=solar + grid, pv_kwh=solar, grid_kwh=grid,
                           production_kwh=other + solar + injection, other_pv_kwh=other,
                           injection_kwh=injection, through=cursor.isoformat())

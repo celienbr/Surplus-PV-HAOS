@@ -1,24 +1,24 @@
-# Surplus PV — Home Assistant OS 1.0.0-alpha.39 (répartition PV/boiler)
+# Surplus PV — Home Assistant OS 1.0.0-alpha.40 (répartition PV/boiler)
 
 Surplus PV utilise les mesures Home Assistant, les prévisions et le planificateur
 confort. Le GP8600 peut commander le chauffe-eau après configuration.
 La puissance affichée est une demande, non une mesure physique.
 
-## Mise à jour depuis Alpha.38 (ou Alpha.37)
+## Mise à jour depuis Alpha.39
 
 1. Dans Paramètres → Système → Sauvegardes, sauvegarder l'application et ses
    données ; conserver une copie de la sauvegarde hors du Raspberry Pi.
 2. Dans Paramètres → Applications → Boutique, rechercher les mises à jour,
    ouvrir l'application Surplus PV existante et choisir Mettre à jour. Ne pas
    désinstaller l'application : son slug reste `surplus_pv_diagnostic`.
-3. Vérifier la version 1.0.0-alpha.39, les réglages de confort et les historiques.
+3. Vérifier la version 1.0.0-alpha.40, les réglages de confort et les historiques.
    Les bases SQLite et les préférences restent dans /data.
 
-**Correction Alpha.39 :** dans « Affichage : Diagnostic », le panneau
+**Correction Alpha.40 :** dans « Affichage : Diagnostic », le panneau
 « Bilan PV — diagnostic de répartition » est visible sous « Production
 photovoltaïque ». Il indique : couverture depuis minuit (Europe/Zurich),
 intervalles acceptés et refusés, écart d'horodatage des rapports PV/Pi/Po
-(limite actuelle : 15 s), états et dates des sources, motif dominant et
+(limite historique bornée à 30 s ; contrôle direct Alpha.39 à 15 s), états et dates des sources, motif dominant et
 motifs détaillés de rejet. Les compteurs de refus redémarrent à zéro quand
 l'application redémarre, mais les périodes valides restent dans SQLite.
 Après quelques minutes, utiliser « Copier le diagnostic (sans jeton) » et
@@ -26,6 +26,22 @@ transmettre seulement ce résultat pour vérifier la correction de #85.
 Une capture d'écran du panneau est possible si le navigateur refuse la copie.
 Ne pas envoyer le résultat intégral de `/api/status`, qui peut contenir un
 jeton de commande. Le bouton de copie de ce panneau n'en contient pas.
+
+**Événements réseau Alpha.40 :** la commande DAC utilisée est celle confirmée
+*avant* la réaction éventuelle du régulateur au nouveau relevé gPlugK. Le
+relevé est ensuite rapproché de la meilleure observation PV disponible à
+30 secondes au maximum. Les rapports Pi/Po/PV gardent leurs vrais horodatages
+et le bilan est ancré à la date du relevé réseau, jamais projeté jusqu'à la
+dernière lecture du navigateur. Les rapports de PV ou de réseau identiques ne
+créent pas plusieurs intervalles. Les changements DAC entre deux rapports
+bornent au plus tôt l'intervalle par le dernier ACK confirmé.
+
+Une nouvelle mention « synchronisation PV/réseau jusqu’à 30 s (estimation) »
+signale que l'attribution utilise cette fenêtre historique au-delà de 15 s.
+Une mauvaise source, un changement de sens, un débordement de file, une lacune
+supérieure à 180 s ou une puissance DAC inconnue ne sont pas estimés. Le seuil
+de 15 s de l'autoconsommation instantanée et les gardes de régulation n'ont
+**pas** été élargis. Cette attribution n'est pas une mesure du courant boiler.
 
 Avec Po frais et Pi affiché à zéro mais non republié, la répartition peut
 désormais utiliser le zéro de la direction inactive *sous condition* d'un
@@ -46,14 +62,14 @@ les gardes. Sans constat terrain, #85 reste ouvert.
 
 **Compatibilité :** aucun réglage ni valeur de puissance ne change par cette
 mise à jour. La correction fine Alpha.37 et les rampes enregistrées sont
-conservées. Le repli vers Alpha.37 consiste à restaurer son code avec une
-sauvegarde complète de /data, sans désinstaller l'application ; les nouveaux
-champs de diagnostic sont volatils et n'exigent aucune migration de données.
+conservées. Le repli recommandé vers Alpha.39 consiste à restaurer son code
+avec une sauvegarde complète de /data, sans désinstaller l'application ; les
+nouveaux champs de diagnostic sont volatils et n'exigent aucune migration.
 Le propriétaire a signalé le 29.11.2026 ses vérifications de sécurité et le
 bon fonctionnement du boiler raccordé. Ce retour est conservé sans prétendre
 qu'une validation indépendante de conformité a été reçue ici.
 
-Alpha.39 conserve les limites de rampe par défaut de 1 000 W en montée et
+Alpha.40 conserve les limites de rampe par défaut de 1 000 W en montée et
 3 000 W en descente par nouveau relevé gPlugK, ainsi que la bande morte fine
 réglable héritée d'Alpha.37 (40 W par défaut). Dans **Affichage : Diagnostic**,
 le panneau « Rampe AUTO » permet
@@ -275,8 +291,10 @@ acquittée, récente et couverte par une courbe puissance/courant mesurée et
 confirmée. Une consigne de secours, un courant hors courbe ou une commande
 non confirmée laissent l’origine inconnue.
 
-Les deux canaux réseau et tous les capteurs associés doivent être récents,
-avec au plus 15 secondes entre le plus ancien rapport et le plus récent.
+Le bilan historique accepte aussi un seul canal réseau frais si l'autre sens
+est explicitement nul. En Alpha.40, la synchronisation Solarman/gPlugK de ce
+seul bilan peut atteindre 30 secondes, avec provenance d'estimation ; le calcul
+instantané de l'autoconsommation conserve sa limite de 15 secondes.
 Le bilan refuse un export supérieur à la production ou une consommation
 négative des autres usages, avec une tolérance supplémentaire de 0 W.
 Les intervalles de plus de 180 secondes, les transitions ambiguës et les
