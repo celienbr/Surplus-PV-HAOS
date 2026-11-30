@@ -1,7 +1,7 @@
 # Surplus PV — Canal de distribution Home Assistant OS
 
-Version 1.0.0-alpha.43 — barres d'énergie indicatives en présence de lacunes,
-sur la base d'Alpha.42. Aucune sortie physique, valeur de régulation ou
+Version 1.0.0-alpha.44 — priorité des estimations journalières face à des
+intervalles stricts trop partiels, sur la base d'Alpha.43. Aucune sortie physique, valeur de régulation ou
 condition d'acceptation du bilan n'est modifiée par cette version.
 Le propriétaire a confirmé le 29.11.2026 que la régulation fonctionnait, que le
 boiler était raccordé et que ses vérifications de sécurité avaient été effectuées.
@@ -14,6 +14,14 @@ Pour une application déjà installée depuis ce dépôt, utiliser Mettre à jou
 après sauvegarde, sans réinstallation. Lire haos_diagnostic/DOCS.md pour la
 sauvegarde, les vérifications et le retour arrière. Les anciennes installations
 locales ne sont pas à migrer dans le cadre de cette livraison.
+
+Alpha.44 conserve les **intervalles stricts acceptés dans le diagnostic**,
+mais affiche le scénario journalier indicatif dans les deux barres lorsqu'un
+cumul strict complet est indisponible. Une poignée de minutes couvertes ne
+masque donc plus la production PV du jour. Les valeurs inférieures à
+0,1 kWh sont présentées en Wh pour éviter plusieurs « 0,0 » trompeurs.
+Le scénario reste hypothétique (≈), et la régulation demeure inchangée.
+Retour Alpha.43 avec sauvegarde de `/data` en cas de régression.
 
 Alpha.43 propose une répartition **graphique approximative et explicitement
 hypothétique** lorsque le bilan strict est vide : cumul des demandes boiler

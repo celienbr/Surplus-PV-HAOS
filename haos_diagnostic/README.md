@@ -1,18 +1,29 @@
-# Surplus PV — Home Assistant OS 1.0.0-alpha.43 (barres indicatives)
+# Surplus PV — Home Assistant OS 1.0.0-alpha.44 (barres journalières indicatives)
 
 Surplus PV utilise les mesures Home Assistant, les prévisions et le planificateur
 confort. Le GP8600 peut commander le chauffe-eau après configuration.
 La puissance affichée est une demande, non une mesure physique.
 
-## Mise à jour depuis Alpha.42
+## Mise à jour depuis Alpha.43
 
 1. Dans Paramètres → Système → Sauvegardes, sauvegarder l'application et ses
    données ; conserver une copie de la sauvegarde hors du Raspberry Pi.
 2. Dans Paramètres → Applications → Boutique, rechercher les mises à jour,
    ouvrir l'application Surplus PV existante et choisir Mettre à jour. Ne pas
    désinstaller l'application : son slug reste `surplus_pv_diagnostic`.
-3. Vérifier la version 1.0.0-alpha.43, les réglages de confort et les historiques.
+3. Vérifier la version 1.0.0-alpha.44, les réglages de confort et les historiques.
    Les bases SQLite et les préférences restent dans /data.
+
+**Correctif Alpha.44 :** avec 11 intervalles acceptés mais seulement 1,8 min
+couverte le 30.11.2026, Alpha.43 affichait trois segments « 0,0 kWh » alors
+que le PV Solarman indiquait 0,8 kWh sur la journée. Désormais, les barres
+choisissent le **scénario indicatif journalier** quand un cumul strict complet
+n'existe pas, même si quelques intervalles stricts ont été validés. Ces
+intervalles restent affichés en diagnostic, sans couvrir le reste du jour.
+Pour des parts de moins de 0,1 kWh, l'interface affiche les Wh pour éviter
+un arrondi à zéro. La répartition reste explicitement **≈ hypothétique**.
+Aucun changement des contrôles AUTO/comfort, de la sécurité, des critères
+du bilan ni des données persistantes. Retour Alpha.43 après sauvegarde.
 
 **Nouveauté Alpha.43 :** si la répartition stricte est indisponible,
 les deux barres affichent une hypothèse graphique marquée **≈** à partir de

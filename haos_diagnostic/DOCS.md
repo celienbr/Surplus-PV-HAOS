@@ -1,18 +1,40 @@
-# Surplus PV — Home Assistant OS 1.0.0-alpha.43 (barres indicatives)
+# Surplus PV — Home Assistant OS 1.0.0-alpha.44 (barres journalières indicatives)
 
 Surplus PV utilise les mesures Home Assistant, les prévisions et le planificateur
 confort. Le GP8600 peut commander le chauffe-eau après configuration.
 La puissance affichée est une demande, non une mesure physique.
 
-## Mise à jour depuis Alpha.42
+## Mise à jour depuis Alpha.43
 
 1. Dans Paramètres → Système → Sauvegardes, sauvegarder l'application et ses
    données ; conserver une copie de la sauvegarde hors du Raspberry Pi.
 2. Dans Paramètres → Applications → Boutique, rechercher les mises à jour,
    ouvrir l'application Surplus PV existante et choisir Mettre à jour. Ne pas
    désinstaller l'application : son slug reste `surplus_pv_diagnostic`.
-3. Vérifier la version 1.0.0-alpha.43, les réglages de confort et les historiques.
+3. Vérifier la version 1.0.0-alpha.44, les réglages de confort et les historiques.
    Les bases SQLite et les préférences restent dans /data.
+
+**Affichage Alpha.44 — règle de priorité corrigée :** les captures du
+30.11.2026, 10:47 (Europe/Zurich) montrent 11 intervalles stricts acceptés
+sur 1,8 min seulement, et un cumul Solarman du jour de 0,8 kWh. Alpha.43
+choisissait automatiquement ces totaux couverts, de l'ordre du centième de
+kWh, pour dessiner toutes les barres, avec arrondi trompeur à « 0,0 kWh ».
+Le total PV journalier et les observations ne décrivaient pas la même durée.
+
+Un bilan journalier **complet et cohérent** conserve toute priorité. Sinon,
+si le scénario indicatif du jour est disponible, il alimente les barres
+étiquetées « ≈ » ; les durées et parts **strictement acceptées** sont encore
+visibles dans le panneau diagnostic, sans être étendues artificiellement.
+Sans estimation journalière disponible, les seuls intervalles stricts restent
+affichés avec leur couverture et les quantités de moins de 0,1 kWh sont
+exprimées en Wh. Aucune fraction inconnue n'est présumée nulle.
+
+Un calcul « plafond PV vers boiler » demeure une hypothèse de maximum,
+pas la mesure du chauffe-eau : autres appareils et alimentation réseau ne
+sont pas isolés. Aucun seuil du bilan, journal SQLite, consigne DAC, rampe,
+plan confort, sortie physique ni calcul de sûreté n'est modifié. Sauvegarder
+`/data` et l'application ; retour Alpha.43 en cas de régression. Vérification
+visuelle HAOS aarch64 et validation d'intégration non réalisées par l'agent.
 
 **Barres de répartition Alpha.43 (lecture seule, approximation assumée) :**
 le propriétaire ne dispose plus d'ensoleillement pour d'autres essais ce

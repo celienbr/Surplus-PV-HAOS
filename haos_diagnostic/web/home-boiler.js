@@ -110,7 +110,8 @@
   if (!el('ce-bar')) return;
   const valid = n => typeof n === 'number' && Number.isFinite(n) && n >= 0;
   const num = n => n.toLocaleString('fr-CH', {minimumFractionDigits:1, maximumFractionDigits:1});
-  const kwh = n => valid(n) ? num(n)+' kWh' : '—';
+  // In a tiny accepted interval, one-decimal kWh rounds every part to 0,0.
+  const kwh = n => valid(n) ? (n < 0.1 ? Math.round(n * 1000) + ' Wh' : num(n) + ' kWh') : '—';
   const matchesTotal = (total, ...parts) => [total, ...parts].every(valid) &&
     Math.abs(parts.reduce((sum, part) => sum + part, 0) - total) < 0.001;
   const when = value => new Date(value).toLocaleString('fr-CH', {timeZone:'Europe/Zurich'});
@@ -337,7 +338,7 @@
         segment.className = 'ce-segment ce-' + kind;
         segment.style.width = (value / denominator * 100) + '%';
         segment.setAttribute('aria-hidden', 'true');
-        number.textContent = num(value);
+        number.textContent = value < 0.1 ? Math.round(value * 1000) + ' Wh' : num(value);
         segment.append(number);
         bar.append(segment);
         resize.observe(segment);
@@ -360,10 +361,16 @@
       valid(data.remaining_kwh) ? 'à fournir' : 'Besoin restant indisponible';
     el('ce-reference').textContent = kwh(valid(data.daily_goal_reference_kwh) ? data.daily_goal_reference_kwh : data.reference_kwh);
     const split = matchesTotal(data.provided_kwh, data.pv_kwh, data.grid_kwh);
-    const partial = !split &&
+    const strictPartial = !split &&
       matchesTotal(data.covered_provided_kwh, data.covered_pv_kwh, data.covered_grid_kwh) &&
       matchesTotal(data.covered_production_kwh, data.covered_other_pv_kwh, data.covered_pv_kwh, data.covered_injection_kwh);
-    const rough = !split && !partial && valid(indicative.requested_observed_kwh);
+    const strictMinutes = valid(data.balance_covered_seconds) ?
+      (data.balance_covered_seconds / 60).toLocaleString('fr-CH', {maximumFractionDigits:1}) : null;
+    // The two daily charts use the indicative DAY view whenever a complete
+    // strict day is unavailable. A handful of accepted seconds does not
+    // represent the daily total; keep that strict partial in diagnostics.
+    const rough = !split && valid(indicative.requested_observed_kwh);
+    const partial = strictPartial && !rough;
     const roughPVBoiler = rough && valid(indicative.pv_to_boiler_upper_kwh);
     el('ce-provided').textContent = rough ? '≈ ' + kwh(indicative.requested_observed_kwh) : kwh(data.provided_kwh);
     if (el('ce-provided-label')) el('ce-provided-label').textContent =
@@ -389,6 +396,8 @@
       !split && valid(data.provided_kwh) ? 'Total journalier estimé à partir de la puissance demandée.' : null,
       data.through ? 'Dernier relevé du cumul à ' + when(data.through) + '.' :
         rough ? 'Cumul intégral indisponible.' : 'Cumul journalier indisponible.',
+      rough && strictPartial && strictMinutes !== null ? 'Bilan strict partiel conservé séparément : ' +
+        strictMinutes + ' min couvertes, non représentatives de la journée.' : null,
       data.balance_from ? 'Première période couverte dès le ' + when(data.balance_from) + '.' : null,
       data.balance_status,
       data.balance_through ? 'Dernier relevé du bilan à ' + when(data.balance_through) + '.' : null
@@ -398,11 +407,13 @@
     const total = data.production_kwh;
     el('pv-home-total').textContent = valid(total) ? kwh(total) : '—';
     const complete = split && matchesTotal(total, data.other_pv_kwh, data.pv_kwh, data.injection_kwh);
-    const showSplit = complete || partial;
-    const roughProduction = !showSplit && valid(total) && valid(indicative.pv_daily_kwh);
+    const roughProduction = !complete && valid(total) && valid(indicative.pv_daily_kwh) &&
+      Math.abs(total - indicative.pv_daily_kwh) < 0.001;
+    const partialPV = strictPartial && !roughProduction;
+    const showSplit = complete || partialPV;
     const roughExport = roughProduction && valid(indicative.export_shown_kwh);
     const roughSolar = roughProduction && roughExport && valid(indicative.pv_to_boiler_upper_kwh);
-    const barTotal = complete ? total : partial ? data.covered_production_kwh : roughProduction ? total : null;
+    const barTotal = complete ? total : partialPV ? data.covered_production_kwh : roughProduction ? total : null;
     const solar = complete ? data.pv_kwh : data.covered_pv_kwh;
     const other = complete ? data.other_pv_kwh : data.covered_other_pv_kwh;
     const injection = complete ? data.injection_kwh : data.covered_injection_kwh;
@@ -425,7 +436,7 @@
       ['export','Injection observée (partielle)',indicative.export_shown_kwh]
     ] : [['unknown','Production PV non ventilée',roughProduction ? total : null]];
     draw(el('pv-home-bar'), el('pv-home-legend'), pvParts, barTotal);
-    el('pv-home-status').textContent = partial ? 'Sur les périodes couvertes · ' + kwh(barTotal) :
+    el('pv-home-status').textContent = partialPV ? 'Sur les périodes couvertes · ' + kwh(barTotal) :
       complete ? '' : roughProduction ? '≈ Répartition indicative, non validée' : 'Répartition indisponible';
     el('pv-home-note').textContent = [
       'Depuis minuit (Europe/Zurich).', data.balance_status || 'Répartition indisponible.',
@@ -433,6 +444,8 @@
       roughProduction && roughExport ? 'Réseau suivi : ' + Math.floor(indicative.grid_covered_seconds / 60) + ' min sur ' +
         Math.floor(indicative.elapsed_seconds / 60) + ' min.' : null,
       roughSolar ? 'Part boiler = maximum hypothétique de PV disponible après injection, sans preuve de consommation réelle ; autres usages non isolés.' : null,
+      roughProduction && strictPartial && strictMinutes !== null ? 'Les ' + strictMinutes +
+        ' min de bilan strict acceptées restent dans le diagnostic, et ne couvrent pas toute la journée.' : null,
       roughProduction && !roughExport ? indicative.export_exceeds_pv ?
         'Injection cumulée supérieure au PV : répartition laissée inconnue.' :
         'Injection non quantifiable : ventilation indisponible.' : null,
