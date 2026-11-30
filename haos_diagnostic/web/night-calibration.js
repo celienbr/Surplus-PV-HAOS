@@ -61,7 +61,7 @@
 
   start.addEventListener('click', async () => {
     if (busy || active || !checks.every(id => get(id).checked)) return;
-    if (!window.confirm('Démarrer de nuit les paliers du boiler jusqu’à 100 % du DAC, avec import réseau possible ? Garder ce navigateur ouvert au premier plan.')) return;
+    if (!window.confirm('Démarrer les paliers du boiler jusqu’à 100 % du DAC, avec import réseau possible ? Le capteur SolarMan doit indiquer une production PV nulle. Garder ce navigateur ouvert au premier plan.')) return;
     busy = true; error.textContent = ''; start.disabled = true;
     try {
       await post({action: 'start', confirmed: true,

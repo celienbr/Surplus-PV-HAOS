@@ -1132,7 +1132,7 @@ class Diagnostic:
         self.heartbeat.progress(task, healthy=not (mode == 'AUTO_REEL' and blocked))
 
     def _night_calibration_observation(self, now):
-        """Strict gates for an *indirect* night-time house-load comparison.
+        """Strict gates for an *indirect* zero-PV house-load comparison.
 
         Existing regulation/comfort acceptance rules are not relaxed. A PV
         reading, a fresh Pi import reading and the HA/thermal/watchdog gates
@@ -1141,8 +1141,6 @@ class Diagnostic:
         if (self.shutdown_event.is_set() or self.dac_fault_latched
                 or self.settings_error or self.stop_persistence_pending):
             raise ValueError('Séance interdite : arrêt, préférences ou défaut DAC')
-        if not self.night_calibration.is_night(now):
-            raise ValueError('Plage nocturne terminée (22 h–05 h, Zurich)')
         if (not self.options['boiler_ceiling_configured']
                 or not self.options['boiler_temperature_entity']):
             raise ValueError('Sonde et plafond réels du boiler requis')
@@ -1184,7 +1182,7 @@ class Diagnostic:
         stamp = datetime.fromisoformat(pi['reported_at'])
         age = (now - stamp).total_seconds()
         if not 0 <= age <= 45:
-            raise ValueError('Rapport Pi trop ancien pour un palier nocturne')
+            raise ValueError('Rapport Pi trop ancien pour un palier de calibrage')
         grid_w = latest.get('meter_w')
         if (latest.get('measurement_coverage') not in ('TWO_RECENT', 'ONE_RECENT')
                 or type(grid_w) not in (int, float) or grid_w < 0
@@ -2203,7 +2201,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.0.0-alpha.46",
+            "version": "1.0.0-alpha.47",
             "weather_toggle_token": self.weather_toggle_token,
             "read_only": False,
             "temperature_source": self.temperature_source,

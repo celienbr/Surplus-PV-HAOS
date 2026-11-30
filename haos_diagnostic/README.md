@@ -1,4 +1,22 @@
-# Surplus PV — Home Assistant OS 1.0.0-alpha.46 (calibrage nocturne supervisé)
+# Surplus PV — Home Assistant OS 1.0.0-alpha.47 (calibrage sans plage horaire)
+
+## Mise à jour Alpha.47 — heure libre (remplace Alpha.46)
+
+Le panneau de calibrage supervisé est désormais **disponible à toute heure**.
+La restriction locale 22 h–05 h a été retirée du lancement et du suivi :
+franchir 05 h n'arrête plus une séance. En revanche, **la production PV doit
+toujours être mesurée nulle**, avec un relevé SolarMan récent et fiable
+(tolérance technique : au plus 20 W). Aucun palier n'est lancé si le PV
+est actif ou si sa mesure est absente/périmée. Les contrôles Pi/Po,
+stabilité des autres charges, température, watchdog réel, ARRÊT préalable,
+confirmation manuelle, surveillance du navigateur et limites de 120 s
+par palier ON / 35 min par séance restent inchangés.
+
+Sauvegarder l'application et `/data`, puis mettre à jour l'add-on existant.
+Le rapport reste indicatif et la courbe proposée n'est pas appliquée. Aucun
+essai sur matériel HAOS n'a été fait ; vérification électrique indépendante
+et réserves B01–B10 non closes. Retour possible à Alpha.46 avec la sauvegarde
+de `/data` après arrêt et vérification matérielle.
 
 ## Mise à jour Alpha.46 (remplace Alpha.45)
 
@@ -10,7 +28,7 @@ matériel, réarmer explicitement le watchdog avant de retourner à AUTO.
 La barre d'alerte du pilotage s'efface lorsque la séance se termine.
 **Ne pas utiliser Alpha.45 pour un essai terrain : Alpha.46 le remplace.**
 
-## Mise à jour Alpha.45 — calibrage nocturne (optionnel)
+## Mise à jour Alpha.45 — calibrage nocturne (historique, optionnel)
 
 Sauvegarder **l'add-on et `/data` avant la mise à jour**, puis sélectionner
 « Mettre à jour » dans la boutique Home Assistant OS ; conserver le slug

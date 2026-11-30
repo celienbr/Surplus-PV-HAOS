@@ -1,4 +1,4 @@
-"""Supervised, non-resumable night-time DAC/house-import comparison.
+"""Supervised, non-resumable zero-PV DAC/house-import comparison.
 
 The state machine never writes hardware, changes the configured power curve,
 or certifies boiler power. Its caller owns the single GP8600 writer and must
@@ -9,10 +9,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from math import isfinite
 from statistics import mean
-from zoneinfo import ZoneInfo
 
 
-ZURICH = ZoneInfo('Europe/Zurich')
 LEVELS = ((10., 5.6), (25., 8.), (50., 12.), (75., 16.), (100., 20.))
 SETTLE_SECONDS = 12
 MIN_SAMPLE_SPAN_SECONDS = 12
@@ -52,16 +50,9 @@ class NightCalibration:
     def active(self):
         return self.state == 'RUNNING'
 
-    @staticmethod
-    def is_night(at):
-        hour = at.astimezone(ZURICH).hour
-        return hour >= 22 or hour < 5
-
     def begin(self, now, tick):
         if self.active:
             raise ValueError('Une calibration est déjà en cours')
-        if not self.is_night(now):
-            raise ValueError('Calibration uniquement entre 22 h et 05 h (Europe/Zurich)')
         self.__init__()
         self.state = 'RUNNING'
         self.reason = 'Préparation : consommation de la maison à stabiliser'
@@ -96,8 +87,6 @@ class NightCalibration:
             return 'Navigateur absent : surveillance expirée ; arrêt demandé'
         if tick - self.started_tick > MAX_SESSION_SECONDS:
             return 'Durée totale maximale atteinte ; arrêt demandé'
-        if not self.is_night(now):
-            return 'Fin de la plage nocturne ; arrêt demandé'
         maximum = MAX_ON_SECONDS if self.phase == 'ON' else MAX_PHASE_SECONDS
         if tick - self.phase_tick > maximum:
             return 'Délai de mesure dépassé pendant ' + str(self.phase)

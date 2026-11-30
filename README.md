@@ -1,5 +1,14 @@
 # Surplus PV — Canal de distribution Home Assistant OS
 
+Version 1.0.0-alpha.47 — le calibrage de la courbe DAC peut être lancé **à
+toute heure**, sans blocage entre 05 h et 22 h. Le capteur SolarMan doit
+toujours fournir une mesure récente de production PV nulle (tolérance 20 W).
+La confirmation explicite, l'import réseau accepté, la stabilité de la maison,
+le watchdog matériel, la surveillance navigateur, la sonde boiler et toutes
+les limites de durée restent exigés. Il ne s'agit pas d'une validation de
+sécurité électrique ; aucun essai matériel n'a été exécuté. Retour Alpha.46
+avec sauvegarde de `/data` si nécessaire.
+
 Version 1.0.0-alpha.46 — finalisation de l'arrêt physique demandé à la fin
 du calibrage Alpha.45. Un abandon met désormais le watchdog externe en
 défaut ; une fin normale demande également l'arrêt des impulsions GPIO.

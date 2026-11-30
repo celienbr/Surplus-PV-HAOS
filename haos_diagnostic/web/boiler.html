@@ -18,11 +18,11 @@
  <p id="comfort-settings-result" role="status" aria-live="polite"></p>
   <p class="muted diagnostic-only">Le plafond thermique et l’autorisation d’appoint réseau restent définis par la configuration existante.</p></section>
   <p class="diagnostic-only">La commande zéro ne prouve pas l'absence de chauffe. AUTO réel exige une courbe de puissance mesurée et confirmée dans les options de l'add-on.</p>
-  <details class="diagnostic-only" id="night-calibration"><summary>Calibrage nocturne automatique de la courbe DAC (expérimental)</summary>
-    <p>Mesure indirecte du boiler par différence d’import réseau, de 22 h à 05 h (Zurich). Cinq paliers de commande (10, 25, 50, 75 et 100 %), chacun encadré par deux périodes à zéro. Prévoir jusqu’à 35 minutes et une marge thermique d’au moins 8 °C.</p>
+  <details class="diagnostic-only" id="night-calibration"><summary>Calibrage automatique supervisé de la courbe DAC (expérimental)</summary>
+    <p>Calibrage lançable à toute heure, sans plage horaire imposée, uniquement si le capteur SolarMan confirme une production PV nulle (tolérance 20 W) et récente. Mesure indirecte du boiler par différence d’import réseau. Cinq paliers de commande (10, 25, 50, 75 et 100 %), chacun encadré par deux périodes à zéro. Prévoir jusqu’à 35 minutes et une marge thermique d’au moins 8 °C.</p>
     <p><strong>Important :</strong> le navigateur doit rester ouvert au premier plan ; une perte de surveillance provoque une demande d’arrêt sous 20 s. L’import du réseau est possible. Les relevés I²C et la courbe ne certifient pas la puissance électrique réelle, ni la sécurité de l’installation.</p>
     <label><input type="checkbox" id="night-confirm-hardware"> Je confirme que les protections indépendantes et l’arrêt matériel sont opérationnels.</label>
-    <label><input type="checkbox" id="night-confirm-grid"> J’accepte l’import du réseau pendant les paliers nocturnes.</label>
+    <label><input type="checkbox" id="night-confirm-grid"> J’accepte l’import du réseau pendant les paliers de calibrage.</label>
     <label><input type="checkbox" id="night-confirm-house"> Je maintiens les autres consommations de la maison stables et reste présent.</label>
     <div class="chart-controls"><button type="button" id="night-start">Démarrer la mesure supervisée</button><button type="button" class="stop-mode" id="night-stop">ARRÊTER le calibrage</button></div>
     <p id="night-state" role="status">État du calibrage en attente…</p><p id="night-error" role="alert"></p>
