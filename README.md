@@ -1,5 +1,14 @@
 # Surplus PV — Canal de distribution Home Assistant OS
 
+Version 1.0.0-alpha.46 — finalisation de l'arrêt physique demandé à la fin
+du calibrage Alpha.45. Un abandon met désormais le watchdog externe en
+défaut ; une fin normale demande également l'arrêt des impulsions GPIO.
+Le démarrage attend une séquence watchdog complète, avec tâches récentes.
+Réarmer explicitement le watchdog après contrôle matériel avant de revenir
+à AUTO. **Alpha.45 est remplacée par Alpha.46 pour les essais terrain.**
+Les essais restent seulement logiciels et simulés, sans preuve de coupure
+électrique réelle ni réception B01–B10.
+
 Version 1.0.0-alpha.45 — **calibrage nocturne supervisé et expérimental**
 dans Diagnostic → Commande Boiler. Sur demande explicite, l'outil compare
 l'import gPlugK avant, pendant et après cinq paliers GP8600. Une surveillance

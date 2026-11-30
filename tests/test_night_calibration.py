@@ -98,6 +98,9 @@ class NightCalibrationIntegrationTests(unittest.TestCase):
         now = datetime.now(timezone.utc)
         self.diag.output.observe_temperature(Measurement(40, now), 70, 60, now)
         self.diag._require_watchdog = lambda: None
+        self.diag._watchdog_snapshot = lambda: {
+            'completed_pulse_count': 1, 'task_timeout_s': 30,
+            'task_age_s': {'main': 1, 'thermal': 1, 'guard': 1}}
         self.diag.night_calibration.is_night = lambda at: True
         self.diag.latest = {'status': 'OK', 'updated_at': now.isoformat(), 'meter_w': 225,
                             'measurement_coverage': 'ONE_RECENT'}
@@ -131,6 +134,8 @@ class NightCalibrationIntegrationTests(unittest.TestCase):
         self.assertFalse(self.diag.output.calibration_running)
         self.assertEqual(self.diag.output.mode, 'AUTO')
         self.assertEqual(self.diag.requested_mode, 'ARRET')
+        self.assertEqual(self.diag.heartbeat.pending_fault,
+                         'Défaut tâche critique : night_calibration')
         self.assertTrue(self.diag.night_calibration_report_path.exists())
         # New instance has only the report; never an active calibration.
         newer = Diagnostic({'boiler_max_temp_c': 70,
@@ -226,6 +231,7 @@ class NightCalibrationIntegrationTests(unittest.TestCase):
         self.assertEqual(self.diag.requested_mode, 'ARRET')
         self.assertFalse(self.diag.output.calibration_running)
         self.assertTrue(self.diag.night_calibration_report_path.exists())
+        self.assertTrue(self.diag.heartbeat.pending_stop)
         self.assertTrue(session.snapshot()['proposal_usable'])
         self.assertFalse(session.snapshot()['applied'])
         self.assertEqual(self.wire.commands[-1], (2, 0, 0))

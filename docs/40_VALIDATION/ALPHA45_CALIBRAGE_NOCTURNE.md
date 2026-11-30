@@ -27,6 +27,7 @@ n'a été déclenché par l'agent.
 | Sonde boiler non valide ou marge thermique insuffisante | Refus ou arrêt |
 | Watchdog GPIO réel non sain / défaut GP8600 | Refus ou arrêt, défaut mémorisé si I²C échoue |
 | Navigateur caché/déconnecté >20 s | Arrêt serveur, sans reprendre de palier |
+| Fin normale ou interruption | Demande zéro GP8600 et retrait du permis watchdog GPIO (défaut verrouillé si interruption) |
 | Charge de la maison instable / base avant-après différente | Rejet de la mesure et arrêt |
 | Temps ON >120 s ; séance >35 min ; heure après 05 h | Arrêt sans reprise |
 | Redémarrage du programme / retour Alpha.44 | Aucun état calibrage repris, intent ARRÊT conservé |
