@@ -1,5 +1,16 @@
 # Surplus PV — Canal de distribution Home Assistant OS
 
+Version 1.0.0-alpha.49 — issue source #100 : ne plus arrêter le heartbeat
+après un abandon ordinaire du calibrage. Après commande DAC à zéro acquittée,
+le watchdog reste actif, sans redémarrage de l'application ni reprise AUTO.
+Une erreur de zéro I²C reste un défaut verrouillé. La fraîcheur Pi s'aligne
+sur le seuil gPlugK configuré (60 s par défaut, au lieu de 45 s imposées) ;
+un Pi tardif en phase OFF conduit à patienter sans chauffer. Pendant ON,
+la perte de Pi impose l'arrêt de la chauffe. Attente OFF jusqu'à 240 s,
+séance jusqu'à 60 min ; palier actif limité à 120 s et navigateur surveillé
+toutes les 20 s. Les autres modes et calculs ne changent pas. Sauvegarder
+`/data` avant mise à jour ; retour Alpha.48 + sauvegarde si nécessaire.
+
 Version 1.0.0-alpha.48 — correctif de diagnostic lié aux issues source #97
 et #99 : calibrage supervisé **sans dépendance au compteur SolarMan**. Le
 propriétaire confirme personnellement l'absence de production solaire ;

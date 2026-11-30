@@ -17,9 +17,9 @@ MIN_SAMPLE_SPAN_SECONDS = 12
 MIN_SAMPLES = 2
 MAX_SPREAD_W = 60
 MAX_BASELINE_DRIFT_W = 65
-MAX_PHASE_SECONDS = 150
+MAX_PHASE_SECONDS = 240
 MAX_ON_SECONDS = 120
-MAX_SESSION_SECONDS = 35 * 60
+MAX_SESSION_SECONDS = 60 * 60
 LEASE_SECONDS = 20
 
 
@@ -108,7 +108,7 @@ class NightCalibration:
             return False
         return True
 
-    def accept(self, report_at, grid_w, now, tick):
+    def accept(self, report_at, grid_w, now, tick, max_age_s=60):
         """Process a new import report; return ON, OFF, FINISH or None.
 
         Command transitions are completed by the coordinator via entered().
@@ -124,7 +124,7 @@ class NightCalibration:
             return None
         if self.last_report is not None and report_at <= self.last_report:
             return None
-        if (now - report_at).total_seconds() > 45 or report_at > now:
+        if (now - report_at).total_seconds() > max_age_s or report_at > now:
             raise ValueError('Relevé import réseau périmé ou futur')
         self.last_report = report_at
         self.samples.append((report_at, float(grid_w)))

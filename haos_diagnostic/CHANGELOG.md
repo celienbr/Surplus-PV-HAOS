@@ -1,3 +1,18 @@
+# 1.0.0-alpha.49 — rapport Pi intermittent et maintien du heartbeat
+
+- #100 : les deux délais de fraîcheur Pi (60 s gPlugK, 45 s calibrage)
+  étaient incohérents et interrompaient la mesure. La calibration utilise
+  désormais le seuil gPlugK configuré et attend le prochain événement
+  réel en OFF, sans fabriquer un échantillon ni chauffer en attente.
+- En ON, perte Pi : demande de zéro immédiate. Limites OFF 240 s, séance
+  totale 60 min ; ON 120 s et bail navigateur 20 s conservés.
+- Un arrêt normal ou un abandon avec commande DAC à zéro acquittée ne met
+  plus le heartbeat en défaut et ne le désarme pas. En cas de zéro I²C
+  non confirmé, le défaut watchdog reste verrouillé. Pas de reprise AUTO.
+- Régulation, confort, rampes, bilans PV et courbe de puissance inchangés.
+  Tests logiciels et doubles GPIO/I²C uniquement ; B01–B10 ouverts.
+  Retour Alpha.48 avec sauvegarde `/data`.
+
 # 1.0.0-alpha.48 — gPlugK seul pour la calibration, visibilité Diagnostic
 
 - Issues source #97/#99 : suppression du contrôle SolarMan uniquement dans
