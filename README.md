@@ -1,5 +1,20 @@
 # Surplus PV — Canal de distribution Home Assistant OS
 
+Version **1.0.0-alpha.50** — la saisie MANUELLE d'une courbe puissance/courant
+accepte désormais des points mesurés jusqu'à **6 500 W**. Le plafond des
+consignes AUTO demeure **6 000 W** : une courbe se terminant à 6 120 W donne
+une consigne interpolée d'environ 18,59 mA pour 6 000 W. Aucun watt au-delà
+de 6 000 W n'est demandé automatiquement ; les mesures/estimations peuvent
+dépasser ce plafond nominal.
+
+Le module de **calibration automatique supervisée** est entièrement retiré :
+interface, script navigateur, routes HTTP, moteur de paliers et génération de
+rapports. La saisie `power_curve_points` et sa confirmation manuelle restent
+disponibles dans la configuration du module. Historique `/data` antérieur
+conservé sans suppression ; anciennes versions/documentations préservées.
+Pas de changement des protections DAC/watchdog, rampe, régulation fine ou
+confort. Sauvegarder `/data` avant la mise à jour ; retour Alpha.49 possible.
+
 Version 1.0.0-alpha.49 — issue source #100 : ne plus arrêter le heartbeat
 après un abandon ordinaire du calibrage. Après commande DAC à zéro acquittée,
 le watchdog reste actif, sans redémarrage de l'application ni reprise AUTO.

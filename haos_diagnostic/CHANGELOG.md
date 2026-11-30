@@ -1,3 +1,15 @@
+# 1.0.0-alpha.50 — courbe manuelle jusqu'à 6 500 W, retrait calibrage automatique
+
+- `PowerCurve` accepte jusqu'à 6 500 W **dans les points mesurés seulement** ;
+  limite de consigne AUTO/appoint maintenue à 6 000 W, conversion interpolée.
+- Retrait de l'interface des paliers nocturnes, de son script et de l'API
+  `/api/night-calibration`, du moteur, des actions DAC et du téléchargement
+  de rapport. Aucune reprise automatique ni nouvelle fonction de chauffe.
+- Historique de rapports sur `/data` non supprimé ; outils de saisie manuelle,
+  consultation des anciens relevés DAC, confort et heartbeat conservés.
+- Tests logiciels simulés ; pas de recette matérielle ou de validation B01–B10.
+  Sauvegarde préalable, retour Alpha.49 avec restauration `/data`.
+
 # 1.0.0-alpha.49 — rapport Pi intermittent et maintien du heartbeat
 
 - #100 : les deux délais de fraîcheur Pi (60 s gPlugK, 45 s calibrage)

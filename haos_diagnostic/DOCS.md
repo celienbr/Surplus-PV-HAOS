@@ -1,4 +1,28 @@
-# Surplus PV — Home Assistant OS 1.0.0-alpha.49 (calibrage Pi et heartbeat)
+# Surplus PV — Home Assistant OS 1.0.0-alpha.50 (courbe manuelle)
+
+## Alpha.50 — retrait complet des paliers de calibrage et saisie manuelle
+
+Le mécanisme expérimental OFF/ON/OFF des versions Alpha.45–49 est retiré du
+runtime, de l'API et de l'interface. Aucune mesure de calibrage n'est
+déclenchée par le logiciel. Les rapports historiques déjà présents dans
+`/data` sont conservés (non exposés dans le nouveau panneau).
+
+La courbe puissance/courant saisie dans les options de l'add-on accepte une
+puissance de **0 à 6 500 W** pour refléter une mesure dépassant la puissance
+nominale. Le plafond de demande **AUTO reste limité à 6 000 W** dans le
+contrôleur, les options Supervisor et le planificateur confort.
+
+Exemple manuel, non appliqué automatiquement :
+`power_curve_points = [[0,4],[138,5.6],[870,8],[3670,12],[5780,16],[6120,20]]`.
+Avec cette courbe, 6 000 W se convertit à environ 18,59 mA. Les relevés
+gPlugK comprennent un fond de maison supposé à 280 W ; la précision du point
+0 W ↔ 4 mA reste extrapolée. Valider cette hypothèse séparément avant de
+mettre `power_curve_confirmed = true`.
+
+Un ACK I²C ne certifie pas la puissance réellement dissipée par le CELDUC.
+Le calcul n'établit ni validation matériel, ni conformité électrique.
+Sauvegarde de l'add-on et de `/data`, possibilité de retour Alpha.49.
+
 
 ## Alpha.49 — Pi intermittent et heartbeat conservé
 
