@@ -1,4 +1,28 @@
-# Surplus PV — Home Assistant OS 1.0.0-alpha.48 (calibrage gPlugK supervisé)
+# Surplus PV — Home Assistant OS 1.0.0-alpha.49 (calibrage Pi et heartbeat)
+
+## Alpha.49 — Pi intermittent et heartbeat conservé
+
+Le test de calibration conserve l'absence de solaire déclarée par
+l'utilisateur, ainsi que Pi import / Po nul sur gPlugK, le watchdog sain,
+la température et les limites de commande. Il ne démarre pas de palier ON
+sur une valeur Pi périmée. Un rapport Pi absent en phase OFF ne provoque
+plus immédiatement une interruption : le panneau indique l'attente, à
+sortie zéro, jusqu'au délai de 240 s. L'âge admissible d'un rapport Pi
+est celui configuré pour gPlugK (60 s par défaut), pas 45 s indépendants.
+Les mesures restent constituées de rapports Pi **distincts** ; elles ne
+sont pas dupliquées artificiellement pendant le silence du compteur.
+
+Si un rapport devient inexploitable pendant ON (au plus 120 s), la séance
+s'interrompt avec demande de zéro. Après zéro GP8600 acquitté, le heartbeat
+doit continuer, y compris après ARRÊT utilisateur ou fin complète. Aucun
+retour automatique en AUTO et aucune application de courbe. Si la demande
+zéro échoue, la permission watchdog est mise en défaut : vérifier le relais
+et les protections indépendantes avant reprise. Un réel défaut watchdog
+ne doit jamais être effacé automatiquement.
+
+Conserver une sauvegarde de l'application et de `/data` avant mise à jour ;
+si nécessaire revenir à Alpha.48 avec la sauvegarde, après arrêt physique.
+Essais logiciels simulés seulement, pas de preuve électrique de sécurité.
 
 ## Alpha.48 — correction de l'accès et source des relevés
 

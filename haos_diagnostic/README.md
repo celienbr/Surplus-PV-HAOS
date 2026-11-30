@@ -1,4 +1,30 @@
-# Surplus PV — Home Assistant OS 1.0.0-alpha.48 (calibrage gPlugK supervisé)
+# Surplus PV — Home Assistant OS 1.0.0-alpha.49 (calibrage Pi et heartbeat)
+
+## Mise à jour Alpha.49 — attente Pi sans verrouillage heartbeat
+
+Sur retour du propriétaire du 30.11.2026, Alpha.48 pouvait arrêter les
+mesures « Rapport Pi trop ancien » avec une limite supplémentaire de 45 s,
+puis verrouillait le heartbeat GPIO sur **tout** abandon, même lorsque le
+DAC revenait correctement à zéro. Alpha.49 retire ces deux blocages :
+
+- Pi est exploitable selon le délai **gPlugK déjà configuré** (60 s par
+  défaut). S'il tarde pendant une phase OFF, l'outil attend un rapport
+  récent sans déclencher de chauffe ; si Pi manque pendant ON, il demande
+  immédiatement zéro et termine la séance comme interrompue.
+- Un abandon volontaire, une panne de relevé ou une fin normale ne désarme
+  plus le heartbeat **si la demande zéro au GP8600 est acquittée**. Il n'y
+  a pas de reprise AUTO ni de réarmement implicite du mode de chauffe.
+- Le watchdog conserve sa fonction de coupure en défaut matériel : un échec
+  I²C de zéro, un problème watchdog ou des tâches critiques défaillantes
+  entraînent toujours les protections et une intervention indépendante.
+- Délai OFF 240 s et durée totale maximale 60 min, ON toujours 120 s et
+  navigateur toujours soumis à son bail de 20 s.
+
+Sauvegarder l'add-on et `/data` avant mise à jour, installer Alpha.49 sans
+désinstaller le slug. Aucun essai terrain ni validation électrique B01–B10
+n'est apporté par cette livraison ; contrôler le retour à zéro réel avant
+de refaire un calibrage. Retour Alpha.48 avec `/data` sauvegardé en cas
+de problème.
 
 ## Mise à jour Alpha.48 — correctif de diagnostic
 

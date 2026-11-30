@@ -291,6 +291,10 @@ def describe_sensor(state: dict, entity_id: str, now: datetime, max_age_s: float
     return result
 
 
+class CalibrationMeterPending(ValueError):
+    """A gPlugK report is missing during an OFF phase; keep DAC at zero."""
+
+
 class Diagnostic:
     def __init__(self, options: dict, client=None, history_store=None,
                  user_settings_path=None, dac=None, calibration_store=None, calibration_path=':memory:'):
@@ -1174,17 +1178,21 @@ class Diagnostic:
         age = (now - datetime.fromisoformat(observed)).total_seconds()
         if not 0 <= age <= 30:
             raise ValueError('Boucle de relevés réseau arrêtée ou retardée')
-        if latest.get('status') != 'OK':
-            raise ValueError('État des acquisitions réseau en défaut : calibration interdite')
         pi, po = sensors.get('pi'), sensors.get('po')
         if not isinstance(pi, dict) or not isinstance(po, dict):
             raise ValueError('Canaux gPlugK non disponibles')
-        if pi.get('health') != 'FRESH' or po.get('kw') != 0:
-            raise ValueError('Import Pi récent et injection Po nulle requis')
+        if po.get('kw') != 0:
+            raise ValueError('Injection Po nulle requise pour le calibrage')
+        if pi.get('health') != 'FRESH' or not pi.get('reported_at'):
+            raise CalibrationMeterPending('En attente d’un relevé Pi gPlugK récent')
         stamp = datetime.fromisoformat(pi['reported_at'])
         age = (now - stamp).total_seconds()
-        if not 0 <= age <= 45:
-            raise ValueError('Rapport Pi trop ancien pour un palier de calibrage')
+        if age < 0:
+            raise ValueError('Horodatage Pi dans le futur : mesure incompatible')
+        if age > self.options['max_age_seconds']:
+            raise CalibrationMeterPending('Relevé Pi gPlugK ancien : attente du prochain rapport')
+        if latest.get('status') != 'OK':
+            raise ValueError('État des acquisitions réseau en défaut : calibration interdite')
         grid_w = latest.get('meter_w')
         if (latest.get('measurement_coverage') not in ('TWO_RECENT', 'ONE_RECENT')
                 or type(grid_w) not in (int, float) or grid_w < 0
@@ -1219,12 +1227,12 @@ class Diagnostic:
             return
         now = datetime.now(timezone.utc)
         self.night_calibration.abort(reason, now)
-        # A software zero does not prove the SSR opened. Remove the GPIO
-        # watchdog permit as an independent, latched fault on every abort.
-        self.heartbeat.progress('night_calibration', healthy=False)
+        # A confirmed stop request keeps the existing heartbeat alive.
+        # A failed zero request is a real DAC fault and still latches the
+        # independent watchdog fault below; no positive command is restored.
         try:
             self.output.command({'action': 'stop'})
-        except OSError:
+        except (OSError, ValueError, RuntimeError):
             self._latch_dac_fault()
             self.night_calibration.reason += ' ; zéro DAC non confirmé, sortie physique inconnue'
             LOG.error('Échec arrêt DAC durant le calibrage ; isolement matériel nécessaire')
@@ -1264,11 +1272,19 @@ class Diagnostic:
             if self.output.temperature is None or (
                     self.output.temperature.value > self.options['boiler_max_temp_c'] - 8):
                 raise ValueError('Prévoir au moins 8 °C de marge sous le plafond thermique')
-            self._night_calibration_observation(now)
+            awaiting_pi = None
+            try:
+                self._night_calibration_observation(now)
+            except CalibrationMeterPending as exc:
+                # OFF_BEFORE commands no heat: a slow gPlugK must not prevent
+                # a supervised session from waiting for its next real report.
+                awaiting_pi = str(exc)
             # Durable ARRÊT is mandatory before any future positive command.
             # Neither MANUEL nor any calibration current is persisted.
             self._save_requested_stop()
             self.night_calibration.begin(now, tick)
+            if awaiting_pi:
+                self.night_calibration.reason = awaiting_pi + ' ; DAC à zéro'
             with self.output.lock:
                 self.output.calibration_running = True
             self._dac_event('INFO', 'NIGHT_CALIBRATION_START',
@@ -1296,7 +1312,8 @@ class Diagnostic:
             session.last_grid_w = grid_w
             session.last_pv_w = pv_w
             session.last_temperature_c = temperature
-            action = session.accept(stamp, grid_w, now, tick)
+            action = session.accept(stamp, grid_w, now, tick,
+                                    max_age_s=self.options['max_age_seconds'])
             if action == 'ON':
                 self._require_watchdog()
                 if self.output.mode == 'AUTO':
@@ -1312,9 +1329,8 @@ class Diagnostic:
                 # A successful zero acknowledgement is required to mark the
                 # run completed. It does not prove that the SSR is off.
                 self.output.command({'action': 'stop'}, now)
-                # End the experiment with the independent permit removed,
-                # even when the DAC zero request was acknowledged.
-                self.heartbeat.stop_for_mode_change()
+                # DAC zero is acknowledged; the independent heartbeat keeps
+                # operating for subsequent normal use without a reboot.
                 with self.output.lock:
                     self.output.calibration_running = False
             if action is not None:
@@ -1323,6 +1339,13 @@ class Diagnostic:
                     self._save_night_calibration_report()
                     self._dac_event('INFO', 'NIGHT_CALIBRATION_COMPLETE',
                                     'Mesures comparatives terminées ; proposition non appliquée')
+        except CalibrationMeterPending as exc:
+            if session.phase == 'ON':
+                # Never heat blindly while waiting for a new import report.
+                self._abort_night_calibration(str(exc) + ' pendant chauffe')
+            else:
+                session.reason = str(exc) + ' ; attente à puissance zéro'
+                session.last_grid_w = None
         except (ValueError, TypeError, OSError, RuntimeError, KeyError) as exc:
             self._abort_night_calibration(str(exc))
 
@@ -2200,7 +2223,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.0.0-alpha.48",
+            "version": "1.0.0-alpha.49",
             "weather_toggle_token": self.weather_toggle_token,
             "read_only": False,
             "temperature_source": self.temperature_source,

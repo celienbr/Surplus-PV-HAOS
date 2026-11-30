@@ -15,6 +15,20 @@ BASE = datetime(2026, 11, 30, 23, 0, tzinfo=timezone.utc)
 
 
 class NightCalibrationPureTests(unittest.TestCase):
+    def test_freshness_uses_configured_max_age_instead_of_extra_45s_limit(self):
+        service = NightCalibration()
+        service.begin(BASE, 0)
+        service.phase_wall = BASE - timedelta(seconds=100)
+        stamp = BASE - timedelta(seconds=50)
+        self.assertIsNone(service.accept(stamp, 220, BASE, 0, max_age_s=60))
+        self.assertEqual(len(service.samples), 1)
+        other = NightCalibration()
+        other.begin(BASE, 0)
+        other.phase_wall = BASE - timedelta(seconds=100)
+        with self.assertRaisesRegex(ValueError, 'périmé'):
+            other.accept(BASE - timedelta(seconds=65), 220, BASE, 0,
+                         max_age_s=60)
+
     def test_start_allowed_at_any_hour(self):
         for hour in (0, 4, 5, 12, 16, 21, 23):
             with self.subTest(hour=hour):
@@ -83,12 +97,29 @@ class NightCalibrationPureTests(unittest.TestCase):
 class WireDouble:
     def __init__(self):
         self.commands = []
+        self.fail_zero = False
 
     def write(self, payload):
+        if self.fail_zero and tuple(payload) == (2, 0, 0):
+            raise OSError('Défaut I2C simulé sur zéro')
         self.commands.append(tuple(payload))
 
     def close(self):
         pass
+
+
+class PulseDouble:
+    driver_kind = 'GPIO_REEL'
+    offset = 17
+
+    def open(self):
+        pass
+
+    def set_active(self, active):
+        self.active = active
+
+    def close(self):
+        self.active = False
 
 
 class NightCalibrationIntegrationTests(unittest.TestCase):
@@ -130,7 +161,14 @@ class NightCalibrationIntegrationTests(unittest.TestCase):
             'action': 'start', 'confirmed': True,
             'grid_import_accepted': True, 'stable_load_confirmed': True})
 
+    def _simulate_running_heartbeat(self):
+        self.diag.heartbeat.start(PulseDouble(), ['main'], period=1, width=.1, timeout=30)
+        self.diag.heartbeat.progress('main')
+        self.diag.heartbeat.tick()
+        self.assertEqual(self.diag.heartbeat.snapshot()['state'], 'NORMAL')
+
     def test_start_at_zero_then_operator_stop_no_auto_restoration(self):
+        self._simulate_running_heartbeat()
         self._start()
         self.assertTrue(self.diag.night_calibration.active)
         self.assertEqual(self.diag.output.mode, 'AUTO')
@@ -141,8 +179,10 @@ class NightCalibrationIntegrationTests(unittest.TestCase):
         self.assertFalse(self.diag.output.calibration_running)
         self.assertEqual(self.diag.output.mode, 'AUTO')
         self.assertEqual(self.diag.requested_mode, 'ARRET')
-        self.assertEqual(self.diag.heartbeat.pending_fault,
-                         'Défaut tâche critique : night_calibration')
+        self.assertIsNone(self.diag.heartbeat.pending_fault)
+        self.assertFalse(self.diag.heartbeat.pending_stop)
+        self.diag.heartbeat.tick()
+        self.assertEqual(self.diag.heartbeat.snapshot()['state'], 'NORMAL')
         self.assertTrue(self.diag.night_calibration_report_path.exists())
         # New instance has only the report; never an active calibration.
         newer = Diagnostic({'boiler_max_temp_c': 70,
@@ -163,13 +203,78 @@ class NightCalibrationIntegrationTests(unittest.TestCase):
             self.diag.set_user_preferences({'auto_ramp_up_w': 500})
         self.diag.set_night_calibration({'action': 'stop'})
 
-    def test_loss_of_meter_aborts_without_heating(self):
+    def test_loss_of_meter_waits_at_zero_without_heartbeat_fault(self):
+        self._simulate_running_heartbeat()
         self._start()
         self.diag.sensor_diagnostics['pi']['health'] = 'STALE'
         self.diag._advance_night_calibration()
-        self.assertEqual(self.diag.night_calibration.state, 'ABORTED')
+        self.assertEqual(self.diag.night_calibration.state, 'RUNNING')
+        self.assertIn('attente', self.diag.night_calibration.reason.lower())
         self.assertEqual(self.diag.output.mode, 'AUTO')
         self.assertEqual(self.diag.requested_mode, 'ARRET')
+        self.assertFalse(self.diag.heartbeat.pending_stop)
+        self.assertIsNone(self.diag.heartbeat.pending_fault)
+
+    def test_stale_pi_at_start_waits_without_heating(self):
+        now = datetime.now(timezone.utc)
+        self.diag.sensor_diagnostics['pi']['reported_at'] = (
+            now - timedelta(seconds=75)).isoformat()
+        self._start()
+        self.assertTrue(self.diag.night_calibration.active)
+        self.assertIn('attente', self.diag.night_calibration.reason.lower())
+        self.assertEqual(self.diag.output.mode, 'AUTO')
+        self.diag._advance_night_calibration()
+        self.assertTrue(self.diag.night_calibration.active)
+
+    def test_waiting_for_pi_resumes_only_after_distinct_fresh_reports(self):
+        self.diag.sensor_diagnostics['pi']['health'] = 'STALE'
+        self._start()
+        self.assertEqual(self.diag.night_calibration.phase, 'OFF_BEFORE')
+        now = datetime.now(timezone.utc)
+        self.diag.night_calibration.phase_wall = now - timedelta(seconds=55)
+        self.diag.sensor_diagnostics['pi']['health'] = 'FRESH'
+        self.diag.sensor_diagnostics['pi']['reported_at'] = (
+            now - timedelta(seconds=24)).isoformat()
+        self.diag._advance_night_calibration()
+        self.assertEqual(self.diag.night_calibration.phase, 'OFF_BEFORE')
+        self.assertEqual(self.diag.output.mode, 'AUTO')
+        self.diag.sensor_diagnostics['pi']['reported_at'] = (
+            now - timedelta(seconds=2)).isoformat()
+        self.diag._advance_night_calibration()
+        self.assertEqual(self.diag.night_calibration.phase, 'ON')
+        self.assertEqual(self.diag.output.manual_percent, 10)
+        self.diag.set_night_calibration({'action': 'stop'})
+
+    def test_pi_report_freshness_uses_configured_60s_not_old_45s(self):
+        now = datetime.now(timezone.utc)
+        self.diag.sensor_diagnostics['pi']['reported_at'] = (
+            now - timedelta(seconds=50)).isoformat()
+        stamp, watt, _, _ = self.diag._night_calibration_observation(now)
+        self.assertAlmostEqual((now - stamp).total_seconds(), 50, delta=1)
+        self.assertEqual(watt, 225.)
+
+    def test_operator_can_restart_calibration_after_ordinary_abort(self):
+        self._simulate_running_heartbeat()
+        self._start()
+        self.diag.set_night_calibration({'action': 'stop'})
+        self.assertEqual(self.diag.heartbeat.snapshot()['state'], 'NORMAL')
+        self._start()
+        self.assertTrue(self.diag.night_calibration.active)
+        self.diag.set_night_calibration({'action': 'stop'})
+
+    def test_zero_command_failure_still_latches_real_watchdog_fault(self):
+        self._simulate_running_heartbeat()
+        self._start()
+        now = datetime.now(timezone.utc)
+        self.diag.output.command({'action': 'mode', 'mode': 'MANUEL_REEL',
+                                  'target_c': 70, 'confirmed': True}, now)
+        self.diag.output.command({'action': 'manual', 'percent': 10}, now)
+        self.wire.fail_zero = True
+        self.diag.set_night_calibration({'action': 'stop'})
+        self.assertTrue(self.diag.dac_fault_latched)
+        self.assertIsNotNone(self.diag.heartbeat.pending_fault)
+        self.diag.heartbeat.tick()
+        self.assertEqual(self.diag.heartbeat.snapshot()['state'], 'DEFAUT')
 
     def test_session_timeout_aborts_and_never_restarts(self):
         self._start()
@@ -180,6 +285,7 @@ class NightCalibrationIntegrationTests(unittest.TestCase):
         self.assertEqual(self.diag.output.mode, 'AUTO')
 
     def test_first_power_step_then_meter_loss_forces_zero(self):
+        self._simulate_running_heartbeat()
         self._start()
         session = self.diag.night_calibration
         now = datetime.now(timezone.utc)
@@ -208,6 +314,8 @@ class NightCalibrationIntegrationTests(unittest.TestCase):
         self.assertFalse(self.diag.output.calibration_running)
         self.assertEqual(self.diag.requested_mode, 'ARRET')
         self.assertEqual(self.wire.commands[-1], (2, 0, 0))
+        self.assertEqual(self.diag.heartbeat.snapshot()['state'], 'NORMAL')
+        self.assertIsNone(self.diag.heartbeat.pending_fault)
 
     def test_no_night_calibration_energy_attribution(self):
         self._start()
@@ -216,6 +324,7 @@ class NightCalibrationIntegrationTests(unittest.TestCase):
         self.diag.set_night_calibration({'action': 'stop'})
 
     def test_success_stops_at_zero_but_does_not_apply_curve(self):
+        self._simulate_running_heartbeat()
         self._start()
         now = datetime.now(timezone.utc)
         self.diag.output.command({'action': 'mode', 'mode': 'MANUEL_REEL',
@@ -238,7 +347,10 @@ class NightCalibrationIntegrationTests(unittest.TestCase):
         self.assertEqual(self.diag.requested_mode, 'ARRET')
         self.assertFalse(self.diag.output.calibration_running)
         self.assertTrue(self.diag.night_calibration_report_path.exists())
-        self.assertTrue(self.diag.heartbeat.pending_stop)
+        self.assertFalse(self.diag.heartbeat.pending_stop)
+        self.assertIsNone(self.diag.heartbeat.pending_fault)
+        self.diag.heartbeat.tick()
+        self.assertEqual(self.diag.heartbeat.snapshot()['state'], 'NORMAL')
         self.assertTrue(session.snapshot()['proposal_usable'])
         self.assertFalse(session.snapshot()['applied'])
         self.assertEqual(self.wire.commands[-1], (2, 0, 0))
