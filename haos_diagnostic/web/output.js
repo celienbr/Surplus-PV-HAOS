@@ -39,6 +39,7 @@
    b.disabled=night&&b.dataset.outputMode!=='AUTO';
   });
   if(night)el('output-error').textContent='Calibration nocturne active : autres commandes verrouillées. ARRÊT reste accessible.';
+  else if(el('output-error').textContent.startsWith('Calibration nocturne active :'))el('output-error').textContent='';
   el('output-restore').textContent=s.restore_status||'';
   const manual=selected(s)==='MANUEL_REEL';
   if(manual&&lastDisplayMode!=='MANUEL_REEL')el('manual-settings').open=true;

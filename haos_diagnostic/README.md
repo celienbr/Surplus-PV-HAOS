@@ -1,4 +1,14 @@
-# Surplus PV — Home Assistant OS 1.0.0-alpha.45 (calibrage nocturne supervisé)
+# Surplus PV — Home Assistant OS 1.0.0-alpha.46 (calibrage nocturne supervisé)
+
+## Mise à jour Alpha.46 (remplace Alpha.45)
+
+Même procédure de mise à jour, avec sauvegarde complète de `/data`.
+Le démarrage demande maintenant une **séquence watchdog réelle complète**
+et des tâches récentes. Un arrêt anticipé met le watchdog externe en défaut ;
+une fin normale retire sa permission GPIO. Après contrôle de l'arrêt
+matériel, réarmer explicitement le watchdog avant de retourner à AUTO.
+La barre d'alerte du pilotage s'efface lorsque la séance se termine.
+**Ne pas utiliser Alpha.45 pour un essai terrain : Alpha.46 le remplace.**
 
 ## Mise à jour Alpha.45 — calibrage nocturne (optionnel)
 
@@ -19,6 +29,9 @@ et une marge thermique de 8 °C sont obligatoires. Les paliers 100 % demandent
 surveillance : demande de retour zéro et arrêt ; cela ne prouve pas une
 coupure physique. L'outil n'est pas disponible si la configuration empêche
 ces vérifications.
+La séance coupe également la permission du watchdog externe en fin normale
+et la met en défaut si elle est interrompue : réarmer le watchdog selon la
+procédure existante après vérification matérielle, avant de relancer AUTO.
 
 Le rapport se télécharge en JSON et reste dans `/data`. Les puissances
 obtenues sont **indirectes**, dépendantes de la stabilité du reste de la

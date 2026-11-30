@@ -1151,6 +1151,11 @@ class Diagnostic:
         if self.options['max_power_w'] < 6000:
             raise ValueError('Paliers jusqu’à 100 % interdits si max_power_w est inférieur à 6000 W')
         self._require_watchdog()
+        hb = self._watchdog_snapshot()
+        if (hb is None or not hb.get('completed_pulse_count')
+                or any(age is None or age > hb.get('task_timeout_s', 0)
+                       for age in hb.get('task_age_s', {}).values())):
+            raise ValueError('Séquence watchdog réelle complète et tâches récentes requises')
         with self.output.lock:
             temperature = self.output.temperature
             if not valid_boiler_temperature(temperature, now, self.output.max_age):
@@ -1217,6 +1222,9 @@ class Diagnostic:
             return
         now = datetime.now(timezone.utc)
         self.night_calibration.abort(reason, now)
+        # A software zero does not prove the SSR opened. Remove the GPIO
+        # watchdog permit as an independent, latched fault on every abort.
+        self.heartbeat.progress('night_calibration', healthy=False)
         try:
             self.output.command({'action': 'stop'})
         except OSError:
@@ -1307,6 +1315,9 @@ class Diagnostic:
                 # A successful zero acknowledgement is required to mark the
                 # run completed. It does not prove that the SSR is off.
                 self.output.command({'action': 'stop'}, now)
+                # End the experiment with the independent permit removed,
+                # even when the DAC zero request was acknowledged.
+                self.heartbeat.stop_for_mode_change()
                 with self.output.lock:
                     self.output.calibration_running = False
             if action is not None:
@@ -2192,7 +2203,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.0.0-alpha.45",
+            "version": "1.0.0-alpha.46",
             "weather_toggle_token": self.weather_toggle_token,
             "read_only": False,
             "temperature_source": self.temperature_source,

@@ -1,4 +1,15 @@
-# Surplus PV — Home Assistant OS 1.0.0-alpha.45 (calibrage nocturne supervisé)
+# Surplus PV — Home Assistant OS 1.0.0-alpha.46 (calibrage nocturne supervisé)
+
+## Renforcement Alpha.46
+
+Alpha.46 remplace Alpha.45 pour les futurs essais. Au démarrage la séquence
+watchdog doit avoir déjà produit au moins un cycle complet avec tâches
+récentes. En cas d'interruption, l'application demande simultanément zéro
+au GP8600 et met le watchdog GPIO en défaut pour retirer la permission
+matérielle. En fin normale, elle demande zéro puis arrête les impulsions
+GPIO. La coupure physique externe reste à vérifier sur l'installation :
+aucun résultat logiciel n'en constitue la preuve. Il faut contrôler le
+matériel et réarmer le watchdog avant de reprendre AUTO.
 
 ## Diagnostic Alpha.45 — procédure et limites
 
@@ -26,6 +37,9 @@ répartition énergétique et les historiques Alpha.44 sont conservés.
    deux bases OFF inférieure à 65 W. Des limites empêchent la durée
    d'excéder 35 min, un palier actif 120 s ou la perte du navigateur 20 s.
 5. À la fin, **ARRÊT**, télécharger le JSON et vérifier les points proposés.
+   Le watchdog externe reçoit une demande d'arrêt ; en cas d'abandon il
+   est mis en défaut. Vérifier l'arrêt matériel, puis réarmer explicitement
+   le watchdog existant avant de retourner à AUTO.
    Le point `0 W ↔ 4 mA` est une **extrapolation**, non une mesure.
    L'outil ne change pas `power_curve_points` ni `power_curve_confirmed` :
    la validation indépendante de la courbe et la saisie des options restent

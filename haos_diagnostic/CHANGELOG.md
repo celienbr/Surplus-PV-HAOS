@@ -1,3 +1,15 @@
+# 1.0.0-alpha.46 — arrêt du permis watchdog au terme du calibrage
+
+- Fin réussie : zéro GP8600 acquitté puis arrêt des impulsions GPIO qui
+  autorisent le contacteur de sécurité externe ; reprise AUTO seulement
+  après contrôle matériel et réarmement explicite du watchdog.
+- Abandon/perte de mesure : zéro GP8600 demandé et faute watchdog latched,
+  indépendamment de l'ACK I²C. Le début exige un cycle de heartbeat réel
+  terminé et des tâches récentes. Aucun essai matériel de ces protections
+  n'a été réalisé ; la coupure physique reste non vérifiée.
+- Effacement de l'avis de séance après la fin ; tous les essais de régression
+  logiciels refaits. Alpha.45 est supplantée pour l'installation.
+
 # 1.0.0-alpha.45 — calibrage nocturne supervisé de la courbe (expérimental)
 
 - Nouveau panneau Diagnostic dans Commande Boiler et API Ingress avec jeton
