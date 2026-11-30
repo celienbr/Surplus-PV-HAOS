@@ -1,3 +1,21 @@
+# 1.0.0-alpha.44 — priorité du scénario journalier et affichage Wh
+
+- #85 : captures Alpha.43 (30.11.2026 10:47) : **11 intervalles acceptés,
+  1,8 min** couverte, alors que Solarman affiche **0,8 kWh** au jour. Le
+  rendu préférait systématiquement la répartition strictement partielle,
+  dont les trois composantes s'arrondissaient à « 0,0 kWh ».
+- Les deux barres choisissent désormais une vue **journalière indicative**
+  lorsque le bilan strict complet manque, sans masquer ni modifier la
+  couverture réellement validée du diagnostic. Si la vue journalière manque,
+  les parts strictement couvertes restent disponibles et leur durée précisée.
+- Quantités positives inférieures à 0,1 kWh affichées en Wh ; aucune
+  interpolation ou acceptation supplémentaire. Mesure réelle du boiler
+  et calibration du DAC non déduites de la comparaison différentielle 18,1 %.
+- Modification JavaScript de présentation, version et documentation : ni
+  régulation, ni confort, ni sorties, ni SQLite, ni contrôle de sécurité.
+  Statut développé/simulé ; vérification HAOS aarch64 et retour Alpha.43 à
+  confirmer. Réserves électriques indépendantes B01–B10 ouvertes.
+
 # 1.0.0-alpha.43 — répartition indicative des barres sans validation du bilan
 
 - #85 : captures propriétaire Alpha.42 (29.11.2026 15:31) : 0 min et

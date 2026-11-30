@@ -74,6 +74,34 @@ async function run() {
   assert.equal(strict.el('pv-home-status').textContent,'');
   assert.equal(strict.el('ce-provided-label').textContent,'Déjà fournis');
   assert.doesNotMatch(strict.labels('pv-home-legend').join(' '), /hypothétique/);
+
+  // 30.11.2026: 11 accepted intervals / 1.8 min, but 0.8 kWh PV day.
+  // Alpha.43 showed a full green 0,0 bar and three 0,0 PV segments.
+  const partial = {
+    balance_covered_seconds:108,
+    balance_diagnostics_since_start:{INTERVAL_ACCEPTED:11,PV_INVALID_OR_STALE:817,BALANCE_INCONSISTENT:245},
+    covered_provided_kwh:0.005,covered_pv_kwh:0.005,covered_grid_kwh:0,
+    covered_production_kwh:0.02,covered_other_pv_kwh:0.01,
+    covered_injection_kwh:0.005,production_kwh:0.8,
+    indicative_display:{...indicative,pv_daily_kwh:0.8,
+      export_observed_kwh:0.1,export_shown_kwh:0.1,
+      requested_observed_kwh:0.06,pv_to_boiler_upper_kwh:0.06,
+      boiler_non_pv_hypothesis_kwh:0,pv_other_unattributed_kwh:0.64}
+  };
+  const partialView = await render(partial);
+  assert.match(partialView.el('pv-home-status').textContent,/≈ Répartition indicative/);
+  assert.match(partialView.el('ce-status').textContent,/≈ Hypothèse graphique/);
+  assert.match(partialView.el('ce-provided').textContent,/≈ 60 Wh/);
+  assert.match(partialView.labels('pv-home-legend').join(' '),/Boiler : plafond hypothétique/);
+  assert.match(partialView.el('pv-home-note').textContent,/1,8 min de bilan strict/);
+  assert.equal(partialView.el('balance-diag-coverage').textContent,'1,8 min');
+  assert.equal(partialView.el('balance-diag-accepted').textContent,'11');
+
+  // If the day estimate is missing, show the actual tiny covered energy in Wh.
+  const partialOnly = await render({...partial, indicative_display:{}});
+  assert.match(partialOnly.el('ce-status').textContent,/Sur les périodes couvertes · 5 Wh/);
+  assert.match(partialOnly.el('pv-home-status').textContent,/Sur les périodes couvertes · 20 Wh/);
+  assert.match(partialOnly.labels('pv-home-legend').join(' '),/10 Wh/);
 }
 
 run().then(() => console.log('Indicative visual fallback: OK')).catch(error => {
