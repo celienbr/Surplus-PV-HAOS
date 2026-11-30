@@ -1132,11 +1132,13 @@ class Diagnostic:
         self.heartbeat.progress(task, healthy=not (mode == 'AUTO_REEL' and blocked))
 
     def _night_calibration_observation(self, now):
-        """Strict gates for an *indirect* zero-PV house-load comparison.
+        """Strict gates for an *indirect* gPlugK house-load comparison.
 
-        Existing regulation/comfort acceptance rules are not relaxed. A PV
-        reading, a fresh Pi import reading and the HA/thermal/watchdog gates
-        are required independently. A stale-zero Po cannot authorize export.
+        Existing regulation/comfort acceptance rules are not relaxed.
+        The operator confirms zero solar generation independently; this
+        diagnostic never infers PV from SolarMan. A fresh Pi import reading
+        and the thermal/watchdog gates remain mandatory. A stale-zero Po
+        cannot authorize export.
         """
         if (self.shutdown_event.is_set() or self.dac_fault_latched
                 or self.settings_error or self.stop_persistence_pending):
@@ -1188,13 +1190,10 @@ class Diagnostic:
                 or type(grid_w) not in (int, float) or grid_w < 0
                 or abs(grid_w - 1000 * pi['kw']) > 20):
             raise ValueError('Mesure import réseau incompatible ou incertaine')
-        pv = self.pv_actual.snapshot()['power']
-        if pv['status'] != 'OK' or pv.get('value') is None:
-            raise ValueError('Capteur production PV SolarMan récent et fiable requis')
-        pv_age = (now - datetime.fromisoformat(pv['at'])).total_seconds()
-        if not 0 <= pv_age <= 100 or pv['value'] > 20:
-            raise ValueError('Production PV non nulle ou relevé SolarMan périmé')
-        return stamp, float(grid_w), float(pv['value']), temperature_c
+        # No PV measurement is used for this user-supervised calibration.
+        # The operator must ensure solar generation is absent, otherwise
+        # the OFF/ON/OFF difference is not attributable to the boiler.
+        return stamp, float(grid_w), None, temperature_c
 
     def _save_night_calibration_report(self):
         """Persist only read-only evidence, never a command or validated map."""
@@ -2201,7 +2200,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.0.0-alpha.47",
+            "version": "1.0.0-alpha.48",
             "weather_toggle_token": self.weather_toggle_token,
             "read_only": False,
             "temperature_source": self.temperature_source,

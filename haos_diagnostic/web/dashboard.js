@@ -355,12 +355,29 @@ updateSolarActual();setInterval(updateSolarActual,30000);
 update();setInterval(update,5000);
 if(/\/profil(?:\.html)?$/.test(location.pathname)&&!location.hash)location.hash='profil';
 const boilerFrame=$('boiler-frame');
+let resizeBoilerFrame=null;
+function syncBoilerFrameView(){
+ try{
+  // The iframe can finish loading after the parent has already changed mode.
+  // Synchronize at load AND on every change so NORMAL never keeps DIAGNOSTIC
+  // contents, and DIAGNOSTIC always exposes the calibration panel.
+  const child=boilerFrame.contentWindow;
+  if(child?.SurplusViewMode&&window.SurplusViewMode)
+   child.SurplusViewMode.set(window.SurplusViewMode.selected());
+ }catch(_error){/* An inaccessible frame cannot receive UI commands. */}
+}
 boilerFrame.addEventListener('load',()=>{
  try{
   const doc=boilerFrame.contentDocument,main=doc.querySelector('main');
   const resize=()=>{boilerFrame.style.height=Math.ceil(main.getBoundingClientRect().height+4)+'px';};
+  resizeBoilerFrame=resize;
+  syncBoilerFrameView();
   new ResizeObserver(resize).observe(main);resize();
  }catch(e){boilerFrame.style.height='900px';}
+});
+window.addEventListener('surplus-view-change',()=>{
+ syncBoilerFrameView();
+ if(resizeBoilerFrame)requestAnimationFrame(resizeBoilerFrame);
 });
 
 function openLinkedDetails(){

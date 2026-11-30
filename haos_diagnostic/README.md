@@ -1,4 +1,25 @@
-# Surplus PV — Home Assistant OS 1.0.0-alpha.47 (calibrage sans plage horaire)
+# Surplus PV — Home Assistant OS 1.0.0-alpha.48 (calibrage gPlugK supervisé)
+
+## Mise à jour Alpha.48 — correctif de diagnostic
+
+Le calibrage de la courbe DAC n'exige désormais **aucun capteur SolarMan** :
+la variation d'import gPlugK entre des périodes OFF/ON/OFF fournit la seule
+estimation de puissance. Le propriétaire confirme lui-même l'absence de
+production solaire pendant toute la séance. Si cette hypothèse est fausse,
+la courbe estimée peut être erronée ; elle n'est ni mesurée directement ni
+appliquée automatiquement. Sans mesure Pi récente, ou si Po n'est pas nul,
+la séance reste refusée ou arrêtée.
+
+En mode Diagnostic, le panneau est placé en tête de « Commande Boiler ».
+Une synchronisation renforcée évite que le cadre intégré conserve l'affichage
+Normal lorsque le reste de la page passe en Diagnostic, ou inversement.
+Ce correctif d'affichage reste à vérifier sur le téléphone du propriétaire.
+
+Tous les contrôles de température, watchdog réel, ARRÊT, confirmation
+manuelle, surveillance du navigateur et limites de durée sont inchangés.
+AUTO, rampes et confort restent intacts. Faire une sauvegarde de l'add-on et
+de `/data` avant installation. Retour Alpha.47 avec sauvegarde de `/data` si
+une régression est constatée. Aucun essai électrique matériel n'a été mené.
 
 ## Mise à jour Alpha.47 — heure libre (remplace Alpha.46)
 

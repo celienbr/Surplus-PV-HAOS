@@ -1,4 +1,4 @@
-"""Supervised, non-resumable zero-PV DAC/house-import comparison.
+"""Supervised, non-resumable gPlugK DAC/house-import comparison.
 
 The state machine never writes hardware, changes the configured power curve,
 or certifies boiler power. Its caller owns the single GP8600 writer and must

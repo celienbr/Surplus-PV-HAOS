@@ -163,7 +163,7 @@ class NightCalibrationIntegrationTests(unittest.TestCase):
             self.diag.set_user_preferences({'auto_ramp_up_w': 500})
         self.diag.set_night_calibration({'action': 'stop'})
 
-    def test_loss_of_meter_or_pv_aborts_without_heating(self):
+    def test_loss_of_meter_aborts_without_heating(self):
         self._start()
         self.diag.sensor_diagnostics['pi']['health'] = 'STALE'
         self.diag._advance_night_calibration()
@@ -179,7 +179,7 @@ class NightCalibrationIntegrationTests(unittest.TestCase):
         self.assertFalse(self.diag.resume_pending)
         self.assertEqual(self.diag.output.mode, 'AUTO')
 
-    def test_first_power_step_then_pv_change_forces_zero(self):
+    def test_first_power_step_then_meter_loss_forces_zero(self):
         self._start()
         session = self.diag.night_calibration
         now = datetime.now(timezone.utc)
@@ -199,9 +199,9 @@ class NightCalibrationIntegrationTests(unittest.TestCase):
         self.assertGreater(self.diag.output.requested_ma, 0)
         self.assertEqual(self.diag.output.energy_estimate(60, explain=True)[1],
                          'DAC_NIGHT_CALIBRATION_EXPERIMENT')
-        # A new real PV signal interrupts immediately; zero request is sent.
+        # A failed import channel interrupts immediately; zero is requested.
         self.diag._night_calibration_observation = original
-        self.diag.pv_actual.latest['power']['value'] = 100.
+        self.diag.sensor_diagnostics['pi']['health'] = 'STALE'
         self.diag._advance_night_calibration()
         self.assertEqual(self.diag.night_calibration.state, 'ABORTED')
         self.assertEqual(self.diag.output.mode, 'AUTO')
@@ -251,11 +251,21 @@ class NightCalibrationIntegrationTests(unittest.TestCase):
             self._start()
         self.assertEqual(self.diag.night_calibration.state, 'IDLE')
 
-    def test_daytime_does_not_bypass_zero_pv_gate(self):
+    def test_start_does_not_require_solarman_power(self):
+        # The operator—not SolarMan—guarantees a solar-free test period.
+        # Neither an absent source nor a nonzero value is used for this run.
+        self.diag.pv_actual.latest['power'] = {'status': 'UNAVAILABLE'}
+        self._start()
+        self.assertTrue(self.diag.night_calibration.active)
+        self.diag._advance_night_calibration()
+        self.assertIsNone(self.diag.night_calibration.last_pv_w)
+        self.diag.set_night_calibration({'action': 'stop'})
+
+    def test_existing_solarman_value_is_ignored_during_calibration(self):
         self.diag.pv_actual.latest['power']['value'] = 100.
-        with self.assertRaisesRegex(ValueError, 'Production PV non nulle'):
-            self._start()
-        self.assertFalse(self.diag.night_calibration.active)
+        self._start()
+        self.assertTrue(self.diag.night_calibration.active)
+        self.diag.set_night_calibration({'action': 'stop'})
 
 
 if __name__ == '__main__':

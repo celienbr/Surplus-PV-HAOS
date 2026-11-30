@@ -16,7 +16,7 @@
     status.textContent = `État : ${s.state || 'INCONNU'} · ${s.reason || '—'}` +
       (active ? ` · Palier ${s.level_index}/${s.level_count} · phase ${s.phase} · ${s.phase_samples} relevé(s)` : '') +
       (Number.isFinite(s.last_grid_w) ? ` · réseau ${s.last_grid_w} W` : '') +
-      (Number.isFinite(s.last_pv_w) ? ` · PV ${s.last_pv_w} W` : '');
+      ' · PV absent déclaré par l’utilisateur (non vérifié par le logiciel)';
     const entries = report.measurements || [];
     const rows = entries.map(p => `${p.percent} % · ${p.current_ma} mA : ${p.estimated_boiler_w} W estimés` +
       ` (base ${p.baseline_before_w} → ${p.baseline_after_w} W, avec palier ${p.during_w} W)`);
@@ -61,7 +61,7 @@
 
   start.addEventListener('click', async () => {
     if (busy || active || !checks.every(id => get(id).checked)) return;
-    if (!window.confirm('Démarrer les paliers du boiler jusqu’à 100 % du DAC, avec import réseau possible ? Le capteur SolarMan doit indiquer une production PV nulle. Garder ce navigateur ouvert au premier plan.')) return;
+    if (!window.confirm('Démarrer les paliers du boiler jusqu’à 100 % du DAC, avec import réseau possible ? Je confirme moi-même l’absence de production solaire et la stabilité des autres usages. Garder ce navigateur ouvert au premier plan.')) return;
     busy = true; error.textContent = ''; start.disabled = true;
     try {
       await post({action: 'start', confirmed: true,

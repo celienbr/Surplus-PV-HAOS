@@ -1,3 +1,18 @@
+# 1.0.0-alpha.48 — gPlugK seul pour la calibration, visibilité Diagnostic
+
+- Issues source #97/#99 : suppression du contrôle SolarMan uniquement dans
+  le calibrage supervisé. L'opérateur confirme l'absence de PV ; l'outil ne
+  prétend pas la mesurer. Puissance déduite des variations gPlugK Pi.
+- Vérifications Pi récent, Po nul, stabilité des autres charges, sonde,
+  watchdog et délai de surveillance inchangées ; aucun démarrage automatique.
+- Panneau déplacé au début de Commande Boiler en Diagnostic ; mode de l'iframe
+  synchronisé au chargement et aux bascules Normal/Diagnostic.
+- 79 tests Python simulés et 3 tests JavaScript (dont contrôle statique du
+  panneau), syntaxe JS et compilation Python vérifiées. Aucune recette
+  d'affichage sur Android/HAOS ni validation électrique effectuée.
+- Aucune modification régulation AUTO, confort, rampes ou bilan PV ; retour
+  Alpha.47 avec sauvegarde `/data`.
+
 # 1.0.0-alpha.47 — calibrage supervisé sans horaire imposé
 
 - Suppression du contrôle Zurich 22 h–05 h dans l'autorisation de démarrage,

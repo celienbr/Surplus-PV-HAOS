@@ -1,4 +1,24 @@
-# Surplus PV — Home Assistant OS 1.0.0-alpha.47 (calibrage sans plage horaire)
+# Surplus PV — Home Assistant OS 1.0.0-alpha.48 (calibrage gPlugK supervisé)
+
+## Alpha.48 — correction de l'accès et source des relevés
+
+En Diagnostic → Commande Boiler, ouvrir le panneau de calibrage placé au
+début de la section. Le mode Normal doit masquer ce panneau ; le retour
+au mode Diagnostic doit le réafficher. Vérification mobile/Ingress à effectuer.
+
+L'heure est choisie librement. Le propriétaire **garantit lui-même** que le
+PV ne produit pas pendant toute la séance ; le logiciel n'interroge pas
+SolarMan pour cet essai. L'estimation de la puissance du boiler utilise
+uniquement des variations d'import Pi de gPlugK, avant, pendant et après
+chaque palier DAC, à consommation des autres équipements stable. Po doit
+rester nul. Une production PV résiduelle, des appareils qui se déclenchent
+ou un changement de phase du réseau biaisent la proposition et doivent
+conduire à interrompre le relevé, sans l'utiliser pour calibrer.
+
+Les contrôles thermiques, watchdog, DAC, présence de l'opérateur, durée,
+et ARRÊT sont maintenus. Sauvegarder `/data` ; retour Alpha.47 et sa
+sauvegarde après vérification de l'arrêt physique si nécessaire. Les
+réserves électriques B01–B10 restent ouvertes.
 
 ## Alpha.47 — procédure applicable
 
