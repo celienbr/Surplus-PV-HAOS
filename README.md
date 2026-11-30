@@ -1,5 +1,17 @@
 # Surplus PV — Canal de distribution Home Assistant OS
 
+Version 1.0.0-alpha.48 — correctif de diagnostic lié aux issues source #97
+et #99 : calibrage supervisé **sans dépendance au compteur SolarMan**. Le
+propriétaire confirme personnellement l'absence de production solaire ;
+les fluctuations d'import du compteur gPlugK servent seules au calcul des
+paliers OFF/ON/OFF. Le panneau est accessible en haut de « Commande Boiler »
+en mode Diagnostic et l'affichage de son cadre suit explicitement le mode
+Normal/Diagnostic. Le watchdog, la sonde, Pi récent, Po nul, les commandes
+ARRÊT et les délais restent contrôlés. La courbe reste indicative, sans
+application automatique. Le test visuel HAOS/mobile et la sécurité électrique
+réelle restent à valider ; sauvegarder `/data` et conserver Alpha.47 pour un
+retour arrière.
+
 Version 1.0.0-alpha.47 — le calibrage de la courbe DAC peut être lancé **à
 toute heure**, sans blocage entre 05 h et 22 h. Le capteur SolarMan doit
 toujours fournir une mesure récente de production PV nulle (tolérance 20 W).
