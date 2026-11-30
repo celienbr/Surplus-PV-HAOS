@@ -1,5 +1,17 @@
 # Surplus PV — Canal de distribution Home Assistant OS
 
+Version 1.0.0-alpha.45 — **calibrage nocturne supervisé et expérimental**
+dans Diagnostic → Commande Boiler. Sur demande explicite, l'outil compare
+l'import gPlugK avant, pendant et après cinq paliers GP8600. Une surveillance
+active du navigateur, le watchdog réel, un relevé de température valide et
+un relevé SolarMan nul sont requis ; ARRÊT/manuel/AUTO demeurent exclusifs.
+La proposition de courbe est enregistrée dans `/data`, mais n'est **jamais
+appliquée automatiquement**. Le calcul reste une estimation indirecte, pas
+une mesure du courant SSR ni une réception électrique. La régulation AUTO,
+le confort et les barres Alpha.44 demeurent inchangés. Développé et simulé,
+pas testé sur le Raspberry Pi de l'utilisateur ; sauvegarde et retour à
+Alpha.44 prévus avant tout essai. Voir `docs/40_VALIDATION/ALPHA45_CALIBRAGE_NOCTURNE.md`.
+
 Version 1.0.0-alpha.44 — priorité des estimations journalières face à des
 intervalles stricts trop partiels, sur la base d'Alpha.43. Aucune sortie physique, valeur de régulation ou
 condition d'acceptation du bilan n'est modifiée par cette version.

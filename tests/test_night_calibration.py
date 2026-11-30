@@ -1,0 +1,243 @@
+"""Software-only calibration tests. No GPIO, I2C or HA network access."""
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from time import monotonic
+import unittest
+
+from haos_diagnostic.app.night_calibration import NightCalibration, LEVELS
+from haos_diagnostic.app.diagnostic_server import Diagnostic
+from haos_diagnostic.app.gp8600 import GP8600
+from haos_diagnostic.app.measurements import Measurement
+
+
+BASE = datetime(2026, 11, 30, 23, 0, tzinfo=timezone.utc)
+
+
+class NightCalibrationPureTests(unittest.TestCase):
+    def test_night_window_is_zurich_local(self):
+        self.assertTrue(NightCalibration.is_night(BASE))
+        self.assertFalse(NightCalibration.is_night(BASE.replace(hour=12)))
+
+    def test_full_curve_off_on_off_and_distinct_samples(self):
+        service = NightCalibration()
+        service.begin(BASE, 0)
+        for index, estimate in enumerate((100, 400, 900, 1800, 3000)):
+            for phase, grid, expected in (
+                ('OFF_BEFORE', 220, 'ON'), ('ON', 220 + estimate, 'OFF'),
+                ('OFF_AFTER', 220, 'FINISH' if index == 4 else 'NEXT')):
+                self.assertEqual(service.phase, phase)
+                a = service.phase_wall + timedelta(seconds=15)
+                b = service.phase_wall + timedelta(seconds=30)
+                # Duplicated gPlugK last_reported is not a second sample.
+                self.assertIsNone(service.accept(a, grid, a, 1))
+                self.assertIsNone(service.accept(a, grid, a, 1))
+                self.assertEqual(service.accept(b, grid, b, 2), expected)
+                service.entered(expected, b + timedelta(seconds=1), 3)
+        result = service.snapshot()
+        self.assertEqual(result['state'], 'COMPLETED')
+        self.assertEqual(len(result['measurements']), len(LEVELS))
+        self.assertTrue(result['proposal_usable'])
+        self.assertEqual(result['curve_proposal'][0], [0, 4.0])
+        self.assertEqual(result['curve_proposal'][-1], [3000.0, 20.0])
+        self.assertFalse(result['applied'])
+        self.assertFalse(result['validated'])
+
+    def test_load_change_rejects_measurement(self):
+        service = NightCalibration()
+        service.begin(BASE, 0)
+        a, b = BASE + timedelta(seconds=15), BASE + timedelta(seconds=30)
+        service.accept(a, 220, a, 1)
+        with self.assertRaisesRegex(ValueError, 'instable'):
+            service.accept(b, 400, b, 2)
+
+    def test_deadman_and_max_on_deadline(self):
+        service = NightCalibration()
+        service.begin(BASE, 0)
+        self.assertIn('surveillance', service.deadline_failure(BASE + timedelta(seconds=21), 21))
+        service.keepalive(10)
+        service.entered('ON', BASE, 10)
+        service.lease_until = 200
+        self.assertIn('Délai', service.deadline_failure(BASE + timedelta(seconds=131), 131))
+
+    def test_only_one_start_and_no_resume(self):
+        service = NightCalibration()
+        with self.assertRaisesRegex(ValueError, 'uniquement'):
+            service.begin(BASE.replace(hour=12), 0)
+        service.begin(BASE, 0)
+        with self.assertRaisesRegex(ValueError, 'déjà'):
+            service.begin(BASE, 0)
+        service.abort('test', BASE)
+        self.assertFalse(service.active)
+        self.assertIsNone(service.accept(BASE, 0, BASE, 0))
+
+
+class WireDouble:
+    def __init__(self):
+        self.commands = []
+
+    def write(self, payload):
+        self.commands.append(tuple(payload))
+
+    def close(self):
+        pass
+
+
+class NightCalibrationIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        self.tempdir = TemporaryDirectory()
+        self.wire = WireDouble()
+        path = Path(self.tempdir.name) / 'settings.json'
+        self.diag = Diagnostic({
+            'boiler_max_temp_c': 70,
+            'boiler_temperature_entity': 'sensor.boiler_temperature',
+            'pv_actual_power_entity': 'sensor.inverter_power',
+        }, dac=GP8600(transport_factory=lambda *args: self.wire),
+            user_settings_path=path)
+        self.diag._stop_requested_output()  # Persisted ARRÊT before a run.
+        now = datetime.now(timezone.utc)
+        self.diag.output.observe_temperature(Measurement(40, now), 70, 60, now)
+        self.diag._require_watchdog = lambda: None
+        self.diag.night_calibration.is_night = lambda at: True
+        self.diag.latest = {'status': 'OK', 'updated_at': now.isoformat(), 'meter_w': 225,
+                            'measurement_coverage': 'ONE_RECENT'}
+        self.diag.sensor_diagnostics = {
+            'pi': {'health': 'FRESH', 'kw': .225, 'reported_at': now.isoformat()},
+            'po': {'health': 'STALE', 'kw': 0},
+        }
+        self.diag.pv_actual.latest['power'] = {
+            'status': 'OK', 'value': 0., 'at': now.isoformat(),
+            'valid_until': (now + timedelta(seconds=100)).isoformat()}
+
+    def tearDown(self):
+        self.diag.output.close()
+        if self.diag.calibration:
+            self.diag.calibration.close()
+        self.tempdir.cleanup()
+
+    def _start(self):
+        self.diag.set_night_calibration({
+            'action': 'start', 'confirmed': True,
+            'grid_import_accepted': True, 'stable_load_confirmed': True})
+
+    def test_start_at_zero_then_operator_stop_no_auto_restoration(self):
+        self._start()
+        self.assertTrue(self.diag.night_calibration.active)
+        self.assertEqual(self.diag.output.mode, 'AUTO')
+        self.assertEqual(self.diag.requested_mode, 'ARRET')
+        self.assertTrue(self.diag.output.calibration_running)
+        self.diag.set_output({'action': 'stop'})
+        self.assertEqual(self.diag.night_calibration.state, 'ABORTED')
+        self.assertFalse(self.diag.output.calibration_running)
+        self.assertEqual(self.diag.output.mode, 'AUTO')
+        self.assertEqual(self.diag.requested_mode, 'ARRET')
+        self.assertTrue(self.diag.night_calibration_report_path.exists())
+        # New instance has only the report; never an active calibration.
+        newer = Diagnostic({'boiler_max_temp_c': 70,
+                           'boiler_temperature_entity': 'sensor.boiler_temperature'},
+                           dac=GP8600(transport_factory=lambda *args: self.wire),
+                           user_settings_path=self.diag.user_settings_path)
+        self.assertFalse(newer.night_calibration.active)
+        self.assertEqual(newer.requested_mode, 'ARRET')
+        self.assertEqual(newer.night_calibration_last_report['state'], 'ABORTED')
+        if newer.calibration:
+            newer.calibration.close()
+
+    def test_other_commands_locked_while_running(self):
+        self._start()
+        with self.assertRaisesRegex(ValueError, 'Calibration nocturne'):
+            self.diag.set_output({'action': 'manual', 'percent': 100})
+        with self.assertRaisesRegex(ValueError, 'verrouillés'):
+            self.diag.set_user_preferences({'auto_ramp_up_w': 500})
+        self.diag.set_night_calibration({'action': 'stop'})
+
+    def test_loss_of_meter_or_pv_aborts_without_heating(self):
+        self._start()
+        self.diag.sensor_diagnostics['pi']['health'] = 'STALE'
+        self.diag._advance_night_calibration()
+        self.assertEqual(self.diag.night_calibration.state, 'ABORTED')
+        self.assertEqual(self.diag.output.mode, 'AUTO')
+        self.assertEqual(self.diag.requested_mode, 'ARRET')
+
+    def test_session_timeout_aborts_and_never_restarts(self):
+        self._start()
+        self.diag.night_calibration.lease_until = monotonic() - 1
+        self.diag._advance_night_calibration()
+        self.assertEqual(self.diag.night_calibration.state, 'ABORTED')
+        self.assertFalse(self.diag.resume_pending)
+        self.assertEqual(self.diag.output.mode, 'AUTO')
+
+    def test_first_power_step_then_pv_change_forces_zero(self):
+        self._start()
+        session = self.diag.night_calibration
+        now = datetime.now(timezone.utc)
+        session.phase_wall = now - timedelta(seconds=45)
+        # Two distinct recent reports with stable background load; only the
+        # second is permitted to issue the first positive DAC command.
+        original = self.diag._night_calibration_observation
+        self.diag._night_calibration_observation = (
+            lambda _: (now-timedelta(seconds=20), 220., 0., 40.))
+        self.diag._advance_night_calibration()
+        self.assertEqual(self.diag.output.mode, 'AUTO')
+        self.diag._night_calibration_observation = (
+            lambda _: (now-timedelta(seconds=2), 220., 0., 40.))
+        self.diag._advance_night_calibration()
+        self.assertEqual(self.diag.output.mode, 'MANUEL_REEL')
+        self.assertEqual(self.diag.output.manual_percent, 10)
+        self.assertGreater(self.diag.output.requested_ma, 0)
+        self.assertEqual(self.diag.output.energy_estimate(60, explain=True)[1],
+                         'DAC_NIGHT_CALIBRATION_EXPERIMENT')
+        # A new real PV signal interrupts immediately; zero request is sent.
+        self.diag._night_calibration_observation = original
+        self.diag.pv_actual.latest['power']['value'] = 100.
+        self.diag._advance_night_calibration()
+        self.assertEqual(self.diag.night_calibration.state, 'ABORTED')
+        self.assertEqual(self.diag.output.mode, 'AUTO')
+        self.assertFalse(self.diag.output.calibration_running)
+        self.assertEqual(self.diag.requested_mode, 'ARRET')
+        self.assertEqual(self.wire.commands[-1], (2, 0, 0))
+
+    def test_no_night_calibration_energy_attribution(self):
+        self._start()
+        self.diag.output.power_curve = None
+        self.assertIsNone(self.diag.output.energy_estimate(60))
+        self.diag.set_night_calibration({'action': 'stop'})
+
+    def test_success_stops_at_zero_but_does_not_apply_curve(self):
+        self._start()
+        now = datetime.now(timezone.utc)
+        self.diag.output.command({'action': 'mode', 'mode': 'MANUEL_REEL',
+                                  'target_c': 70, 'confirmed': True}, now)
+        self.diag.output.command({'action': 'manual', 'percent': 0}, now)
+        session = self.diag.night_calibration
+        session.index = 4
+        session._enter('OFF_AFTER', now-timedelta(seconds=40), monotonic()-40)
+        session.before = 220.
+        session.on = 3220.
+        session.records = [
+            {'estimated_boiler_w': watts, 'current_ma': ma}
+            for watts, ma in ((100., 5.6), (400., 8.), (900., 12.), (1800., 16.))]
+        stamp1 = now - timedelta(seconds=20)
+        session.accept(stamp1, 220., now, monotonic())
+        self.diag._night_calibration_observation = lambda _: (now, 220., 0., 40.)
+        self.diag._advance_night_calibration()
+        self.assertEqual(session.state, 'COMPLETED')
+        self.assertEqual(self.diag.output.mode, 'AUTO')
+        self.assertEqual(self.diag.requested_mode, 'ARRET')
+        self.assertFalse(self.diag.output.calibration_running)
+        self.assertTrue(self.diag.night_calibration_report_path.exists())
+        self.assertTrue(session.snapshot()['proposal_usable'])
+        self.assertFalse(session.snapshot()['applied'])
+        self.assertEqual(self.wire.commands[-1], (2, 0, 0))
+
+    def test_start_requires_explicit_confirmations_and_arret(self):
+        with self.assertRaises(ValueError):
+            self.diag.set_night_calibration({'action': 'start', 'confirmed': True})
+        self.diag.requested_mode = 'AUTO'
+        with self.assertRaisesRegex(ValueError, 'ARRÊT'):
+            self._start()
+        self.assertEqual(self.diag.night_calibration.state, 'IDLE')
+
+
+if __name__ == '__main__':
+    unittest.main()
