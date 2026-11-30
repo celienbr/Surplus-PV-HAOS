@@ -16,7 +16,7 @@
   "distribution_base": "26e6dfc7eb3eab1a403b2cc3762e067bb2a0f5a2",
   "architecture": "aarch64",
   "slug": "surplus_pv_diagnostic",
-  "publication_authorized": false,
+  "publication_authorized": true,
   "pi_installation_authorized": false,
   "haos_aarch64_validation": false,
   "visual_normal_diagnostic_validation": false,
@@ -300,5 +300,7 @@
       "sha256": "d5ccd63a718493aab0f86a940eedfca76278ee2171e5533cb91aa78f2acf2bee",
       "mode": "0644"
     }
-  }
+  },
+  "publication_authorization_date": "2026-11-30",
+  "publication_authorization_scope": "Merge public distribution PR #37 into main; installation on HAOS remains owner's choice"
 }
