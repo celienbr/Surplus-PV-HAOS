@@ -1,4 +1,19 @@
-# Surplus PV — Home Assistant OS 1.0.0-alpha.46 (calibrage nocturne supervisé)
+# Surplus PV — Home Assistant OS 1.0.0-alpha.47 (calibrage sans plage horaire)
+
+## Alpha.47 — procédure applicable
+
+La période 22 h–05 h n'est **plus** une condition de départ ni de poursuite
+d'un calibrage. Choisir librement l'heure, avec les autres usages de la maison
+stables, l'import réseau explicitement accepté et une production PV réellement
+nulle et récente (capteur SolarMan valide, au plus 20 W). Toutes les autres
+conditions décrites pour Alpha.46 ci-dessous restent en vigueur, notamment
+les protections indépendantes, le watchdog, le mode ARRÊT, l'arrêt sur perte
+de navigateur et les délais maximaux. **Pas de lancement automatique.**
+
+Sauvegarder l'add-on et `/data` avant mise à jour. Cette livraison a été
+uniquement testée/simulée sur logiciel, pas sur matériel. Après un arrêt,
+contrôler la coupure physique et réarmer le watchdog avant reprise d'AUTO.
+Retour Alpha.46 avec sauvegarde de `/data` si régression constatée.
 
 ## Renforcement Alpha.46
 
@@ -11,7 +26,7 @@ GPIO. La coupure physique externe reste à vérifier sur l'installation :
 aucun résultat logiciel n'en constitue la preuve. Il faut contrôler le
 matériel et réarmer le watchdog avant de reprendre AUTO.
 
-## Diagnostic Alpha.45 — procédure et limites
+## Diagnostic Alpha.45 — procédure historique et limites de l'époque
 
 L'ajout est **facultatif** : aucun palier ne démarre sans confirmation dans
 Diagnostic → Commande Boiler, et aucun essai matériel n'a été fait depuis

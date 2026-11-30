@@ -15,9 +15,19 @@ BASE = datetime(2026, 11, 30, 23, 0, tzinfo=timezone.utc)
 
 
 class NightCalibrationPureTests(unittest.TestCase):
-    def test_night_window_is_zurich_local(self):
-        self.assertTrue(NightCalibration.is_night(BASE))
-        self.assertFalse(NightCalibration.is_night(BASE.replace(hour=12)))
+    def test_start_allowed_at_any_hour(self):
+        for hour in (0, 4, 5, 12, 16, 21, 23):
+            with self.subTest(hour=hour):
+                service = NightCalibration()
+                service.begin(BASE.replace(hour=hour), 0)
+                self.assertTrue(service.active)
+
+    def test_crossing_former_night_boundary_does_not_abort(self):
+        service = NightCalibration()
+        start = BASE.replace(hour=4, minute=59)
+        service.begin(start, 0)
+        service.keepalive(10)
+        self.assertIsNone(service.deadline_failure(start + timedelta(seconds=90), 10))
 
     def test_full_curve_off_on_off_and_distinct_samples(self):
         service = NightCalibration()
@@ -62,9 +72,7 @@ class NightCalibrationPureTests(unittest.TestCase):
 
     def test_only_one_start_and_no_resume(self):
         service = NightCalibration()
-        with self.assertRaisesRegex(ValueError, 'uniquement'):
-            service.begin(BASE.replace(hour=12), 0)
-        service.begin(BASE, 0)
+        service.begin(BASE.replace(hour=12), 0)
         with self.assertRaisesRegex(ValueError, 'déjà'):
             service.begin(BASE, 0)
         service.abort('test', BASE)
@@ -101,7 +109,6 @@ class NightCalibrationIntegrationTests(unittest.TestCase):
         self.diag._watchdog_snapshot = lambda: {
             'completed_pulse_count': 1, 'task_timeout_s': 30,
             'task_age_s': {'main': 1, 'thermal': 1, 'guard': 1}}
-        self.diag.night_calibration.is_night = lambda at: True
         self.diag.latest = {'status': 'OK', 'updated_at': now.isoformat(), 'meter_w': 225,
                             'measurement_coverage': 'ONE_RECENT'}
         self.diag.sensor_diagnostics = {
@@ -243,6 +250,12 @@ class NightCalibrationIntegrationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'ARRÊT'):
             self._start()
         self.assertEqual(self.diag.night_calibration.state, 'IDLE')
+
+    def test_daytime_does_not_bypass_zero_pv_gate(self):
+        self.diag.pv_actual.latest['power']['value'] = 100.
+        with self.assertRaisesRegex(ValueError, 'Production PV non nulle'):
+            self._start()
+        self.assertFalse(self.diag.night_calibration.active)
 
 
 if __name__ == '__main__':

@@ -1,3 +1,17 @@
+# 1.0.0-alpha.47 — calibrage supervisé sans horaire imposé
+
+- Suppression du contrôle Zurich 22 h–05 h dans l'autorisation de démarrage,
+  la surveillance serveur et l'échéance de la séance. Une séance commencée
+  avant 05 h peut désormais se terminer après 05 h.
+- **Aucun assouplissement** de l'exigence PV SolarMan récent et réellement
+  nul (≤ 20 W), ni des contrôles gPlugK Pi/Po, de stabilité de maison,
+  de température, du watchdog complet, du navigateur et des délais maximaux.
+- Clarification de l'écran de diagnostic et de sa confirmation ; API et
+  rapport JSON historiques conservés. Aucune modification AUTO, confort,
+  rampes, estimations ou courbe appliquée.
+- Statut développé/simulé ; pas de test HAOS aarch64 ni de vérification
+  électrique B01–B10. Retour Alpha.46 avec sauvegarde `/data`.
+
 # 1.0.0-alpha.46 — arrêt du permis watchdog au terme du calibrage
 
 - Fin réussie : zéro GP8600 acquitté puis arrêt des impulsions GPIO qui
