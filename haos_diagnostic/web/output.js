@@ -32,14 +32,6 @@
  }
  function render(s){
   state=s;token=s.token||token;window.renderPowerGauge(s);paint(s);paintSummary(s);
-  const night=s.night_calibration_running===true;
-  mode.disabled=night;
-  el('manual-power').disabled=night;
-  document.querySelectorAll('[data-output-mode]').forEach(b=>{
-   b.disabled=night&&b.dataset.outputMode!=='AUTO';
-  });
-  if(night)el('output-error').textContent='Calibration nocturne active : autres commandes verrouillées. ARRÊT reste accessible.';
-  else if(el('output-error').textContent.startsWith('Calibration nocturne active :'))el('output-error').textContent='';
   el('output-restore').textContent=s.restore_status||'';
   const manual=selected(s)==='MANUEL_REEL';
   if(manual&&lastDisplayMode!=='MANUEL_REEL')el('manual-settings').open=true;

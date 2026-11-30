@@ -6,6 +6,10 @@ from __future__ import annotations
 
 from .gp8600 import number
 
+# A measured resistive load can slightly exceed its nominal 6 kW rating.
+# This bound describes only calibration DATA, never the AUTO command ceiling.
+MAX_MEASURED_POWER_W = 6500
+
 
 class PowerCurve:
     def __init__(self, points, *, source, validated=False):
@@ -19,7 +23,7 @@ class PowerCurve:
         for point in points:
             if not isinstance(point, (list, tuple)) or len(point) != 2:
                 raise ValueError("Each point must contain power and current")
-            power = number(point[0], 0, 6000)
+            power = number(point[0], 0, MAX_MEASURED_POWER_W)
             current = number(point[1], 4, 20)
             if result and (power <= result[-1][0] or current <= result[-1][1]):
                 raise ValueError("Calibration power and current must increase strictly")

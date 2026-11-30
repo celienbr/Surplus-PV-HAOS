@@ -37,7 +37,6 @@ from .daily_comfort_goal import DailyComfortGoal
 from .gp8600 import make_dac, number
 from .output_control import OutputControl
 from .dac_calibration import CalibrationStore
-from .night_calibration import NightCalibration
 from .measurements import Measurement
 from .boiler_temperature import valid_boiler_temperature
 from .heartbeat import HeartbeatService
@@ -291,10 +290,6 @@ def describe_sensor(state: dict, entity_id: str, now: datetime, max_age_s: float
     return result
 
 
-class CalibrationMeterPending(ValueError):
-    """A gPlugK report is missing during an OFF phase; keep DAC at zero."""
-
-
 class Diagnostic:
     def __init__(self, options: dict, client=None, history_store=None,
                  user_settings_path=None, dac=None, calibration_store=None, calibration_path=':memory:'):
@@ -373,21 +368,6 @@ class Diagnostic:
         if self.dac_fault_latched:
             self.alarms.observe('A002', 'DEFAUT')
         self.startup_lock = Lock()
-        # Never persisted as an intention to heat. A reboot always loses the
-        # right to drive calibration; only the read-only report can survive.
-        self.night_calibration = NightCalibration()
-        self.night_calibration_report_path = (
-            self.user_settings_path.with_name('surplus_pv_night_calibration_report.json')
-            if self.user_settings_path is not None else None)
-        self.night_calibration_last_report = None
-        if self.night_calibration_report_path is not None:
-            try:
-                self.night_calibration_last_report = json.loads(
-                    self.night_calibration_report_path.read_text(encoding='utf-8'))
-            except FileNotFoundError:
-                pass
-            except (OSError, ValueError, TypeError):
-                LOG.warning('Ancien rapport de calibration illisible ; ignoré')
         self.dac_startup_self_test = {'result': 'NOT_RUN', 'at': None}
         self.resume_pending = False
         self.startup_reason = None
@@ -1135,220 +1115,6 @@ class Diagnostic:
         """
         self.heartbeat.progress(task, healthy=not (mode == 'AUTO_REEL' and blocked))
 
-    def _night_calibration_observation(self, now):
-        """Strict gates for an *indirect* gPlugK house-load comparison.
-
-        Existing regulation/comfort acceptance rules are not relaxed.
-        The operator confirms zero solar generation independently; this
-        diagnostic never infers PV from SolarMan. A fresh Pi import reading
-        and the thermal/watchdog gates remain mandatory. A stale-zero Po
-        cannot authorize export.
-        """
-        if (self.shutdown_event.is_set() or self.dac_fault_latched
-                or self.settings_error or self.stop_persistence_pending):
-            raise ValueError('Séance interdite : arrêt, préférences ou défaut DAC')
-        if (not self.options['boiler_ceiling_configured']
-                or not self.options['boiler_temperature_entity']):
-            raise ValueError('Sonde et plafond réels du boiler requis')
-        if self.output.dac.kind != 'gp8600' or self.output.connection != 'boiler':
-            raise ValueError('GP8600 réel raccordé au boiler requis')
-        if self.options['max_power_w'] < 6000:
-            raise ValueError('Paliers jusqu’à 100 % interdits si max_power_w est inférieur à 6000 W')
-        self._require_watchdog()
-        hb = self._watchdog_snapshot()
-        if (hb is None or not hb.get('completed_pulse_count')
-                or any(age is None or age > hb.get('task_timeout_s', 0)
-                       for age in hb.get('task_age_s', {}).values())):
-            raise ValueError('Séquence watchdog réelle complète et tâches récentes requises')
-        with self.output.lock:
-            temperature = self.output.temperature
-            if not valid_boiler_temperature(temperature, now, self.output.max_age):
-                raise ValueError('Température boiler réelle indisponible ou périmée')
-            if temperature.value > self.options['boiler_max_temp_c'] - 5:
-                raise ValueError('Marge thermique inférieure à 5 °C ; arrêter le calibrage')
-            if self.output.error:
-                raise ValueError('Commande DAC en défaut')
-            temperature_c = temperature.value
-        with self.lock:
-            latest = dict(self.latest)
-            sensors = dict(self.sensor_diagnostics)
-        observed = latest.get('updated_at')
-        if not observed:
-            raise ValueError('Acquisition réseau pas encore initialisée')
-        age = (now - datetime.fromisoformat(observed)).total_seconds()
-        if not 0 <= age <= 30:
-            raise ValueError('Boucle de relevés réseau arrêtée ou retardée')
-        pi, po = sensors.get('pi'), sensors.get('po')
-        if not isinstance(pi, dict) or not isinstance(po, dict):
-            raise ValueError('Canaux gPlugK non disponibles')
-        if po.get('kw') != 0:
-            raise ValueError('Injection Po nulle requise pour le calibrage')
-        if pi.get('health') != 'FRESH' or not pi.get('reported_at'):
-            raise CalibrationMeterPending('En attente d’un relevé Pi gPlugK récent')
-        stamp = datetime.fromisoformat(pi['reported_at'])
-        age = (now - stamp).total_seconds()
-        if age < 0:
-            raise ValueError('Horodatage Pi dans le futur : mesure incompatible')
-        if age > self.options['max_age_seconds']:
-            raise CalibrationMeterPending('Relevé Pi gPlugK ancien : attente du prochain rapport')
-        if latest.get('status') != 'OK':
-            raise ValueError('État des acquisitions réseau en défaut : calibration interdite')
-        grid_w = latest.get('meter_w')
-        if (latest.get('measurement_coverage') not in ('TWO_RECENT', 'ONE_RECENT')
-                or type(grid_w) not in (int, float) or grid_w < 0
-                or abs(grid_w - 1000 * pi['kw']) > 20):
-            raise ValueError('Mesure import réseau incompatible ou incertaine')
-        # No PV measurement is used for this user-supervised calibration.
-        # The operator must ensure solar generation is absent, otherwise
-        # the OFF/ON/OFF difference is not attributable to the boiler.
-        return stamp, float(grid_w), None, temperature_c
-
-    def _save_night_calibration_report(self):
-        """Persist only read-only evidence, never a command or validated map."""
-        report = self.night_calibration.snapshot()
-        self.night_calibration_last_report = report
-        destination = self.night_calibration_report_path
-        if destination is None:
-            return
-        try:
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            temp = destination.with_name(destination.name + '.new')
-            with temp.open('w', encoding='utf-8') as handle:
-                json.dump(report, handle, ensure_ascii=False, allow_nan=False, indent=2)
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(temp, destination)
-        except (OSError, ValueError, TypeError):
-            LOG.exception('Rapport de calibration non enregistré ; résultats conservés en mémoire')
-
-    def _abort_night_calibration(self, reason):
-        """Caller owns startup_lock. Clear the session even if DAC stop fails."""
-        if not self.night_calibration.active:
-            return
-        now = datetime.now(timezone.utc)
-        self.night_calibration.abort(reason, now)
-        # A confirmed stop request keeps the existing heartbeat alive.
-        # A failed zero request is a real DAC fault and still latches the
-        # independent watchdog fault below; no positive command is restored.
-        try:
-            self.output.command({'action': 'stop'})
-        except (OSError, ValueError, RuntimeError):
-            self._latch_dac_fault()
-            self.night_calibration.reason += ' ; zéro DAC non confirmé, sortie physique inconnue'
-            LOG.error('Échec arrêt DAC durant le calibrage ; isolement matériel nécessaire')
-        finally:
-            with self.output.lock:
-                self.output.calibration_running = False
-            self._save_night_calibration_report()
-        self._dac_event('WARNING', 'NIGHT_CALIBRATION_ABORT', self.night_calibration.reason)
-
-    def set_night_calibration(self, command):
-        """Explicit diagnostic-only operator session, with a browser lease."""
-        if not isinstance(command, dict):
-            raise ValueError('Commande de calibration invalide')
-        action = command.get('action')
-        with self.startup_lock:
-            now, tick = datetime.now(timezone.utc), time.monotonic()
-            if action == 'keepalive' and set(command) == {'action'}:
-                failure = self.night_calibration.deadline_failure(now, tick)
-                if failure:
-                    self._abort_night_calibration(failure)
-                    raise ValueError(failure)
-                self.night_calibration.keepalive(tick)
-                return
-            if action == 'stop' and set(command) == {'action'}:
-                self._abort_night_calibration('ARRÊT demandé depuis le diagnostic')
-                return
-            if (action != 'start' or set(command) != {
-                    'action', 'confirmed', 'grid_import_accepted', 'stable_load_confirmed'}
-                    or any(command.get(flag) is not True for flag in (
-                        'confirmed', 'grid_import_accepted', 'stable_load_confirmed'))):
-                raise ValueError('Confirmation explicite du calibrage et de l’import réseau requise')
-            if self.night_calibration.active:
-                raise ValueError('Une calibration est déjà en cours')
-            if (self.requested_mode != 'ARRET' or self.resume_pending
-                    or self.output.snapshot()['mode'] != 'AUTO'):
-                raise ValueError('Passer en ARRÊT avant de démarrer la calibration')
-            if self.output.temperature is None or (
-                    self.output.temperature.value > self.options['boiler_max_temp_c'] - 8):
-                raise ValueError('Prévoir au moins 8 °C de marge sous le plafond thermique')
-            awaiting_pi = None
-            try:
-                self._night_calibration_observation(now)
-            except CalibrationMeterPending as exc:
-                # OFF_BEFORE commands no heat: a slow gPlugK must not prevent
-                # a supervised session from waiting for its next real report.
-                awaiting_pi = str(exc)
-            # Durable ARRÊT is mandatory before any future positive command.
-            # Neither MANUEL nor any calibration current is persisted.
-            self._save_requested_stop()
-            self.night_calibration.begin(now, tick)
-            if awaiting_pi:
-                self.night_calibration.reason = awaiting_pi + ' ; DAC à zéro'
-            with self.output.lock:
-                self.output.calibration_running = True
-            self._dac_event('INFO', 'NIGHT_CALIBRATION_START',
-                            'Séance explicitement démarrée, 5 paliers ; aucune commande positive initiale')
-
-    def _advance_night_calibration(self):
-        """Caller owns startup_lock; the 250-ms guard owns all transitions."""
-        session = self.night_calibration
-        if not session.active:
-            return
-        now, tick = datetime.now(timezone.utc), time.monotonic()
-        failure = session.deadline_failure(now, tick)
-        if failure:
-            self._abort_night_calibration(failure)
-            return
-        try:
-            expected = ('AUTO' if session.index == 0 and session.phase == 'OFF_BEFORE'
-                        else 'MANUEL_REEL')
-            output = self.output.snapshot()
-            if output['mode'] != expected or (expected == 'MANUEL_REEL'
-                                               and (not output['dac']['ready'] or
-                                                    (session.phase != 'ON' and output['requested_ma'] != 0))):
-                raise ValueError('Mode physique modifié ou sortie zéro non confirmée')
-            stamp, grid_w, pv_w, temperature = self._night_calibration_observation(now)
-            session.last_grid_w = grid_w
-            session.last_pv_w = pv_w
-            session.last_temperature_c = temperature
-            action = session.accept(stamp, grid_w, now, tick,
-                                    max_age_s=self.options['max_age_seconds'])
-            if action == 'ON':
-                self._require_watchdog()
-                if self.output.mode == 'AUTO':
-                    self.output.command({'action': 'mode', 'mode': 'MANUEL_REEL',
-                                         'target_c': self.options['boiler_max_temp_c'],
-                                         'confirmed': True}, now)
-                self._require_watchdog()
-                self.output.command({'action': 'manual',
-                                     'percent': session.snapshot()['levels_percent'][session.index]}, now)
-            elif action == 'OFF':
-                self.output.command({'action': 'manual', 'percent': 0}, now)
-            elif action == 'FINISH':
-                # A successful zero acknowledgement is required to mark the
-                # run completed. It does not prove that the SSR is off.
-                self.output.command({'action': 'stop'}, now)
-                # DAC zero is acknowledged; the independent heartbeat keeps
-                # operating for subsequent normal use without a reboot.
-                with self.output.lock:
-                    self.output.calibration_running = False
-            if action is not None:
-                session.entered(action, datetime.now(timezone.utc), time.monotonic())
-                if action == 'FINISH':
-                    self._save_night_calibration_report()
-                    self._dac_event('INFO', 'NIGHT_CALIBRATION_COMPLETE',
-                                    'Mesures comparatives terminées ; proposition non appliquée')
-        except CalibrationMeterPending as exc:
-            if session.phase == 'ON':
-                # Never heat blindly while waiting for a new import report.
-                self._abort_night_calibration(str(exc) + ' pendant chauffe')
-            else:
-                session.reason = str(exc) + ' ; attente à puissance zéro'
-                session.last_grid_w = None
-        except (ValueError, TypeError, OSError, RuntimeError, KeyError) as exc:
-            self._abort_night_calibration(str(exc))
-
     def _latch_dac_fault(self):
         with self.fault_lock:
             if self.dac_fault_latched:
@@ -1508,11 +1274,6 @@ class Diagnostic:
             raise ValueError('Expected command object')
         action = values.get('action')
         with self.startup_lock:
-            if self.night_calibration.active:
-                if values == {'action': 'stop'}:
-                    self._abort_night_calibration('ARRÊT demandé par l’utilisateur')
-                else:
-                    raise ValueError('Calibration nocturne en cours : utiliser ARRÊT avant de changer de mode')
             legacy_stop = (action == 'recover' and set(values) == {'action', 'confirmed'}
                            and values['confirmed'] is True)
             if values == {'action': 'stop'} or legacy_stop:
@@ -1662,8 +1423,6 @@ class Diagnostic:
         """Validate and persist preferences without issuing an output command."""
         if not isinstance(changes, dict) or not changes or set(changes) - B3_FIELDS:
             raise ValueError('Champs de préférences interdits')
-        if self.night_calibration.active:
-            raise ValueError('Réglages verrouillés pendant la calibration nocturne')
         fields = set(changes)
         if ((fields & RAMP_FIELDS and fields - RAMP_FIELDS)
                 or (fields & FINE_FIELDS and fields - FINE_FIELDS)):
@@ -1992,8 +1751,6 @@ class Diagnostic:
             finally:
                 self.heartbeat.stop()
             return
-        if self.night_calibration.active:
-            raise ValueError('Démarrage du watchdog interdit durant la calibration')
         if (set(command) != {'action', 'driver', 'confirm', 'period_s', 'width_s'}
                 or command['action'] != 'start' or command['confirm'] is not True):
             raise ValueError('Explicit heartbeat confirmation required')
@@ -2039,9 +1796,6 @@ class Diagnostic:
         except OSError:
             self._latch_dac_fault()
             raise
-        with self.startup_lock:
-            if self.night_calibration.active:
-                self._advance_night_calibration()
         self._heartbeat_capability('guard', self.output.snapshot()['mode'])
         with self.startup_lock:
             if (self.requested_mode in ('AUTO', 'MANUEL') and not self.resume_pending
@@ -2223,7 +1977,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.0.0-alpha.49",
+            "version": "1.0.0-alpha.50",
             "weather_toggle_token": self.weather_toggle_token,
             "read_only": False,
             "temperature_source": self.temperature_source,
@@ -2238,7 +1992,6 @@ class Diagnostic:
             "forecast_configuration_migrated": bool(self.migrated_forecast_solar_entry_id),
             "physical_outputs": "GP8600_COMMANDE_NON_VERIFIEE",
             "output_control": output,
-            "night_calibration": self.night_calibration.snapshot(),
             "heartbeat": heartbeat,
             "application_health": health,
             "options": dict(self.options),
@@ -2513,21 +2266,13 @@ def handler_factory(diag: Diagnostic):
                     return
                 body = json.dumps(measurements, ensure_ascii=False, allow_nan=False).encode('utf-8')
                 content_type = 'application/json; charset=utf-8'
-            elif path == '/api/night-calibration':
-                with diag.startup_lock:
-                    data = {'session': diag.night_calibration.snapshot(),
-                            'last_report': diag.night_calibration_last_report}
-                    if 'download=1' not in self.path:
-                        data['token'] = diag.weather_toggle_token
-                body = json.dumps(data, ensure_ascii=False, allow_nan=False).encode('utf-8')
-                content_type = 'application/json; charset=utf-8'
             elif path == "/theme.css":
                 body = THEME_CSS.read_bytes()
                 content_type = "text/css; charset=utf-8"
             elif path == "/theme.js":
                 body = THEME_JS.read_bytes()
                 content_type = "application/javascript; charset=utf-8"
-            elif path in ("/ui.js", "/dashboard.js", "/chart.js", "/output.js", "/power-gauge.js", "/heartbeat_status.js", "/home-boiler.js", "/night-calibration.js"):
+            elif path in ("/ui.js", "/dashboard.js", "/chart.js", "/output.js", "/power-gauge.js", "/heartbeat_status.js", "/home-boiler.js"):
                 body = (MOBILE_INPUTS.parent / path[1:]).read_bytes()
                 content_type = "application/javascript; charset=utf-8"
             elif path == "/history.js":
@@ -2650,9 +2395,6 @@ def handler_factory(diag: Diagnostic):
                 day = parse_qs(self.path.partition("?")[2]).get("day", ["archive"])[0]
                 self.send_header("Content-Disposition",
                                  'attachment; filename="surplus_pv_' + day + '.csv"')
-            elif path == '/api/night-calibration' and 'download=1' in self.path:
-                self.send_header('Content-Disposition',
-                                 'attachment; filename="surplus_pv_calibration_nocturne.json"')
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Security-Policy", "default-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'")
@@ -2663,7 +2405,7 @@ def handler_factory(diag: Diagnostic):
         def do_POST(self):
             # Authenticated Ingress session. Only OutputControl can write the DAC.
             path = self.path.split("?", 1)[0]
-            if path not in ("/api/output", "/api/heartbeat", "/api/preferences", "/api/night-calibration"):
+            if path not in ("/api/output", "/api/heartbeat", "/api/preferences"):
                 self.send_error(405, "No hardware/HA write operations")
                 return
             # HA ingress can remove or rewrite Sec-Fetch-Site and Host,
@@ -2692,8 +2434,6 @@ def handler_factory(diag: Diagnostic):
                     diag.set_output(content['command'])
                 elif path == '/api/preferences':
                     diag.set_user_preferences(content['command'])
-                elif path == '/api/night-calibration':
-                    diag.set_night_calibration(content['command'])
                 else:
                     diag.set_heartbeat(content['command'])
             except (OSError, sqlite3.Error):

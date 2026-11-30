@@ -1,4 +1,35 @@
-# Surplus PV — Home Assistant OS 1.0.0-alpha.49 (calibrage Pi et heartbeat)
+# Surplus PV — Home Assistant OS 1.0.0-alpha.50 (courbe manuelle)
+
+## Alpha.50 — courbe manuelle au-delà de 6 kW ; calibrage automatique retiré
+
+La courbe mesurée `power_curve_points` peut couvrir jusqu'à **6 500 W** en
+entrée, tout en maintenant **`max_power_w` à 6 000 W maximum**. La commande
+AUTO pour un objectif de 6 000 W est interpolée dans la courbe et ne demande
+pas 20 mA si la courbe mesurée indique 6 120 W à 20 mA.
+
+Pour les observations du propriétaire du 30.11.2026, après soustraction de
+280 W de consommation de fond (une mesure à 286 W indique une variation de
+quelques watts), la proposition **manuelle, non appliquée** est :
+
+`[[0,4],[138,5.6],[870,8],[3670,12],[5780,16],[6120,20]]`
+
+La position MANUEL 0 % commande 0 mA ; `[0,4]` est une extrapolation non
+mesurée, à vérifier si une commande près de zéro doit être précise.
+L'utilisateur doit saisir les couples dans la configuration Supervisor et
+confirmer `power_curve_confirmed` séparément après revue indépendante.
+Le logiciel ne calibre ni ne valide automatiquement la courbe.
+
+Les commandes, paliers et rapports du calibrage automatique nocturne
+introduits en Alpha.45–49 ont été supprimés de cette livraison. L'interface
+Diagnostic n'offre plus cette séance ; les API correspondantes répondent
+404/405. Le fichier historique de rapport `/data` n'est pas effacé.
+Le tableau de diagnostic de courbe et l'historique DAC restent disponibles.
+
+Ne pas modifier les paramètres de heartbeat, de rampe ou de confort lors de
+la mise à jour. Faire une sauvegarde de l'add-on et `/data`, puis mettre à
+jour sans désinstaller le slug. Retour Alpha.49 avec `/data` sauvegardé si
+nécessaire. Ce paquet est **développé / simulé** : aucune validation HAOS
+aarch64 ni sécurité électrique B01–B10 n'est revendiquée.
 
 ## Mise à jour Alpha.49 — attente Pi sans verrouillage heartbeat
 
