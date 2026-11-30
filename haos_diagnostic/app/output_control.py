@@ -37,6 +37,9 @@ class OutputControl:
         self.i2c_writes = 0
         self.i2c_avoided = 0
         self.energy_command = None
+        # A supervised measurement session is not ordinary MANUEL energy and
+        # must never be attributed to the comfort/PV accounting estimate.
+        self.calibration_running = False
 
     def _initialize(self):
         self.energy_command = None
@@ -93,6 +96,8 @@ class OutputControl:
                 return (None, reason) if explain else None
             if self.energy_command is None:
                 return unavailable('DAC_NO_CONFIRMED_COMMAND')
+            if self.calibration_running:
+                return unavailable('DAC_NIGHT_CALIBRATION_EXPERIMENT')
             if self.error:
                 return unavailable('DAC_ERROR')
             if self.auto_suspended:
@@ -346,6 +351,7 @@ class OutputControl:
                     "power_mapping": "MESURES_VALIDEES" if self.power_curve and self.power_curve.validated else "NON_CONFIGUREE",
                     "connection": self.connection, "reason": self.reason, "error": self.error,
                     "k2_commanded": False, "power_calibrated": bool(self.power_curve and self.power_curve.validated),
+                    "night_calibration_running": self.calibration_running,
                     "temperature_c": self.temperature.value if self.temperature else None,
                     "temperature_at": self.temperature.measured_at.isoformat() if self.temperature else None,
                     "thermal_ceiling_c": self.ceiling,

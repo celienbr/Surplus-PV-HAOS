@@ -1,3 +1,23 @@
+# 1.0.0-alpha.45 — calibrage nocturne supervisé de la courbe (expérimental)
+
+- Nouveau panneau Diagnostic dans Commande Boiler et API Ingress avec jeton
+  de session. Démarrage uniquement sur confirmation explicite en ARRÊT,
+  22 h–05 h Zurich, température valide/marge 8 °C, watchdog réel, Pi récent,
+  Po nul et PV SolarMan récent à zéro.
+- Cinq paliers commandés GP8600 à 10/25/50/75/100 %, avec base OFF avant,
+  palier ON, base OFF après, stabilité de la maison contrôlée et deux rapports
+  indépendants par phase. Au plus 120 s par palier ON, 35 min par séance.
+- Contrôle serveur toutes les 250 ms : perte de navigateur 20 s, relevé
+  périmé, erreur DAC, température, watchdog ou heure hors plage provoquent
+  une demande d'arrêt à zéro. Pas de reprise au démarrage, pas de préférence
+  MANUEL persistée, modes concurrents verrouillés, attribution d'énergie
+  expérimentale exclue des estimations de confort.
+- Rapport JSON conservé dans `/data`, points candidats non appliqués et non
+  validés. La correspondance 0 W/4 mA est extrapolée, non mesurée. Aucune
+  modification des rampes AUTO, plan confort et barres Alpha.44.
+- Essais Python purs et banc simulé GP8600 ; aucune activation physique,
+  vérification HAOS aarch64 ni validation électrique. Retour Alpha.44.
+
 # 1.0.0-alpha.44 — priorité du scénario journalier et affichage Wh
 
 - #85 : captures Alpha.43 (30.11.2026 10:47) : **11 intervalles acceptés,

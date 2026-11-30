@@ -1,4 +1,47 @@
-# Surplus PV — Home Assistant OS 1.0.0-alpha.44 (barres journalières indicatives)
+# Surplus PV — Home Assistant OS 1.0.0-alpha.45 (calibrage nocturne supervisé)
+
+## Diagnostic Alpha.45 — procédure et limites
+
+L'ajout est **facultatif** : aucun palier ne démarre sans confirmation dans
+Diagnostic → Commande Boiler, et aucun essai matériel n'a été fait depuis
+la session de développement. Le mode AUTO, les rampes, le confort, la
+répartition énergétique et les historiques Alpha.44 sont conservés.
+
+1. Sauvegarder l'application **avec `/data`** et garder Alpha.44 disponible.
+   Mettre à jour l'application installée sans désinstaller son slug.
+2. Vérifier le watchdog matériel, l'arrêt physique du boiler, les protections
+   indépendantes, la sonde et le câblage GP8600–Celduc. La documentation B01–B10
+   n'est pas soldée par ce test logiciel.
+3. Prévoir une nuit entre 22 h et 05 h (Europe/Zurich), sans PV, avec la
+   consommation de la maison stable et sans appoint de chauffage parasite.
+   Vérifier que Pi indique l'import en kW, Po zéro et le capteur de puissance
+   SolarMan est configuré avec des données récentes, y compris de nuit.
+   L'outil de paliers 100 % requiert `max_power_w = 6000` ; sinon il refuse
+   la séance afin de ne pas dépasser un maximum logiciel inférieur.
+4. Passer en **ARRÊT** avant de cocher les trois confirmations en Diagnostic.
+   Démarrer, garder le navigateur visible ; chaque palier commande le GP8600
+   par 10/25/50/75/100 % et accepte temporairement l'import réseau.
+   Les phases OFF/ON/OFF demandent deux relevés distincts, 12 s de
+   stabilisation, une variation interne maximale de 60 W et une dérive des
+   deux bases OFF inférieure à 65 W. Des limites empêchent la durée
+   d'excéder 35 min, un palier actif 120 s ou la perte du navigateur 20 s.
+5. À la fin, **ARRÊT**, télécharger le JSON et vérifier les points proposés.
+   Le point `0 W ↔ 4 mA` est une **extrapolation**, non une mesure.
+   L'outil ne change pas `power_curve_points` ni `power_curve_confirmed` :
+   la validation indépendante de la courbe et la saisie des options restent
+   une étape distincte, hors de ce diagnostic.
+
+Une mesure d'import global peut être perturbée par un appareil démarrant
+en même temps que le boiler. La variation calculée ne remplace donc pas un
+compteur de puissance dédié et n'établit pas la sécurité matérielle. Après
+un arrêt ou une panne, aucun état de calibrage ne redémarre ; le dernier
+rapport est conservé dans `/data/surplus_pv_night_calibration_report.json`.
+Un arrêt logiciel/ACK DAC ne démontre pas l'ouverture du SSR. En cas de doute,
+utiliser l'arrêt matériel indépendant et ne pas reprendre le calibrage.
+
+**Retour arrière :** noter la version et le journal, sauvegarder le rapport,
+arrêter physiquement, puis restaurer Alpha.44 et sa sauvegarde de `/data`.
+Statut : développé / simulé, non essayé HAOS aarch64, non reçu.
 
 Surplus PV utilise les mesures Home Assistant, les prévisions et le planificateur
 confort. Le GP8600 peut commander le chauffe-eau après configuration.

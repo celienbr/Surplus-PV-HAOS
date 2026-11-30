@@ -1,4 +1,35 @@
-# Surplus PV — Home Assistant OS 1.0.0-alpha.44 (barres journalières indicatives)
+# Surplus PV — Home Assistant OS 1.0.0-alpha.45 (calibrage nocturne supervisé)
+
+## Mise à jour Alpha.45 — calibrage nocturne (optionnel)
+
+Sauvegarder **l'add-on et `/data` avant la mise à jour**, puis sélectionner
+« Mettre à jour » dans la boutique Home Assistant OS ; conserver le slug
+`surplus_pv_diagnostic`. Vérifier `1.0.0-alpha.45` et les consignes de confort.
+La commande AUTO déjà réglée n'est pas modifiée par cette version.
+
+Le nouveau panneau se trouve dans **Commande Boiler → affichage Diagnostic →
+Calibrage nocturne automatique de la courbe DAC**. Il est désactivé tant que
+l'utilisateur ne choisit pas **ARRÊT**, n'accepte pas l'import du réseau et
+ne confirme pas la stabilité des autres usages. Entre 22 h et 05 h (Zurich),
+les paliers 10/25/50/75/100 % sont mesurés par comparaison des importations
+gPlugK avant/pendant/après. Conserver l'écran au premier plan. Un relevé
+Solarman à 0 W récent, une température boiler fiable, un watchdog GPIO réel
+et une marge thermique de 8 °C sont obligatoires. Les paliers 100 % demandent
+également `max_power_w = 6000` dans la configuration existante. Défaillance ou perte de
+surveillance : demande de retour zéro et arrêt ; cela ne prouve pas une
+coupure physique. L'outil n'est pas disponible si la configuration empêche
+ces vérifications.
+
+Le rapport se télécharge en JSON et reste dans `/data`. Les puissances
+obtenues sont **indirectes**, dépendantes de la stabilité du reste de la
+maison, et proposées sans application : vérifier indépendamment la courbe
+avant de la reporter dans les options de l'add-on. L'ancienne courbe n'est
+jamais remplacée et aucune autorisation de sécurité n'est donnée par le
+calcul. En cas de régression, arrêter matériellement, sauvegarder les traces
+et revenir à Alpha.44 **avec la sauvegarde de `/data`**.
+
+État : **développé et simulé**, non testé sur matériel ni validé pour
+intégration électrique. Voir `DOCS.md` et le dossier de validation.
 
 Surplus PV utilise les mesures Home Assistant, les prévisions et le planificateur
 confort. Le GP8600 peut commander le chauffe-eau après configuration.
