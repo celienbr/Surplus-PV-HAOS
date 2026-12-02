@@ -1,5 +1,7 @@
 # Surplus PV — Canal de distribution Home Assistant OS
 
+Alpha.51 — 02.12.2026 : les estimations graphiques du bilan utilisent les périodes communes PV/réseau/demande boiler, y compris arrêt et appoint. Les lacunes restent non attribuées. Demande non mesurée ; priorité PV aux autres usages. Bilan strict, régulation, confort, rampes, DAC, heartbeat et SQLite inchangés. Candidat expérimental : 4 tests ciblés isolés réussis ; CI intégrale, navigateur et installation HAOS ARM64 non vérifiés. Sauvegarder avant mise à jour ; retour Alpha.50. Aucune validation électrique ni autorisation d'activation physique.
+
 Version **1.0.0-alpha.50** — la saisie MANUELLE d'une courbe puissance/courant
 accepte désormais des points mesurés jusqu'à **6 500 W**. Le plafond des
 consignes AUTO demeure **6 000 W** : une courbe se terminant à 6 120 W donne

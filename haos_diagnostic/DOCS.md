@@ -1,4 +1,6 @@
-# Surplus PV — Home Assistant OS 1.0.0-alpha.50 (courbe manuelle)
+# Surplus PV — Home Assistant OS 1.0.0-alpha.51 (bilan énergétique)
+
+Alpha.51 — 02.12.2026 : les estimations graphiques du bilan utilisent les périodes communes PV/réseau/demande boiler, y compris arrêt et appoint. Les lacunes restent non attribuées. Demande non mesurée ; priorité PV aux autres usages. Bilan strict, régulation, confort, rampes, DAC, heartbeat et SQLite inchangés. Candidat expérimental : 4 tests ciblés isolés réussis ; CI intégrale, navigateur et installation HAOS ARM64 non vérifiés. Sauvegarder avant mise à jour ; retour Alpha.50. Aucune validation électrique ni autorisation d'activation physique.
 
 ## Alpha.50 — retrait complet des paliers de calibrage et saisie manuelle
 
