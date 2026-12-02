@@ -31,6 +31,7 @@ from .history_store import HistoryStore, parse_time
 from .energy_dashboard import EnergyDashboard, live_grid
 from .comfort_energy import ZONE, daily_requested_estimate, daily_partial_requested_energy
 from .display_estimates import indicative_display
+from .interval_display_energy import daily_interval_estimate
 from .pv_actual import PVAcquisition, read_observation
 from .energy_balance import DailyEnergyBalance, synchronized_sample
 from .daily_comfort_goal import DailyComfortGoal
@@ -2228,6 +2229,13 @@ def handler_factory(diag: Diagnostic):
                             requested = daily_partial_requested_energy(diag.history_store, now)
                             grid_day = diag.energy_dashboard.query(
                                 'day', now.astimezone(ZONE).date().isoformat(), now)
+                            interval_estimate = None
+                            if options.get('pv_self_consumption_topology_verified', False):
+                                try:
+                                    interval_estimate = daily_interval_estimate(
+                                        diag.history_store, now, options.get('pv_actual_power_entity'))
+                                except (sqlite3.Error, OSError, ValueError, TypeError, KeyError):
+                                    LOG.warning('Historique synchronisé indicatif indisponible')
                             data['indicative_display'] = indicative_display(
                                 data.get('production_kwh'),
                                 grid_day['totals']['export_kwh'],
@@ -2235,7 +2243,8 @@ def handler_factory(diag: Diagnostic):
                                 request_seconds=requested['requested_covered_seconds'],
                                 grid_seconds=grid_day['covered_seconds'],
                                 elapsed_seconds=grid_day['elapsed_seconds'],
-                                topology_verified=options.get('pv_self_consumption_topology_verified', False))
+                                topology_verified=options.get('pv_self_consumption_topology_verified', False),
+                                intervals=interval_estimate)
                         except (sqlite3.Error, OSError, ValueError, KeyError, TypeError):
                             LOG.warning('Estimation graphique indicative indisponible')
                     data['reference_kwh'] = (data['provided_kwh'] + need

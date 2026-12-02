@@ -1,3 +1,7 @@
+# 1.0.0-alpha.51 — estimation énergétique par intervalles
+
+Alpha.51 — 02.12.2026 : les estimations graphiques du bilan utilisent les périodes communes PV/réseau/demande boiler, y compris arrêt et appoint. Les lacunes restent non attribuées. Demande non mesurée ; priorité PV aux autres usages. Bilan strict, régulation, confort, rampes, DAC, heartbeat et SQLite inchangés. Candidat expérimental : 4 tests ciblés isolés réussis ; CI intégrale, navigateur et installation HAOS ARM64 non vérifiés. Sauvegarder avant mise à jour ; retour Alpha.50. Aucune validation électrique ni autorisation d'activation physique.
+
 # 1.0.0-alpha.50 — courbe manuelle jusqu'à 6 500 W, retrait calibrage automatique
 
 - `PowerCurve` accepte jusqu'à 6 500 W **dans les points mesurés seulement** ;

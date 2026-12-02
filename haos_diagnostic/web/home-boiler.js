@@ -371,14 +371,17 @@
     // represent the daily total; keep that strict partial in diagnostics.
     const rough = !split && valid(indicative.requested_observed_kwh);
     const partial = strictPartial && !rough;
-    const roughPVBoiler = rough && valid(indicative.pv_to_boiler_upper_kwh);
+    const roughPVBoiler = rough && matchesTotal(indicative.requested_observed_kwh,
+      indicative.interval_boiler_pv_kwh, indicative.interval_boiler_grid_kwh,
+      indicative.interval_boiler_unknown_kwh);
     el('ce-provided').textContent = rough ? '≈ ' + kwh(indicative.requested_observed_kwh) : kwh(data.provided_kwh);
     if (el('ce-provided-label')) el('ce-provided-label').textContent =
       rough ? 'Demande observée (partielle)' : 'Déjà fournis';
     const parts = split ? [['pv','Surplus PV',data.pv_kwh],['grid','Réseau',data.grid_kwh]] :
       partial ? [['pv','Surplus PV',data.covered_pv_kwh],['grid','Réseau',data.covered_grid_kwh]] :
-      roughPVBoiler ? [['pv','PV : plafond hypothétique',indicative.pv_to_boiler_upper_kwh],
-        ['unknown','Origine non attribuée',indicative.boiler_non_pv_hypothesis_kwh]] :
+      roughPVBoiler ? [['pv','Surplus PV estimé',indicative.interval_boiler_pv_kwh],
+        ['grid','Réseau estimé',indicative.interval_boiler_grid_kwh],
+        ['unknown','Origine non attribuée',indicative.interval_boiler_unknown_kwh]] :
       rough ? [['unknown','Demande, origine inconnue',indicative.requested_observed_kwh]] :
       [['unknown','Déjà fournis',data.provided_kwh], ['pv','Surplus PV',null], ['grid','Réseau',null]];
     if (!partial && !rough && valid(remaining)) parts.push(['rest','À fournir',remaining]);
@@ -386,12 +389,13 @@
       dailyReached ? data.provided_kwh : valid(remaining) ? data.reference_kwh : data.provided_kwh;
     draw(el('ce-bar'), el('ce-legend'), parts, denominator);
     el('ce-status').textContent = partial ? 'Sur les périodes couvertes · ' + kwh(data.covered_provided_kwh) :
-      split ? '' : rough ? '≈ Hypothèse graphique — demande partielle, non mesurée' : 'Répartition indisponible';
+      split ? '' : rough ? '≈ Demande observée — estimation, non mesurée' : 'Répartition indisponible';
     el('ce-note').textContent = [
       'Depuis minuit (Europe/Zurich).', (split || partial) ? data.balance_source :
         rough ? 'Intégrale des commandes connues, sans extrapolation des lacunes.' : 'Répartition indisponible.',
       rough ? 'Couverture des commandes : ' + Math.floor(indicative.requested_covered_seconds / 60) + ' min. ' +
-        (roughPVBoiler ? 'La part PV est un plafond hypothétique, pas une attribution réelle ; le reste peut également provenir du PV.' :
+        (roughPVBoiler ? 'Répartition estimée sur ' + Math.floor(indicative.interval_seconds / 60) +
+          ' min communes PV/réseau/commandes ; autres usages prioritaires, reste non attribué.' :
           'Source PV/réseau non déductible.') : null,
       !split && valid(data.provided_kwh) ? 'Total journalier estimé à partir de la puissance demandée.' : null,
       data.through ? 'Dernier relevé du cumul à ' + when(data.through) + '.' :
@@ -412,7 +416,9 @@
     const partialPV = strictPartial && !roughProduction;
     const showSplit = complete || partialPV;
     const roughExport = roughProduction && valid(indicative.export_shown_kwh);
-    const roughSolar = roughProduction && roughExport && valid(indicative.pv_to_boiler_upper_kwh);
+    const roughSolar = roughProduction && matchesTotal(total, indicative.interval_pv_boiler_kwh,
+      indicative.interval_pv_house_kwh, indicative.interval_pv_injection_kwh,
+      indicative.interval_pv_unknown_kwh);
     const barTotal = complete ? total : partialPV ? data.covered_production_kwh : roughProduction ? total : null;
     const solar = complete ? data.pv_kwh : data.covered_pv_kwh;
     const other = complete ? data.other_pv_kwh : data.covered_other_pv_kwh;
@@ -428,9 +434,10 @@
     const pvParts = showSplit ? [
       ['house','Autres usages',other], ['pv','Vers le boiler',solar], ['export','Injecté',injection]
     ] : roughSolar ? [
-      ['house','PV non attribué',indicative.pv_other_unattributed_kwh],
-      ['pv','Boiler : plafond hypothétique',indicative.pv_to_boiler_upper_kwh],
-      ['export','Injection observée (partielle)',indicative.export_shown_kwh]
+      ['house','Autres usages estimés',indicative.interval_pv_house_kwh],
+      ['pv','Boiler estimé',indicative.interval_pv_boiler_kwh],
+      ['export','Injection sur périodes communes',indicative.interval_pv_injection_kwh],
+      ['unknown','PV non attribué',indicative.interval_pv_unknown_kwh]
     ] : roughExport ? [
       ['unknown','PV non attribué',total - indicative.export_shown_kwh],
       ['export','Injection observée (partielle)',indicative.export_shown_kwh]
@@ -443,10 +450,11 @@
       roughProduction ? 'Le total PV est issu de Solarman ; l’injection ne couvre que les intervalles réseau mesurés.' : null,
       roughProduction && roughExport ? 'Réseau suivi : ' + Math.floor(indicative.grid_covered_seconds / 60) + ' min sur ' +
         Math.floor(indicative.elapsed_seconds / 60) + ' min.' : null,
-      roughSolar ? 'Part boiler = maximum hypothétique de PV disponible après injection, sans preuve de consommation réelle ; autres usages non isolés.' : null,
+      roughSolar ? 'Répartition estimée sur ' + Math.floor(indicative.interval_seconds / 60) +
+        ' min communes ; le reste est non attribué. Puissance boiler demandée, non mesurée.' : null,
       roughProduction && strictPartial && strictMinutes !== null ? 'Les ' + strictMinutes +
         ' min de bilan strict acceptées restent dans le diagnostic, et ne couvrent pas toute la journée.' : null,
-      roughProduction && !roughExport ? indicative.export_exceeds_pv ?
+      roughProduction && !roughExport && !roughSolar ? indicative.export_exceeds_pv ?
         'Injection cumulée supérieure au PV : répartition laissée inconnue.' :
         'Injection non quantifiable : ventilation indisponible.' : null,
       valid(data.balance_covered_seconds) ? 'Couverture : ' + Math.floor(data.balance_covered_seconds / 60) + ' min.' : null,
