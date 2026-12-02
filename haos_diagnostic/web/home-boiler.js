@@ -155,9 +155,32 @@
     INTERVAL_ACCEPTED:'Intervalle accepté',
     WAITING_NEXT_SAMPLE:'Premier relevé valide ; attente du suivant'
   };
+  const indicativeReason = {
+    TOPOLOGY_UNCONFIRMED: 'Topologie PV/réseau non confirmée.',
+    PV_SOURCE_UNCONFIGURED: 'Capteur de puissance PV non configuré.',
+    PV_READINGS_UNUSABLE: 'Aucune plage de puissance PV exploitable.',
+    NO_COMMON_INTERVALS: 'Aucune plage cohérente commune au PV, au réseau et à la consigne du boiler.',
+    HISTORY_READ_ERROR: 'Lecture de l’historique indicatif indisponible.',
+    COVERED: 'Plages PV, réseau et consigne exploitables.'
+  };
+  const indicativeDuration = seconds => valid(seconds) ?
+    (seconds > 0 && seconds < 60 ? '< 1 min commune' :
+      Math.floor(seconds / 60).toLocaleString('fr-CH') + ' min communes') : null;
+  const indicativeCoverage = data => {
+    const estimate = data.indicative_display || {};
+    const splitNote = estimate.interval_status === 'COVERED' ? {
+      PV_TOTAL_UNAVAILABLE: 'Le total PV journalier est indisponible.',
+      INTERVAL_PARTS_EXCEED_PV_TOTAL: 'Les parts calculées dépassent le total PV journalier ; origine laissée non attribuée.'
+    }[estimate.interval_pv_split_status] : null;
+    return [indicativeDuration(estimate.interval_seconds),
+      indicativeReason[estimate.interval_status] || 'État de couverture non disponible.', splitNote]
+      .filter(Boolean).join(' · ');
+  };
   let balanceDiagnosticCopy = null;
   function renderBalanceDiagnostic(data) {
     if (!el('balance-diagnostic')) return;
+    if (el('indicative-coverage-detail'))
+      el('indicative-coverage-detail').textContent = 'Estimation indicative : ' + indicativeCoverage(data);
     const snapshot = data.balance_diagnostic || {};
     const inputs = snapshot.inputs || {};
     const counts = data.balance_diagnostics_since_start || {};
@@ -443,21 +466,24 @@
       ['export','Injection observée (partielle)',indicative.export_shown_kwh]
     ] : [['unknown','Production PV non ventilée',roughProduction ? total : null]];
     draw(el('pv-home-bar'), el('pv-home-legend'), pvParts, barTotal);
+    const commonDuration = indicativeDuration(indicative.interval_seconds);
     el('pv-home-status').textContent = partialPV ? 'Sur les périodes couvertes · ' + kwh(barTotal) :
-      complete ? '' : roughProduction ? '≈ Répartition indicative, non validée' : 'Répartition indisponible';
+      complete ? '' : roughSolar ? '≈ Répartition indicative · ' + commonDuration :
+      (roughExport ? 'Injection observée seulement' : 'Répartition indisponible') +
+        (commonDuration ? ' · ' + commonDuration : '');
     el('pv-home-note').textContent = [
-      'Depuis minuit (Europe/Zurich).', data.balance_status || 'Répartition indisponible.',
+      'Depuis minuit (Europe/Zurich).', 'Bilan strict : ' + (data.balance_status || 'non disponible.'),
+      'Estimation indicative : ' + indicativeCoverage(data),
       roughProduction ? 'Le total PV est issu de Solarman ; l’injection ne couvre que les intervalles réseau mesurés.' : null,
       roughProduction && roughExport ? 'Réseau suivi : ' + Math.floor(indicative.grid_covered_seconds / 60) + ' min sur ' +
         Math.floor(indicative.elapsed_seconds / 60) + ' min.' : null,
-      roughSolar ? 'Répartition estimée sur ' + Math.floor(indicative.interval_seconds / 60) +
-        ' min communes ; le reste est non attribué. Puissance boiler demandée, non mesurée.' : null,
+      roughSolar ? 'Le reste est non attribué. Puissance boiler demandée, non mesurée.' : null,
       roughProduction && strictPartial && strictMinutes !== null ? 'Les ' + strictMinutes +
         ' min de bilan strict acceptées restent dans le diagnostic, et ne couvrent pas toute la journée.' : null,
       roughProduction && !roughExport && !roughSolar ? indicative.export_exceeds_pv ?
         'Injection cumulée supérieure au PV : répartition laissée inconnue.' :
         'Injection non quantifiable : ventilation indisponible.' : null,
-      valid(data.balance_covered_seconds) ? 'Couverture : ' + Math.floor(data.balance_covered_seconds / 60) + ' min.' : null,
+      valid(data.balance_covered_seconds) ? 'Couverture du bilan strict : ' + Math.floor(data.balance_covered_seconds / 60) + ' min.' : null,
       data.balance_from ? 'Première période dès ' + when(data.balance_from) + '.' : null,
       data.production_through ? 'Compteur Solarman à ' + when(data.production_through) + '.' : null,
       data.balance_through ? 'Dernier relevé du bilan à ' + when(data.balance_through) + '.' : null

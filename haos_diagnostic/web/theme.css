@@ -267,3 +267,18 @@ html[data-view-mode="normal"] .boiler-page #heat-state{display:none!important}
 #pv-surplus{display:block;text-align:center;margin-left:clamp(0%,var(--surplus-start),calc(100% - 130px));font-weight:700;font-size:13px;white-space:nowrap}
 .pv-surplus-track::after{content:"";position:absolute;bottom:2px;left:var(--surplus-start);right:0;height:6px;border:1px solid var(--accent-ui);border-bottom:0;border-radius:5px 5px 0 0}
 .pv-surplus-track.no-surplus::after{display:none}
+
+/* Historique : axes fixes sur les côtés, même pendant le défilement des séries. */
+#profil .chart-axis{height:auto!important;align-self:flex-start}
+#profil .chart-axis[hidden]{display:none}
+#profil .chart-viewport canvas{max-width:none}
+#profil .point-detail{min-height:3.5rem}
+#profil .point-detail ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:.25rem 1rem;padding-left:1.15rem;margin:.5rem 0 0}
+#profil .series-legend button,#profil .chart-controls button,#profil .chart-controls select{min-height:42px}
+#profil .history-periods button[aria-pressed=true]{border-color:var(--accent-ui);font-weight:700;color:var(--accent-ui)}
+#profil .history-periods button{min-width:42px}
+#profil .history-series{margin:.25rem 0 .35rem;padding:.2rem .55rem}
+#profil .history-series summary{min-height:30px;display:flex;align-items:center;gap:.4rem}
+#profil .history-series summary::before{content:'▸'}
+#profil .history-series[open] summary::before{content:'▾'}
+#profil .point-detail{min-height:0;margin:.25rem 0 .45rem;padding:.45rem .6rem}

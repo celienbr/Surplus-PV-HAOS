@@ -1978,7 +1978,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.0.0-alpha.50",
+            "version": "1.0.0-alpha.52",
             "weather_toggle_token": self.weather_toggle_token,
             "read_only": False,
             "temperature_source": self.temperature_source,
@@ -2224,29 +2224,37 @@ def handler_factory(diag: Diagnostic):
                         data.update(daily_goal.read(now, options['weather_min_c']))
                     # Visual fallback only: partial observation of commands and
                     # export, not part of the strict acceptance/goal/controller.
-                    if diag.history_store and diag.energy_dashboard:
+                    topology_verified = options.get('pv_self_consumption_topology_verified', False)
+                    pv_entity = options.get('pv_actual_power_entity')
+                    interval_estimate = None
+                    if topology_verified:
+                        if not pv_entity or not pv_entity.strip():
+                            interval_estimate = {'seconds': 0., 'status': 'PV_SOURCE_UNCONFIGURED'}
+                        elif diag.history_store:
+                            try:
+                                interval_estimate = daily_interval_estimate(diag.history_store, now, pv_entity)
+                            except (sqlite3.Error, OSError, ValueError, TypeError, KeyError):
+                                LOG.warning('Historique synchronisé indicatif indisponible')
+                    requested, grid_day = {}, {}
+                    if diag.history_store:
                         try:
                             requested = daily_partial_requested_energy(diag.history_store, now)
+                        except (sqlite3.Error, OSError, ValueError, TypeError, KeyError):
+                            LOG.warning('Historique des consignes indicatives indisponible')
+                    if diag.energy_dashboard:
+                        try:
                             grid_day = diag.energy_dashboard.query(
                                 'day', now.astimezone(ZONE).date().isoformat(), now)
-                            interval_estimate = None
-                            if options.get('pv_self_consumption_topology_verified', False):
-                                try:
-                                    interval_estimate = daily_interval_estimate(
-                                        diag.history_store, now, options.get('pv_actual_power_entity'))
-                                except (sqlite3.Error, OSError, ValueError, TypeError, KeyError):
-                                    LOG.warning('Historique synchronisé indicatif indisponible')
-                            data['indicative_display'] = indicative_display(
-                                data.get('production_kwh'),
-                                grid_day['totals']['export_kwh'],
-                                requested['requested_covered_kwh'],
-                                request_seconds=requested['requested_covered_seconds'],
-                                grid_seconds=grid_day['covered_seconds'],
-                                elapsed_seconds=grid_day['elapsed_seconds'],
-                                topology_verified=options.get('pv_self_consumption_topology_verified', False),
-                                intervals=interval_estimate)
-                        except (sqlite3.Error, OSError, ValueError, KeyError, TypeError):
-                            LOG.warning('Estimation graphique indicative indisponible')
+                        except (sqlite3.Error, OSError, ValueError, TypeError, KeyError):
+                            LOG.warning('Historique réseau indicatif indisponible')
+                    data['indicative_display'] = indicative_display(
+                        data.get('production_kwh'),
+                        grid_day.get('totals', {}).get('export_kwh'),
+                        requested.get('requested_covered_kwh'),
+                        request_seconds=requested.get('requested_covered_seconds', 0),
+                        grid_seconds=grid_day.get('covered_seconds', 0),
+                        elapsed_seconds=grid_day.get('elapsed_seconds', 0),
+                        topology_verified=topology_verified, intervals=interval_estimate)
                     data['reference_kwh'] = (data['provided_kwh'] + need
                         if data['provided_kwh'] is not None and need is not None else None)
                 except (ValueError, sqlite3.Error, OSError):

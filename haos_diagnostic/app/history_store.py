@@ -69,6 +69,9 @@ class HistoryStore:
                 timestamp TEXT PRIMARY KEY,
                 grid_w INTEGER, simulated_heater_w INTEGER,
                 status TEXT NOT NULL, coverage TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS boiler_temperature_history_v1(
+                timestamp TEXT PRIMARY KEY, temperature_c REAL NOT NULL,
+                entity TEXT NOT NULL, max_age_s REAL NOT NULL, run_id TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS output_requests_v1(
                 timestamp TEXT PRIMARY KEY, requested_w INTEGER, mode TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS comfort_energy_samples(
@@ -86,10 +89,34 @@ class HistoryStore:
         self.db.commit()
         self._energy_session = secrets.token_hex(16)
         self._last_maintenance = None
+        self._boiler_run = None
 
     def close(self):
         with self.lock:
             self.db.close()
+
+    @staticmethod
+    def _boiler_history_sample(when: datetime, state: dict):
+        """Only freshly reported HA sensor values, at their original timestamp."""
+        reading = state.get('boiler_temperature_diagnostic')
+        if (state.get('temperature_source') != 'HOME_ASSISTANT' or not isinstance(reading, dict)
+                or reading.get('status') != 'FRESH'):
+            return None
+        value = reading.get('value_c')
+        max_age = reading.get('max_age_s')
+        entity = reading.get('entity')
+        if (type(value) not in (int, float) or not isfinite(value) or not 0 <= value <= 83
+                or type(max_age) not in (int, float) or not isfinite(max_age) or not 0 < max_age <= 3600
+                or not isinstance(entity, str) or not entity):
+            return None
+        try:
+            report = parse_time(reading.get('report_at'))
+        except ValueError:
+            return None
+        age = (aware(when) - report).total_seconds()
+        if not -2 <= age <= max_age:
+            return None
+        return report.isoformat(), float(value), entity, float(max_age)
 
     def record(self, when: datetime, state: dict) -> None:
         """Record all attempts; a fault/unknown meter is saved as NULL, not zero."""
@@ -98,11 +125,19 @@ class HistoryStore:
         requested = valid_power(state.get('requested_boiler_w'))
         status = str(state.get("status") or "UNKNOWN")[:40]
         coverage = str(state.get("measurement_coverage") or "NONE")[:40]
+        thermal = self._boiler_history_sample(when, state)
         with self.lock:
             with self.db:
                 self.db.execute(
                     "INSERT OR REPLACE INTO measurements VALUES (?,?,?,?,?)",
                     (stamp, grid, None, status, coverage))
+                if thermal is None:
+                    self._boiler_run = None
+                else:
+                    if self._boiler_run is None:
+                        self._boiler_run = secrets.token_hex(12)
+                    self.db.execute('INSERT OR IGNORE INTO boiler_temperature_history_v1 VALUES (?,?,?,?,?)',
+                                    (*thermal, self._boiler_run))
                 if 'requested_boiler_w' in state:
                     self.db.execute('INSERT OR REPLACE INTO comfort_energy_samples VALUES (?,?,?)',
                                     (stamp, requested, self._energy_session))
@@ -171,15 +206,43 @@ class HistoryStore:
             requests = dict(self.db.execute(
                 'SELECT timestamp,requested_w FROM output_requests_v1 WHERE timestamp>=? AND timestamp<=?',
                 (start.isoformat(), end.isoformat())).fetchall())
+            thermal = self.db.execute(
+                'SELECT timestamp,temperature_c,entity,max_age_s,run_id FROM boiler_temperature_history_v1 '
+                'WHERE timestamp>=? AND timestamp<=? ORDER BY timestamp',
+                (start.isoformat(), end.isoformat())).fetchall()
+        thermal_indices = list(range(len(thermal)))
+        thermal_runs, run = [], 0
+        for index, (stamp, _, entity, _, run_id) in enumerate(thermal):
+            if index:
+                previous_stamp, _, previous_entity, max_age, previous_run = thermal[index - 1]
+                if (previous_entity != entity or previous_run != run_id
+                        or (parse_time(stamp) - parse_time(previous_stamp)).total_seconds() > max_age):
+                    run += 1
+            thermal_runs.append(run)
+        if len(thermal) > max_points:
+            stride = (len(thermal) + max(1, max_points // 4) - 1) // max(1, max_points // 4)
+            keep = set()
+            for i in range(0, len(thermal), stride):
+                bucket = range(i, min(i + stride, len(thermal)))
+                keep.update((bucket.start, bucket.stop - 1,
+                             min(bucket, key=lambda j: thermal[j][1]),
+                             max(bucket, key=lambda j: thermal[j][1])))
+            thermal_indices = sorted(keep)
+        thermal_points = [
+            {"at": thermal[i][0], "boiler_temperature_c": thermal[i][1],
+             "gap_before": j > 0 and thermal_runs[i] != thermal_runs[thermal_indices[j - 1]]}
+            for j, i in enumerate(thermal_indices)
+        ]
         # Group points by time bucket; preserve min/max of signed grid for
         # zero crossing and spikes, and keep explicit NULL at failures.
         # Never average away negative injection with positive purchases.
-        real_gaps = set()
+        history_runs, run = {}, 0
         previous = None
         for item in rows:
             current = parse_time(item[0])
             if previous is not None and (current - previous).total_seconds() > 180:
-                real_gaps.add(item[0])
+                run += 1
+            history_runs[item[0]] = run
             previous = current
         if len(rows) > max_points:
             stride = max(1, (len(rows) + max(1,max_points//6) - 1)//max(1,max_points//6))
@@ -200,8 +263,10 @@ class HistoryStore:
             "count":len(rows),
             "points":[{"at":t,"grid_w":grid,"simulated_boiler_w":heater,
                        "requested_boiler_w":requests.get(t),
-                       "status":status,"coverage":coverage,"gap_before":t in real_gaps}
-                      for t,grid,heater,status,coverage in rows],
+                       "status":status,"coverage":coverage,
+                       "gap_before":i > 0 and history_runs[t] != history_runs[rows[i - 1][0]]}
+                      for i,(t,grid,heater,status,coverage) in enumerate(rows)],
+            "boiler_temperature_points": thermal_points,
             "signed_convention":"positive=achat / negative=injection",
             "sampling":"min/max preserved by bucket; gaps are not interpolated",
         }

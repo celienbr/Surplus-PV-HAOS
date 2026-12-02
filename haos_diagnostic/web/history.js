@@ -22,19 +22,23 @@
   if(ticket!==request)return;
   const hist=historyResult.status==='fulfilled'?historyResult.value:{points:[]};
   const forecast=forecastResult.status==='fulfilled'?forecastResult.value:null;
-  window.SurplusChart.setHistory(hist.points,end.getTime(),live,forecast);
+  window.SurplusChart.setHistory(hist.points,end.getTime(),live,forecast,hist.boiler_temperature_points);
   const pvRows=pvResults.flatMap(result=>result.status==='fulfilled' ?
    (result.value.pv_history?.power_points||[]).map((point,index)=>({...point,gap_before:index===0||point.gap_before===true})) : []);
   window.SurplusChart.setPvHistory(pvRows);
   label('history-status',historyResult.status==='fulfilled'?'Mesures originales conservées ; graphique réduit avec extrema et lacunes.':'Historique indisponible · '+String(historyResult.reason));
   label('history-count',(hist.points?.length||0)+' points historiques affichés · + achat / − injection');
   label('forecast-snapshot',live?'Prévision actuelle · données estimées, aucune puissance réseau future inventée.':forecast?.saved_at?'Prévision archivée publiée le '+displayDate(new Date(forecast.saved_at))+' · valeurs prévues à cette époque, pas des mesures.':forecastResult.status==='rejected'?'Archive de prévision indisponible.':'Aucune prévision archivée à cette date.');
-  $('history-next').disabled=live;
+  $('history-next').disabled=live;$('history-window-next').disabled=live;
  }
- function navigate(days){rangeEnd=new Date(Math.min(Date.now(),rangeEnd.getTime()+days*DAY));live=rangeEnd.getTime()>=Date.now()-1000;load();}
- $('history-prev').onclick=()=>navigate(-1);$('history-next').onclick=()=>navigate(1);
+ function navigate(ms){rangeEnd=new Date(Math.min(Date.now(),rangeEnd.getTime()+ms));live=rangeEnd.getTime()>=Date.now()-1000;load();}
+ $('history-prev').onclick=()=>navigate(-DAY);$('history-next').onclick=()=>navigate(DAY);
+ const windowHours=()=>({'6h':6,'24h':24,'48h':48})[$('chart-range').value]||24;
+ $('history-window-prev').onclick=()=>navigate(-windowHours()*HOUR);
+ $('history-window-next').onclick=()=>navigate(windowHours()*HOUR);
  function now(){live=true;rangeEnd=new Date();$('history-day').value='';load();}
- $('history-now').onclick=now;$('forecast-view-live').onclick=now;
+ const openLiveRange=value=>{const select=$('chart-range');select.value=value;select.dispatchEvent(new Event('change'));now();};
+ $('history-now').onclick=()=>openLiveRange('6h');$('forecast-view-live').onclick=()=>openLiveRange('future');
  // Swiss calendar day end, not browser local time or noon UTC; DST tested.
  $('history-day').addEventListener('change',e=>{if(!e.target.value)return;rangeEnd=new Date(Math.min(Date.now(),window.SurplusTime.swissDayEnd(e.target.value)));live=rangeEnd.getTime()>=Date.now()-1000;load();});
  async function archives(){

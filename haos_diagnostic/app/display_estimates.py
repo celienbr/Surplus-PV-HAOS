@@ -11,7 +11,17 @@ def indicative_display(pv_daily, export_observed, requested, *,
                        request_seconds=0, grid_seconds=0, elapsed_seconds=0,
                        topology_verified=False, intervals=None):
     """Never interpolate a missing value or silently treat it as zero."""
-    result = {'kind': 'indicative_interval_estimate',
+    seconds = intervals.get('seconds') if intervals is not None else None
+    if not topology_verified:
+        interval_status, seconds = 'TOPOLOGY_UNCONFIRMED', 0.
+    elif intervals is None:
+        interval_status = 'HISTORY_READ_ERROR'
+    else:
+        interval_status = intervals.get('status', 'COVERED' if energy(seconds) and seconds > 0
+                                        else 'NO_COMMON_INTERVALS')
+    result = {'interval_status': interval_status,
+              'interval_seconds': float(seconds) if energy(seconds) else None,
+              'kind': 'indicative_interval_estimate',
               'pv_daily_kwh': float(pv_daily) if energy(pv_daily) else None,
               'export_observed_kwh': float(export_observed) if energy(export_observed) and grid_seconds > 0 else None,
               'requested_observed_kwh': float(requested) if energy(requested) and request_seconds > 0 else None,
@@ -26,6 +36,7 @@ def indicative_display(pv_daily, export_observed, requested, *,
     pv, exported, boiler = (result[key] for key in
                             ('pv_daily_kwh', 'export_observed_kwh', 'requested_observed_kwh'))
     if pv is None:
+        result['interval_pv_split_status'] = 'PV_TOTAL_UNAVAILABLE'
         return result
     # Export may include metering noise, a different perimeter, or stale PV.
     # Do not invent negative residuals; flag mismatched observations to the UI.
@@ -40,7 +51,6 @@ def indicative_display(pv_daily, export_observed, requested, *,
     if not all(energy(intervals.get(key)) for key in keys):
         return result
     solar, network, other, injection = (intervals[key] for key in keys)
-    result['interval_seconds'] = intervals['seconds']
     if boiler is not None and solar + network <= boiler:
         result.update(interval_boiler_pv_kwh=solar, interval_boiler_grid_kwh=network,
                       interval_boiler_unknown_kwh=max(0., boiler-solar-network))
@@ -48,4 +58,6 @@ def indicative_display(pv_daily, export_observed, requested, *,
         result.update(interval_pv_boiler_kwh=solar, interval_pv_house_kwh=other,
                       interval_pv_injection_kwh=injection,
                       interval_pv_unknown_kwh=max(0., pv-solar-other-injection))
+    else:
+        result['interval_pv_split_status'] = 'INTERVAL_PARTS_EXCEED_PV_TOTAL'
     return result

@@ -50,7 +50,8 @@ def estimate(grid_rows, pv_rows, start, now):
     grid = iter(intervals(grid_rows, start, now, grid_valid))
     pv = iter(intervals(pv_rows, start, now, pv_valid))
     g, p = next(grid, None), next(pv, None)
-    result = dict(seconds=0., boiler_pv=0., boiler_grid=0., other_pv=0., injection=0.)
+    result = dict(seconds=0., boiler_pv=0., boiler_grid=0., other_pv=0., injection=0.,
+                  status='NO_COMMON_INTERVALS' if p is not None else 'PV_READINGS_UNUSABLE')
     while g and p:
         left, right = max(g[2], p[2]), min(g[1], p[1])
         if left < right:
@@ -76,12 +77,14 @@ def estimate(grid_rows, pv_rows, start, now):
             g = next(grid, None)
         else:
             p = next(pv, None)
+    if result['seconds'] > 0:
+        result['status'] = 'COVERED'
     return result
 
 
 def daily_interval_estimate(store, now, entity):
-    if not entity:
-        return None
+    if not entity or not entity.strip():
+        return {'seconds': 0., 'status': 'PV_SOURCE_UNCONFIGURED'}
     start = now.astimezone(ZONE).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
     bounds = ((start-timedelta(seconds=MAX_GAP)).isoformat(), now.isoformat())
     with closing(sqlite3.connect(store.path.absolute().as_uri()+'?mode=ro', uri=True, timeout=5)) as db:

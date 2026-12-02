@@ -1,4 +1,4 @@
-// Alpha.43: indicative visual fallback is visibly separate from strict ledger.
+// Alpha.52: indicative visual fallback is visibly separate from strict ledger.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -45,26 +45,31 @@ async function render(fixture) {
 }
 
 async function run() {
-  const indicative = {kind:'indicative_upper_hypothesis',pv_daily_kwh:5,
+  const indicative = {kind:'indicative_interval_estimate',pv_daily_kwh:5,
     export_observed_kwh:0.4, export_shown_kwh:0.4,
     requested_observed_kwh:2,requested_covered_seconds:600,
-    pv_to_boiler_upper_kwh:2,boiler_non_pv_hypothesis_kwh:0,
-    pv_other_unattributed_kwh:2.6,grid_covered_seconds:900,elapsed_seconds:5400};
+    interval_seconds:120,interval_status:'COVERED',
+    interval_boiler_pv_kwh:0.2,interval_boiler_grid_kwh:0.1,interval_boiler_unknown_kwh:1.7,
+    interval_pv_boiler_kwh:0.2,interval_pv_house_kwh:0.1,interval_pv_injection_kwh:0.05,
+    interval_pv_unknown_kwh:4.65,grid_covered_seconds:900,elapsed_seconds:5400};
   const loose = await render({production_kwh:5,balance_status:'Couverture incomplète',
     balance_covered_seconds:0,balance_diagnostics_since_start:{BALANCE_INCONSISTENT:12},
     indicative_display:indicative});
-  assert.match(loose.el('ce-status').textContent, /Hypothèse graphique/);
+  assert.match(loose.el('ce-status').textContent, /Demande observée/);
   assert.match(loose.el('ce-provided').textContent, /≈/);
   assert.equal(loose.el('ce-provided-label').textContent,'Demande observée (partielle)');
-  assert.match(loose.labels('ce-legend').join(' '), /PV : plafond hypothétique/);
-  assert.match(loose.labels('pv-home-legend').join(' '), /Boiler : plafond hypothétique/);
-  assert.match(loose.el('pv-home-note').textContent, /pas une attribution réelle|sans preuve de consommation réelle/);
+  assert.match(loose.labels('ce-legend').join(' '), /Surplus PV estimé/);
+  assert.match(loose.labels('pv-home-legend').join(' '), /Boiler estimé/);
+  assert.match(loose.el('pv-home-note').textContent, /Puissance boiler demandée, non mesurée/);
   assert.equal(loose.el('balance-diag-accepted').textContent, '0');
   assert.equal(loose.el('balance-diag-rejected').textContent, '12');
 
   const unknown = await render({production_kwh:5, indicative_display:{...indicative,
-    export_shown_kwh:null,pv_to_boiler_upper_kwh:null,requested_observed_kwh:null}});
-  assert.match(unknown.el('pv-home-status').textContent,/indicative/);
+    export_shown_kwh:null,requested_observed_kwh:null,
+    interval_seconds:0,interval_status:'NO_COMMON_INTERVALS',interval_pv_boiler_kwh:null}});
+  assert.match(unknown.el('pv-home-status').textContent,/Répartition indisponible · 0 min communes/);
+  assert.match(unknown.el('pv-home-total').textContent, /5,0 kWh/);
+  assert.match(unknown.el('indicative-coverage-detail').textContent, /0 min communes.*Aucune plage cohérente/);
   assert.match(unknown.labels('pv-home-legend').join(' '), /non ventilée/);
   assert.equal(unknown.el('ce-status').textContent,'Répartition indisponible');
 
@@ -85,14 +90,16 @@ async function run() {
     covered_injection_kwh:0.005,production_kwh:0.8,
     indicative_display:{...indicative,pv_daily_kwh:0.8,
       export_observed_kwh:0.1,export_shown_kwh:0.1,
-      requested_observed_kwh:0.06,pv_to_boiler_upper_kwh:0.06,
-      boiler_non_pv_hypothesis_kwh:0,pv_other_unattributed_kwh:0.64}
+      requested_observed_kwh:0.06,
+      interval_boiler_pv_kwh:0.01,interval_boiler_grid_kwh:0,interval_boiler_unknown_kwh:0.05,
+      interval_pv_boiler_kwh:0.01,interval_pv_house_kwh:0.01,interval_pv_injection_kwh:0.01,
+      interval_pv_unknown_kwh:0.77}
   };
   const partialView = await render(partial);
   assert.match(partialView.el('pv-home-status').textContent,/≈ Répartition indicative/);
-  assert.match(partialView.el('ce-status').textContent,/≈ Hypothèse graphique/);
+  assert.match(partialView.el('ce-status').textContent,/≈ Demande observée/);
   assert.match(partialView.el('ce-provided').textContent,/≈ 60 Wh/);
-  assert.match(partialView.labels('pv-home-legend').join(' '),/Boiler : plafond hypothétique/);
+  assert.match(partialView.labels('pv-home-legend').join(' '),/Boiler estimé/);
   assert.match(partialView.el('pv-home-note').textContent,/1,8 min de bilan strict/);
   assert.equal(partialView.el('balance-diag-coverage').textContent,'1,8 min');
   assert.equal(partialView.el('balance-diag-accepted').textContent,'11');

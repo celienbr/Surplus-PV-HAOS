@@ -1,4 +1,4 @@
-"""Alpha.43: visual-only estimates never relax the accepted energy ledger."""
+"""Visual-only estimates never relax the accepted energy ledger."""
 from datetime import datetime, timedelta, timezone
 import unittest
 
@@ -39,24 +39,30 @@ class PartialRequests(unittest.TestCase):
                          (1000*60/3600000, 60))
 
 
-class DisplayHypotheses(unittest.TestCase):
-    def result(self, pv=4, exported=1, requested=2, *, topology=True):
+class DisplayEstimates(unittest.TestCase):
+    def result(self, pv=4, exported=1, requested=2, *, topology=True, intervals=None):
         return indicative_display(pv, exported, requested,
                                   request_seconds=1200, grid_seconds=3600,
-                                  elapsed_seconds=7200, topology_verified=topology)
+                                  elapsed_seconds=7200, topology_verified=topology,
+                                  intervals=intervals)
 
-    def test_upper_hypothesis_and_legend_sum(self):
-        r = self.result()
-        self.assertEqual(r['pv_to_boiler_upper_kwh'], 2)
-        self.assertEqual(r['boiler_non_pv_hypothesis_kwh'], 0)
-        self.assertEqual(r['pv_other_unattributed_kwh'], 1)
-        self.assertAlmostEqual(r['pv_to_boiler_upper_kwh'] + r['pv_other_unattributed_kwh'] +
-                               r['export_shown_kwh'], r['pv_daily_kwh'])
+    def test_no_daily_hypothesis_without_intervals(self):
+        r = self.result(intervals={'seconds': 0, 'status': 'NO_COMMON_INTERVALS'})
+        self.assertEqual(r['pv_daily_kwh'], 4)
+        self.assertEqual(r['requested_observed_kwh'], 2)
+        self.assertEqual(r['export_shown_kwh'], 1)
+        self.assertIsNone(r['pv_to_boiler_upper_kwh'])
+        self.assertNotIn('interval_pv_boiler_kwh', r)
+        self.assertNotIn('interval_boiler_pv_kwh', r)
 
-    def test_limit_when_pv_after_export_is_less_than_request(self):
-        r = self.result(pv=1.5, exported=1, requested=4)
-        self.assertEqual(r['pv_to_boiler_upper_kwh'], 0.5)
-        self.assertEqual(r['boiler_non_pv_hypothesis_kwh'], 3.5)
+    def test_only_common_intervals_with_unknown_remainder(self):
+        r = self.result(intervals={'seconds': 90, 'boiler_pv': 0.1, 'boiler_grid': 0.2,
+                                   'other_pv': 0.3, 'injection': 0.4})
+        self.assertAlmostEqual(r['interval_boiler_unknown_kwh'], 1.7)
+        self.assertAlmostEqual(r['interval_pv_unknown_kwh'], 3.2)
+        self.assertAlmostEqual(sum(r[key] for key in ('interval_pv_boiler_kwh',
+            'interval_pv_house_kwh', 'interval_pv_injection_kwh',
+            'interval_pv_unknown_kwh')), r['pv_daily_kwh'])
 
     def test_missing_export_not_assumed_zero(self):
         r = self.result(exported=None)
@@ -84,8 +90,8 @@ class DisplayHypotheses(unittest.TestCase):
         # Field Alpha.41: PV 690 W, signed grid -118 W, boiler DAC 787 W.
         self.assertIsNone(allocate(690, -118, 787))
         r = self.result(pv=0.69, exported=0.118, requested=0.787)
-        self.assertEqual(r['kind'], 'indicative_upper_hypothesis')
-        self.assertEqual(r['pv_to_boiler_upper_kwh'], 0.572)
+        self.assertEqual(r['kind'], 'indicative_interval_estimate')
+        self.assertIsNone(r['pv_to_boiler_upper_kwh'])
         self.assertIsNone(allocate(690, -118, 787))
 
 
