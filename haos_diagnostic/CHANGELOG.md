@@ -1,3 +1,7 @@
+# 1.0.0-alpha.54 — télémétrie sortante optionnelle
+
+Expéditeur optionnel séparé dans le module, désactivé par défaut. Lecture de trois routes HTTP internes autorisées, liste fermée de champs, publication par lots HTTPS uniquement vers le dépôt privé de télémétrie. Aucun changement de régulation, DAC, heartbeat ou protections. Aucun port additionnel, aucun jeton Home Assistant, pas de déploiement automatique. Tests cloud ; validation terrain requise.
+
 # 1.0.0-alpha.53 — bilans énergétiques quotidiens
 
 Au premier relevé valide de la journée à la température de confort ou au-dessus, les bargraphes « Énergie de confort » et « Production photovoltaïque » se figent jusqu’à minuit (Europe/Zurich). Le sélecteur « Jour » retrouve les bilans enregistrés et leur heure de capture. Les jours sans bilan ne sont pas reconstitués. Les mesures et la régulation restent actives.

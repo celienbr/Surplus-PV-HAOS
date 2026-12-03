@@ -1,0 +1,381 @@
+"""Independent, outbound-only Surplus PV diagnostics. Python stdlib only."""
+import csv
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import http.client
+import io
+import json
+import math
+import os
+from pathlib import Path
+import re
+import sqlite3
+import sys
+from threading import Event, Thread
+import time
+
+from .telemetry_transport import Batch, PublishError, Publisher, _read_token
+
+UTC = timezone.utc
+VERSION = re.compile(r"[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(?:-(?:alpha|beta|rc)\.[0-9]{1,5})?")
+STAMP = re.compile(r"20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-9]{2})")
+ALARM_IDS = tuple(f"A{i:03}" for i in range(1, 7))
+STATES = {"OK", "DEFAUT", "NON_VERIFIABLE", "ALARME", "WAITING", "FAULT", "UNAVAILABLE",
+          "AUTO_READY", "COMFORT_BACKUP", "THERMAL_LIMIT", "STOPPED", "MANUAL", "SENSOR_FAULT",
+          "ARRET", "AUTO", "AUTO_REEL", "MANUEL_REEL", "NORMAL", "ACK", "NACK", "ERROR",
+          "INACTIVE", "TWO_RECENT", "ONE_RECENT", "ONE_RECENT_OTHER_OLD_ZERO", "NONE",
+          "DUE", "HOLDING", "COMPLETE", "NOT_DUE", "ON_TRACK", "DISABLED", "COMFORT_REACHED",
+          "ALREADY_COMFORT", "BEFORE_DEADLINE", "MISSED", "DEADLINE_PASSED", "COMFORT_MET",
+          "ENOUGH_TEMP", "SLEEPING", "READY", "UNKNOWN", "STALE", "INVALID", "UNCONFIGURED"}
+CSV = ("sample_at", "available", "cycle_at", "version", "grid_net_w", "grid_age_s",
+       "grid_coverage", "boiler_c", "comfort_min_c", "model_ceiling_c", "backup_allowed",
+       "boiler_requested_w", "control_target_w", "mode", "control_state", "dac_ack",
+       "heartbeat_state", *ALARM_IDS, "pv_ac_w", "pv_at", "house_estimate_w", "house_estimate_at")
+MAX_RESPONSE = 384 * 1024
+MAX_LOCAL_ROWS = 48 * 360
+MAX_QUEUE = 48
+
+
+def obj(x):
+    return x if type(x) is dict else {}
+
+
+def enum(x):
+    return x if type(x) is str and x in STATES else None
+
+
+def num(x, lo, hi):
+    if type(x) in (int, float) and lo <= x <= hi and math.isfinite(x):
+        return round(x, 3)
+    return None
+
+
+def flag(x):
+    return x if type(x) is bool else None
+
+
+def parse_stamp(x):
+    if type(x) is str and STAMP.fullmatch(x):
+        try:
+            return datetime.fromisoformat(x.replace("Z", "+00:00")).astimezone(UTC)
+        except ValueError:
+            pass
+    return None
+
+
+def stamp(t):
+    return datetime.fromtimestamp(t, UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def age(t, at, maximum):
+    return at is not None and -2 <= t - at.timestamp() <= maximum
+
+
+def reg(payload, t):
+    node = obj(payload)
+    d = obj(node.get("control_decision"))
+    c = obj(node.get("comfort"))
+    alarms = obj(d.get("alarms"))
+    cycle = parse_stamp(node.get("updated_at"))
+    v = node.get("version")
+    v = v if type(v) is str and VERSION.fullmatch(v) else None
+    current = age(t, cycle, 45) and v is not None
+    minimum_age = num(d.get("meter_age_s"), -2, 86400)
+    grid_age = minimum_age + t - cycle.timestamp() if current and minimum_age is not None else None
+    grid = (num(node.get("meter_w"), -100000, 100000)
+            if current and grid_age is not None and -2 <= grid_age <= 60 and node.get("status") == "OK"
+            else None)
+    out = {
+        "sample_at": stamp(t), "available": current, "cycle_at": stamp(cycle.timestamp()) if cycle else None,
+        "version": v, "grid_net_w": grid, "grid_age_s": num(grid_age, -2, 86400),
+        "grid_coverage": enum(d.get("coverage")) if current else None,
+        "boiler_c": (num(node.get("water_temperature_c"), 0, 90)
+                     if current and node.get("temperature_source") == "HOME_ASSISTANT" else None),
+        "comfort_min_c": num(c.get("minimum_c"), 30, 85) if current else None,
+        "model_ceiling_c": num(c.get("maximum_c"), 30, 85) if current else None,
+        "backup_allowed": flag(c.get("grid_backup_enabled")) if current else None,
+        "boiler_requested_w": num(node.get("requested_boiler_w"), 0, 10000) if current else None,
+        "control_target_w": num(d.get("command_after_w"), 0, 10000) if current else None,
+        "mode": enum(d.get("mode")) if current else None,
+        "control_state": enum(node.get("control_state")) if current else None,
+        "dac_ack": enum(d.get("dac_ack")) if current else None,
+        "heartbeat_state": enum(d.get("heartbeat_state")) if current else None,
+    }
+    out.update({k: enum(alarms.get(k)) if current else None for k in ALARM_IDS})
+    return out
+
+
+def pv_from_energy(payload, t):
+    body = obj(payload)
+    pv = obj(obj(body.get("pv_actual")).get("power"))
+    sc = obj(body.get("self_consumption"))
+    house = obj(sc.get("power"))
+
+    def fresh(row):
+        at = parse_stamp(row.get("at"))
+        until = parse_stamp(row.get("valid_until"))
+        ok = row.get("status") == "OK" and age(t, at, 120) and until and t <= until.timestamp()
+        return stamp(at.timestamp()) if ok else None
+
+    pv_at = fresh(pv)
+    pv_w = num(pv.get("value"), 0, 100000) if pv_at and pv.get("unit") == "W" else None
+    house_at = fresh(house)
+    house_w = (num(house.get("house_w"), 0, 150000)
+               if sc.get("topology_verified") is True and house_at and pv_w is not None
+               and num(house.get("sync_delta_seconds"), 0, 15) is not None else None)
+    return {"pv_ac_w": pv_w, "pv_at": pv_at if pv_w is not None else None,
+            "house_estimate_w": house_w, "house_estimate_at": house_at if house_w is not None else None}
+
+
+def comfort_energy(payload, t):
+    x = obj(payload)
+    day = x.get("local_day")
+    if type(day) is not str or not re.fullmatch(r"20[0-9]{2}-[0-9]{2}-[0-9]{2}", day):
+        return {"state": "UNAVAILABLE"}
+    try:
+        datetime.strptime(day, "%Y-%m-%d")
+    except ValueError:
+        return {"state": "UNAVAILABLE"}
+    if x.get("energy_snapshot_error") is True:
+        return {"state": "ARCHIVE_UNAVAILABLE", "local_day": day}
+    frozen = obj(x.get("energy_snapshot"))
+    at = parse_stamp(frozen.get("captured_at"))
+    valid = at and at.timestamp() <= t + 2 and frozen.get("day") == day and type(frozen.get("data")) is dict
+    if frozen and not valid:
+        return {"state": "ARCHIVE_UNAVAILABLE", "local_day": day}
+    d = obj(frozen.get("data")) if valid else x
+    return {"state": "FROZEN" if valid else "LIVE", "local_day": day,
+            "captured_at": stamp(at.timestamp()) if valid else None,
+            **{k: num(d.get(k), 0, 5000) for k in
+               ("provided_kwh", "pv_kwh", "grid_kwh", "production_kwh", "remaining_kwh", "reference_kwh")},
+            "covered_seconds": num(d.get("balance_covered_seconds"), 0, 90000)}
+
+
+class Source:
+    """No credentials, proxy, redirects, dynamic paths, listeners or writes."""
+
+    def read(self, kind):
+        path = {"status": "/api/telemetry", "comfort": "/api/comfort-energy",
+                "energy": "/api/energy?period=day"}[kind]
+        conn = http.client.HTTPConnection("127.0.0.1", 8099, timeout=1.5)
+        try:
+            conn.request("GET", path, headers={"Accept": "application/json", "Connection": "close"})
+            reply = conn.getresponse()
+            if reply.status != 200 or not (reply.getheader("Content-Type") or "").startswith("application/json"):
+                return None
+            data = reply.read(MAX_RESPONSE + 1)
+            return json.loads(data) if len(data) <= MAX_RESPONSE else None
+        except (OSError, http.client.HTTPException, ValueError, RecursionError):
+            return None
+        finally:
+            conn.close()
+
+
+def latest_blob(sample, energy, t, lost, exceptional):
+    return json.dumps({"schema": 1, "created_at": stamp(t), "sample": sample,
+                       "energy_estimates": energy, "expired_local_batches": lost,
+                       "exceptional": exceptional}, allow_nan=False, separators=(",", ":"),
+                      sort_keys=True).encode()
+
+
+class Local:
+    def __init__(self, path):
+        self.path = path
+        # Limit each write lock to the companion database only.
+        with self.connect() as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS sample(t INTEGER PRIMARY KEY, v TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS outbox(t INTEGER PRIMARY KEY, j BLOB NOT NULL, c BLOB NOT NULL);
+                CREATE TABLE IF NOT EXISTS state(k TEXT PRIMARY KEY, v INTEGER NOT NULL);
+            """)
+
+    @contextmanager
+    def connect(self):
+        db = sqlite3.connect(self.path, timeout=1.0)
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    @staticmethod
+    def read_state(db, key, default):
+        value = db.execute("SELECT v FROM state WHERE k=?", (key,)).fetchone()
+        return value[0] if value else default
+
+    @staticmethod
+    def write_state(db, key, value):
+        db.execute("INSERT OR REPLACE INTO state VALUES (?,?)", (key, value))
+
+    def record(self, t, row, exceptional, energy=None, preview=None):
+        with self.connect() as db:
+            db.execute("INSERT OR IGNORE INTO sample VALUES (?,?)", (t, json.dumps(row, allow_nan=False)))
+            db.execute("DELETE FROM sample WHERE t < ?", (t - 172800,))
+            db.execute("DELETE FROM sample WHERE t < (SELECT min(t) FROM (SELECT t FROM sample ORDER BY t DESC LIMIT ?))",
+                       (MAX_LOCAL_ROWS,))
+            utc_slot = t // 3600
+            previous_slot = self.read_state(db, "slot", utc_slot)
+            last_alarm = self.read_state(db, "last_alarm", 0)
+            due = utc_slot > previous_slot
+            utc_day = t // 86400
+            alarm_day = self.read_state(db, "alarm_day", utc_day)
+            alarm_count = self.read_state(db, "alarm_count", 0) if utc_day <= alarm_day else 0
+            alarm_due = exceptional and t - last_alarm >= 3600 and alarm_count < 4
+            self.write_state(db, "slot", max(utc_slot, previous_slot))
+            if not (due or alarm_due or preview is not None):
+                return
+            if alarm_due:
+                self.write_state(db, "last_alarm", t)
+                self.write_state(db, "alarm_day", max(utc_day, alarm_day))
+                self.write_state(db, "alarm_count", alarm_count + 1)
+            last = self.read_state(db, "batched_at", t - 3600)
+            export = due or alarm_due
+            if not export and preview is not None:
+                # Preview before enabling cloud output, without filling the outbox.
+                j = latest_blob(row, energy, t, self.read_state(db, "expired", 0), False)
+                preview.write_bytes(j)
+                return
+            points = db.execute("SELECT v FROM sample WHERE t > ? AND t <= ? ORDER BY t LIMIT 360",
+                                (max(last, t - 3600), t)).fetchall()
+            out = io.StringIO(newline="")
+            w = csv.DictWriter(out, fieldnames=CSV)
+            w.writeheader()
+            for (payload,) in points:
+                w.writerow(json.loads(payload))
+            lost = self.read_state(db, "expired", 0)
+            if last < t - 3600:
+                lost += 1
+            if preview is None:
+                while db.execute("SELECT count(*) FROM outbox").fetchone()[0] >= MAX_QUEUE:
+                    db.execute("DELETE FROM outbox WHERE t=(SELECT min(t) FROM outbox)")
+                    lost += 1
+            self.write_state(db, "expired", lost)
+            self.write_state(db, "batched_at", t)
+            j = latest_blob(row, energy, t, lost, alarm_due)
+            if preview is not None:
+                preview.write_bytes(j)
+                preview.with_suffix(".csv").write_bytes(out.getvalue().encode())
+                return
+            db.execute("INSERT OR IGNORE INTO outbox VALUES (?,?,?)", (t, j, out.getvalue().encode()))
+
+    def oldest(self):
+        with self.connect() as db:
+            return db.execute("SELECT t,j,c FROM outbox ORDER BY t LIMIT 1").fetchone()
+
+    def acknowledge(self, t):
+        with self.connect() as db:
+            db.execute("DELETE FROM outbox WHERE t=?", (t,))
+
+    def wants_extra(self, t):
+        with self.connect() as db:
+            return t // 3600 > self.read_state(db, "slot", t // 3600)
+
+
+def outbox(local, publisher, stop, once=False):
+    delay = 5
+    while not stop.is_set():
+        try:
+            batch = local.oldest()
+            if batch:
+                t, j, c = batch
+                publisher.publish(Batch(datetime.fromtimestamp(t, UTC), j, c))
+                local.acknowledge(t)
+            delay = 5
+        except PublishError as error:
+            if not error.retryable:
+                if not once:
+                    print("Surplus PV telemetry: export paused; check local authorization or repository", flush=True)
+                return
+            delay = min(600, delay * 2)
+        except (OSError, sqlite3.Error):
+            delay = min(600, delay * 2)
+        if once:
+            return
+        stop.wait(delay)
+
+
+class AlarmEdges:
+    def __init__(self):
+        self.previous = frozenset()
+        self.reported = frozenset()
+
+    def observe(self, row):
+        if not row["available"]:
+            self.previous = frozenset()
+            return False
+        severe = frozenset(k for k in (*ALARM_IDS, "heartbeat_state") if row.get(k) == "DEFAUT")
+        new = bool((severe & self.previous) - self.reported)
+        self.reported = (self.reported & severe) | (severe & self.previous)
+        self.previous = severe
+        return new
+
+
+def main(option_file=Path("/data/options.json"), data=Path("/data/surplus_pv_telemetry"),
+         token_path=Path("/config/spv-github-pat"), parent=None):
+    os.umask(0o077)
+    opts = obj(json.loads(option_file.read_text(encoding="utf-8")))
+    preview = opts.get("telemetry_preview") is True
+    requested = opts.get("telemetry_export") is True
+    if not preview and not requested:
+        return
+    enabled = requested and opts.get("telemetry_private_actions_off_verified") is True
+    if requested:
+        if not enabled:
+            print("Surplus PV telemetry: confirmation dépôt/Actions manquante", flush=True)
+            return
+        try:
+            _read_token(token_path)
+        except PublishError:
+            print("Surplus PV telemetry: jeton local absent ou permissions incompatibles", flush=True)
+            return
+    # This process is intentionally lower priority than the regulator.
+    try:
+        os.nice(10)
+    except OSError:
+        pass
+    data.mkdir(mode=0o700, parents=True, exist_ok=True)
+    src = Source()
+    local = Local(data / ("queue.sqlite" if enabled else "preview.sqlite"))
+    stop = Event()
+    alarms = AlarmEdges()
+    if enabled:
+        p = Publisher(token_path, enabled=True)
+        Thread(target=outbox, args=(local, p, stop), daemon=True).start()
+    print(f"Surplus PV telemetry: {'export opt-in' if enabled else 'local preview only'}", flush=True)
+    previous_health = None
+    misses = 0
+    next_read = 0
+    try:
+        while parent is None or os.getppid() == parent:
+            tick = time.monotonic()
+            t = int(time.time()) // 10 * 10
+            payload = None
+            if tick >= next_read:
+                payload = src.read("status")
+                misses = misses + 1 if not isinstance(payload, dict) else 0
+                next_read = tick + (60 if misses >= 3 else 0)
+            row = reg(payload, time.time())
+            row["sample_at"] = stamp(t)
+            if row["available"] != previous_health:
+                label = "read route ready" if row["available"] else "diagnostics unavailable"
+                print(f"Surplus PV telemetry: {label}", flush=True)
+                previous_health = row["available"]
+            extra = local.wants_extra(t)
+            energy = None
+            if extra and row["available"]:
+                energy = comfort_energy(src.read("comfort"), time.time())
+                if opts.get("telemetry_include_hourly_pv") is True:
+                    row.update(pv_from_energy(src.read("energy"), time.time()))
+            local.record(t, row, alarms.observe(row), energy,
+                         None if enabled else data / "preview.json")
+            stop.wait(max(0.1, 10 - (time.monotonic() - tick)))
+    finally:
+        stop.set()
+
+if __name__ == "__main__":
+    try:
+        main(parent=int(sys.argv[1]))
+    except (ValueError, OSError, sqlite3.Error, IndexError):
+        print("Surplus PV telemetry: stopped; check local configuration/storage", flush=True)
+        raise SystemExit(1)

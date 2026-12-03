@@ -1,3 +1,10 @@
+# 1.0.0-alpha.54 : télémétrie optionnelle (expérimentale, ARM64)
+
+`telemetry_preview` permet un aperçu local ; export désactivé par défaut. Le mode export exige en plus `telemetry_export` et `telemetry_private_actions_off_verified`, ainsi qu'un jeton GitHub à portée limitée au dépôt privé, conservé uniquement dans le dossier local protégé de cet add-on. Aucune valeur de secret ne doit figurer dans les options, les journaux ou les sauvegardes distantes. L'API interne du régulateur est seulement lue sur la boucle locale. Le processus de régulation, les périphériques déclarés, les politiques de chauffe et les protections sont inchangés ; ne pas confondre avec une validation sur installation.
+
+Avant mise à jour, sauvegarder le module et conserver Alpha.53. Essayer d’abord seulement `telemetry_preview: true`, avec `telemetry_export: false` et sans jeton, puis observer le journal du module et la régulation. Pour ce projet uniquement, activer l’export après la recette locale, après vérification du dépôt cible privé avec Actions désactivées et de l’accès lecteur. Conserver le jeton GitHub à portée fine du dépôt de télémétrie dans `spv-github-pat` dans le dossier de configuration local protégé de ce module, accessible au seul utilisateur du processus ; exclure ce dossier et les données de télémétrie des sauvegardes ou synchronisations non locales. Ne pas transmettre de jeton via ce dépôt, les options ou un message. Ne pas faire tourner en parallèle le pilote compagnon. Le retour à Alpha.53 est validé sur base SQLite isolée, pas sur un Supervisor réel.
+
+
 # Surplus PV — Home Assistant OS 1.0.0-alpha.53
 
 Au premier relevé valide de la journée à la température de confort ou au-dessus, les bargraphes « Énergie de confort » et « Production photovoltaïque » se figent jusqu’à minuit (Europe/Zurich). Le sélecteur « Jour » retrouve les bilans enregistrés et leur heure de capture. Les jours sans bilan ne sont pas reconstitués. Les mesures et la régulation restent actives.

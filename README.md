@@ -1,5 +1,8 @@
 # Surplus PV — Canal de distribution Home Assistant OS
 
+**Alpha.54 — télémétrie sortante optionnelle (expérimentale, ARM64).** Aucun changement de réglage de chauffe ou de protection. Les diagnostics peuvent être envoyés au dépôt privé de télémétrie prévu pour ce projet, sans port entrant ni jeton Home Assistant. Tout envoi est désactivé par défaut. Les autres installations doivent garder l’export désactivé. Sauvegarder Surplus PV avant la mise à jour et laisser l’export désactivé pendant le premier essai. Vérification cloud, pas de recette sur l’installation réelle.
+
+
 **Alpha.53 — bilans énergétiques quotidiens.** Au premier relevé valide de la journée à la température de confort ou au-dessus, les bargraphes « Énergie de confort » et « Production photovoltaïque » se figent jusqu’à minuit (Europe/Zurich). Le sélecteur « Jour » retrouve les bilans enregistrés et leur heure de capture. Les jours sans bilan ne sont pas reconstitués. Les mesures et la régulation restent actives.
 
 Alpha.52 (distribution expérimentale ARM64) : courbes historiques avec plages 6/24/48 h, vues empilée et superposée, curseur et zoom. Le diagnostic de répartition indicative explique les données manquantes (#103). La température du boiler s’affiche à partir de nouveaux relevés valides, sans rétrocalcul. Régulation, rampes, DAC, heartbeat et protections inchangés. Démarrage du service et reprise de l’historique vérifiés en ARM64 émulé ; installation par un Supervisor HAOS complet et essais sur matériel non vérifiés. Sauvegarder l’application avant la mise à jour ; retour Alpha.51 avec la sauvegarde.
