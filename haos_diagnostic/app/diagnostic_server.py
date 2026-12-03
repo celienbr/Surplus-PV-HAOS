@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import replace
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock, Thread, Event
@@ -34,7 +34,7 @@ from .display_estimates import indicative_display
 from .interval_display_energy import daily_interval_estimate
 from .pv_actual import PVAcquisition, read_observation
 from .energy_balance import DailyEnergyBalance, synchronized_sample
-from .daily_comfort_goal import DailyComfortGoal
+from .daily_comfort_goal import DailyComfortGoal, DailyEnergySnapshots
 from .gp8600 import make_dac, number
 from .output_control import OutputControl
 from .dac_calibration import CalibrationStore
@@ -428,6 +428,12 @@ class Diagnostic:
         self.balance_grid_direction = 0
         self.energy_balance = None
         self.daily_comfort_goal = None
+        self.energy_snapshots = None
+        if history_store is not None:
+            try:
+                self.energy_snapshots = DailyEnergySnapshots(history_store)
+            except (sqlite3.Error, OSError):
+                LOG.exception('Archives des bargraphes indisponibles')
         if history_store is not None and self.options['pv_actual_power_entity']:
             try:
                 self.energy_balance = DailyEnergyBalance(history_store)
@@ -1978,7 +1984,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.0.0-alpha.52",
+            "version": "1.0.0-alpha.53",
             "weather_toggle_token": self.weather_toggle_token,
             "read_only": False,
             "temperature_source": self.temperature_source,
@@ -2082,6 +2088,29 @@ class Diagnostic:
         except (sqlite3.Error, OSError, ValueError):
             LOG.exception('Objectif quotidien de confort indisponible')
 
+    def capture_daily_energy(self, now=None):
+        snapshots = self.energy_snapshots
+        if snapshots is None:
+            return
+        now = now or datetime.now(timezone.utc)
+        with self.lock:
+            with self.output.lock:
+                temperature = self.output.temperature
+                if not valid_boiler_temperature(temperature, now, self.output.max_age):
+                    return
+                if temperature.measured_at.astimezone(ZONE).date() != now.astimezone(ZONE).date():
+                    return
+                water = temperature.value
+            options = dict(self.options)
+        if water < options['weather_min_c']:
+            return
+        try:
+            day = now.astimezone(ZONE).date().isoformat()
+            if snapshots.read(day) is None:
+                snapshots.capture(now, comfort_bar_data(self, now, water, options))
+        except (ValueError, OSError, sqlite3.Error):
+            LOG.exception('Enregistrement du bilan figé impossible')
+
     def loop(self, stop: Event) -> None:
         while not stop.is_set():
             wake = getattr(self.client, 'grid_wake', None)
@@ -2094,6 +2123,71 @@ class Diagnostic:
                 # Periodic fallback retains freshness and watchdog checks;
                 # changed HA cache entries trigger the next cycle sooner.
                 wake.wait(self.options["sample_seconds"])
+
+
+def comfort_bar_data(diag, now, water, options):
+    need = plan_comfort(options, now, water)['energy_needed_kwh'] if water is not None else None
+    data = {'provided_kwh': None, 'pv_kwh': None, 'grid_kwh': None,
+            'period_start': now.astimezone(ZONE).replace(
+                hour=0, minute=0, second=0, microsecond=0).isoformat(),
+            'through': None, 'timezone': 'Europe/Zurich'}
+    if diag.history_store:
+        try:
+            data.update(daily_requested_estimate(diag.history_store, now))
+        except (sqlite3.Error, OSError, ValueError):
+            LOG.warning('Cumul estimé du boiler indisponible')
+    if diag.energy_balance:
+        try:
+            data.update(diag.energy_balance.daily(now))
+        except (sqlite3.Error, OSError, ValueError):
+            data['balance_status'] = 'Historique du bilan indisponible'
+    if 'production_kwh' not in data:
+        today = diag.pv_actual.snapshot(now)['today']
+        if (today['status'] == 'OK' and
+                parse_time(today['at']).astimezone(ZONE).date() == now.astimezone(ZONE).date()):
+            data['production_kwh'] = today['value']
+            data['production_through'] = today['at']
+    data['remaining_kwh'] = need
+    data['comfort_met'] = water is not None and water >= options['weather_min_c']
+    daily_goal = getattr(diag, 'daily_comfort_goal', None)
+    if daily_goal is not None:
+        data.update(daily_goal.read(now, options['weather_min_c']))
+    # Visual fallback only: partial observation of commands and
+    # export, not part of the strict acceptance/goal/controller.
+    topology_verified = options.get('pv_self_consumption_topology_verified', False)
+    pv_entity = options.get('pv_actual_power_entity')
+    interval_estimate = None
+    if topology_verified:
+        if not pv_entity or not pv_entity.strip():
+            interval_estimate = {'seconds': 0., 'status': 'PV_SOURCE_UNCONFIGURED'}
+        elif diag.history_store:
+            try:
+                interval_estimate = daily_interval_estimate(diag.history_store, now, pv_entity)
+            except (sqlite3.Error, OSError, ValueError, TypeError, KeyError):
+                LOG.warning('Historique synchronisé indicatif indisponible')
+    requested, grid_day = {}, {}
+    if diag.history_store:
+        try:
+            requested = daily_partial_requested_energy(diag.history_store, now)
+        except (sqlite3.Error, OSError, ValueError, TypeError, KeyError):
+            LOG.warning('Historique des consignes indicatives indisponible')
+    if diag.energy_dashboard:
+        try:
+            grid_day = diag.energy_dashboard.query(
+                'day', now.astimezone(ZONE).date().isoformat(), now)
+        except (sqlite3.Error, OSError, ValueError, TypeError, KeyError):
+            LOG.warning('Historique réseau indicatif indisponible')
+    data['indicative_display'] = indicative_display(
+        data.get('production_kwh'),
+        grid_day.get('totals', {}).get('export_kwh'),
+        requested.get('requested_covered_kwh'),
+        request_seconds=requested.get('requested_covered_seconds', 0),
+        grid_seconds=grid_day.get('covered_seconds', 0),
+        elapsed_seconds=grid_day.get('elapsed_seconds', 0),
+        topology_verified=topology_verified, intervals=interval_estimate)
+    data['reference_kwh'] = (data['provided_kwh'] + need
+        if data['provided_kwh'] is not None and need is not None else None)
+    return data
 
 
 def handler_factory(diag: Diagnostic):
@@ -2196,71 +2290,43 @@ def handler_factory(diag: Diagnostic):
                         water = temperature.value if fresh else None
                     options = dict(diag.options)
                 try:
-                    need = plan_comfort(options, now, water)['energy_needed_kwh'] if water is not None else None
-                    data = {'provided_kwh': None, 'pv_kwh': None, 'grid_kwh': None,
-                            'period_start': now.astimezone(ZONE).replace(
-                                hour=0, minute=0, second=0, microsecond=0).isoformat(),
-                            'through': None, 'timezone': 'Europe/Zurich'}
-                    if diag.history_store:
-                        try:
-                            data.update(daily_requested_estimate(diag.history_store, now))
-                        except (sqlite3.Error, OSError, ValueError):
-                            LOG.warning('Cumul estimé du boiler indisponible')
-                    if diag.energy_balance:
-                        try:
-                            data.update(diag.energy_balance.daily(now))
-                        except (sqlite3.Error, OSError, ValueError):
-                            data['balance_status'] = 'Historique du bilan indisponible'
-                    if 'production_kwh' not in data:
-                        today = diag.pv_actual.snapshot(now)['today']
-                        if (today['status'] == 'OK' and
-                                parse_time(today['at']).astimezone(ZONE).date() == now.astimezone(ZONE).date()):
-                            data['production_kwh'] = today['value']
-                            data['production_through'] = today['at']
-                    data['remaining_kwh'] = need
-                    data['comfort_met'] = water is not None and water >= options['weather_min_c']
-                    daily_goal = getattr(diag, 'daily_comfort_goal', None)
-                    if daily_goal is not None:
-                        data.update(daily_goal.read(now, options['weather_min_c']))
-                    # Visual fallback only: partial observation of commands and
-                    # export, not part of the strict acceptance/goal/controller.
-                    topology_verified = options.get('pv_self_consumption_topology_verified', False)
-                    pv_entity = options.get('pv_actual_power_entity')
-                    interval_estimate = None
-                    if topology_verified:
-                        if not pv_entity or not pv_entity.strip():
-                            interval_estimate = {'seconds': 0., 'status': 'PV_SOURCE_UNCONFIGURED'}
-                        elif diag.history_store:
-                            try:
-                                interval_estimate = daily_interval_estimate(diag.history_store, now, pv_entity)
-                            except (sqlite3.Error, OSError, ValueError, TypeError, KeyError):
-                                LOG.warning('Historique synchronisé indicatif indisponible')
-                    requested, grid_day = {}, {}
-                    if diag.history_store:
-                        try:
-                            requested = daily_partial_requested_energy(diag.history_store, now)
-                        except (sqlite3.Error, OSError, ValueError, TypeError, KeyError):
-                            LOG.warning('Historique des consignes indicatives indisponible')
-                    if diag.energy_dashboard:
-                        try:
-                            grid_day = diag.energy_dashboard.query(
-                                'day', now.astimezone(ZONE).date().isoformat(), now)
-                        except (sqlite3.Error, OSError, ValueError, TypeError, KeyError):
-                            LOG.warning('Historique réseau indicatif indisponible')
-                    data['indicative_display'] = indicative_display(
-                        data.get('production_kwh'),
-                        grid_day.get('totals', {}).get('export_kwh'),
-                        requested.get('requested_covered_kwh'),
-                        request_seconds=requested.get('requested_covered_seconds', 0),
-                        grid_seconds=grid_day.get('covered_seconds', 0),
-                        elapsed_seconds=grid_day.get('elapsed_seconds', 0),
-                        topology_verified=topology_verified, intervals=interval_estimate)
-                    data['reference_kwh'] = (data['provided_kwh'] + need
-                        if data['provided_kwh'] is not None and need is not None else None)
+                    data = comfort_bar_data(diag, now, water, options)
                 except (ValueError, sqlite3.Error, OSError):
                     data = {'provided_kwh': None, 'pv_kwh': None, 'grid_kwh': None,
                             'remaining_kwh': None, 'reference_kwh': None, 'comfort_met': False}
+                day = now.astimezone(ZONE).date().isoformat()
+                data['local_day'] = day
+                snapshots = getattr(diag, 'energy_snapshots', None)
+                try:
+                    data['energy_snapshot'] = snapshots.read(day) if snapshots is not None else None
+                except (ValueError, OSError, sqlite3.Error):
+                    LOG.warning('Lecture du bilan figé impossible')
+                    data['energy_snapshot_error'] = True
                 body = json.dumps(data, ensure_ascii=False, allow_nan=False).encode('utf-8')
+                content_type = 'application/json; charset=utf-8'
+            elif path == "/api/comfort-energy/archive":
+                from urllib.parse import parse_qs
+                args = parse_qs(self.path.partition('?')[2], keep_blank_values=True)
+                values = args.get('day', [])
+                try:
+                    if set(args) != {'day'} or len(values) != 1:
+                        raise ValueError
+                    day = date.fromisoformat(values[0]).isoformat()
+                    if day != values[0] or day > datetime.now(timezone.utc).astimezone(ZONE).date().isoformat():
+                        raise ValueError
+                except ValueError:
+                    self.send_error(400, 'Date locale attendue : AAAA-MM-JJ')
+                    return
+                snapshots = getattr(diag, 'energy_snapshots', None)
+                try:
+                    if snapshots is None:
+                        raise sqlite3.OperationalError
+                    snapshot = snapshots.read(day)
+                except (ValueError, OSError, sqlite3.Error):
+                    self.send_error(503, 'Archives des bargraphes indisponibles')
+                    return
+                body = json.dumps({'day': day, 'snapshot': snapshot},
+                                  ensure_ascii=False, allow_nan=False).encode('utf-8')
                 content_type = 'application/json; charset=utf-8'
             elif path == "/api/output":
                 body = json.dumps({**diag.output_status(),
@@ -2532,6 +2598,7 @@ def main():
     def pv_loop():
         while not stop.is_set():
             diag.poll_pv_once()
+            diag.capture_daily_energy()
             stop.wait(diag.options['pv_actual_sample_seconds'])
     pv_worker = Thread(target=pv_loop, daemon=True)
     pv_worker.start()

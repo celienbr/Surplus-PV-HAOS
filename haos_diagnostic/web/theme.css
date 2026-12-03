@@ -282,3 +282,10 @@ html[data-view-mode="normal"] .boiler-page #heat-state{display:none!important}
 #profil .history-series summary::before{content:'▸'}
 #profil .history-series[open] summary::before{content:'▾'}
 #profil .point-detail{min-height:0;margin:.25rem 0 .45rem;padding:.45rem .6rem}
+
+.energy-snapshot-nav{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .5rem;margin-block:.5rem}
+.energy-snapshot-nav label{display:flex;align-items:center;gap:.35rem}
+.energy-snapshot-nav button,.energy-snapshot-nav input{font:inherit;min-height:2.5rem;max-width:100%}
+.energy-snapshot-nav button{min-width:2.5rem;padding:.2rem .55rem}
+.energy-snapshot-nav button:disabled{opacity:.65}
+#energy-snapshot-status:empty{display:none}

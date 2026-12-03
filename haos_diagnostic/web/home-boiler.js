@@ -374,7 +374,6 @@
   }
 
   function render(data) {
-    renderBalanceDiagnostic(data);
     const dailyReached = data.daily_goal_reached === true;
     const remaining = dailyReached ? 0 : data.remaining_kwh;
     const indicative = data.indicative_display || {};
@@ -414,7 +413,7 @@
     el('ce-status').textContent = partial ? 'Sur les périodes couvertes · ' + kwh(data.covered_provided_kwh) :
       split ? '' : rough ? '≈ Demande observée — estimation, non mesurée' : 'Répartition indisponible';
     el('ce-note').textContent = [
-      'Depuis minuit (Europe/Zurich).', (split || partial) ? data.balance_source :
+      data.archive_message || 'Depuis minuit (Europe/Zurich).', (split || partial) ? data.balance_source :
         rough ? 'Intégrale des commandes connues, sans extrapolation des lacunes.' : 'Répartition indisponible.',
       rough ? 'Couverture des commandes : ' + Math.floor(indicative.requested_covered_seconds / 60) + ' min. ' +
         (roughPVBoiler ? 'Répartition estimée sur ' + Math.floor(indicative.interval_seconds / 60) +
@@ -472,7 +471,7 @@
       (roughExport ? 'Injection observée seulement' : 'Répartition indisponible') +
         (commonDuration ? ' · ' + commonDuration : '');
     el('pv-home-note').textContent = [
-      'Depuis minuit (Europe/Zurich).', 'Bilan strict : ' + (data.balance_status || 'non disponible.'),
+      data.archive_message || 'Depuis minuit (Europe/Zurich).', 'Bilan strict : ' + (data.balance_status || 'non disponible.'),
       'Estimation indicative : ' + indicativeCoverage(data),
       roughProduction ? 'Le total PV est issu de Solarman ; l’injection ne couvre que les intervalles réseau mesurés.' : null,
       roughProduction && roughExport ? 'Réseau suivi : ' + Math.floor(indicative.grid_covered_seconds / 60) + ' min sur ' +
@@ -489,11 +488,76 @@
       data.balance_through ? 'Dernier relevé du bilan à ' + when(data.balance_through) + '.' : null
     ].filter(Boolean).join(' ');
   }
-  window.SurplusComfortEnergy = {render};
-  let busy=false;
-  async function update(){if(busy)return;busy=true;try{
-    const response=await fetch('./api/comfort-energy',{cache:'no-store',signal:AbortSignal.timeout(12000)});
-    if(!response.ok)throw Error('indisponible');render(await response.json());
-  }catch(_){render({});}finally{busy=false;}}
+  let today = '', selected = '', live = null, request = 0, busy = false;
+  const dayInput = el('energy-day'), previous = el('energy-prev'), next = el('energy-next'),
+    todayButton = el('energy-today'), stamp = el('energy-snapshot-status'), pvDay = el('pv-home-day');
+  const show = (data, message = '') => {
+    if (stamp) stamp.textContent = message;
+    if (pvDay) pvDay.textContent = message || 'Aujourd’hui · cumul en cours';
+    render(message ? {...data, archive_message:message} : data);
+    if (dayInput) {
+      dayInput.value = selected || today;
+      dayInput.max = today;
+      dayInput.disabled = !today;
+    }
+    if (previous) previous.disabled = !today;
+    if (next) next.disabled = !selected || selected >= today;
+    if (todayButton) todayButton.disabled = !selected;
+  };
+  const snapshotLabel = snapshot => 'Bilan du ' + snapshot.day + ' · figé à ' +
+    new Date(snapshot.captured_at).toLocaleTimeString('fr-CH',
+      {timeZone:'Europe/Zurich',hour:'2-digit',minute:'2-digit'});
+  function showLive() {
+    const snapshot = live?.energy_snapshot;
+    if (snapshot) show(snapshot.data, snapshotLabel(snapshot));
+    else show(live || {}, live?.energy_snapshot_error ? 'Bilan figé temporairement indisponible' : '');
+  }
+  async function selectDay(day) {
+    if (!today || day > today) return;
+    const version = ++request;
+    selected = day === today ? '' : day;
+    if (!selected) { showLive(); return; }
+    show({}, 'Lecture du bilan du ' + day + '…');
+    try {
+      const response = await fetch('./api/comfort-energy/archive?day=' + encodeURIComponent(day),
+        {cache:'no-store',signal:AbortSignal.timeout(12000)});
+      if (!response.ok) throw Error();
+      const result = await response.json();
+      if (version !== request) return;
+      if (result.day !== day) throw Error();
+      if (result.snapshot) show(result.snapshot.data, snapshotLabel(result.snapshot));
+      else show({}, 'Aucun bilan enregistré pour le ' + day);
+    } catch (_) {
+      if (version === request) show({}, 'Bilan indisponible pour le ' + day);
+    }
+  }
+  function step(offset) {
+    if (!today) return;
+    const value = new Date((selected || today) + 'T00:00:00Z');
+    value.setUTCDate(value.getUTCDate() + offset);
+    selectDay(value.toISOString().slice(0,10));
+  }
+  if (dayInput) dayInput.addEventListener('change', () => selectDay(dayInput.value || today));
+  if (previous) previous.addEventListener('click', () => step(-1));
+  if (next) next.addEventListener('click', () => step(1));
+  if (todayButton) todayButton.addEventListener('click', () => selectDay(today));
+  window.SurplusComfortEnergy = {render(data) { renderBalanceDiagnostic(data); render(data); }};
+  async function update() {
+    if (busy) return;
+    busy = true;
+    try {
+      const response = await fetch('./api/comfort-energy',{cache:'no-store',signal:AbortSignal.timeout(12000)});
+      if (!response.ok) throw Error();
+      live = await response.json();
+      today = live.local_day || today;
+      renderBalanceDiagnostic(live);
+      if (!selected) showLive();
+    } catch (_) {
+      if (!selected && !live?.energy_snapshot) {
+        if (stamp) show({}, 'Estimations temporairement indisponibles');
+        else render({});
+      }
+    } finally { busy = false; }
+  }
   update();setInterval(update,30000);
 })();

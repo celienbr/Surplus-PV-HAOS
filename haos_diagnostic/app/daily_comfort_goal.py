@@ -42,3 +42,41 @@ class DailyComfortGoal:
         return {'daily_goal_reached': bool(row and row[1]),
                 'daily_goal_reference_kwh': row[0] if row else None,
                 'daily_goal_reached_at': row[1] if row else None}
+
+
+class DailyEnergySnapshots:
+    """One immutable presentation snapshot per local day, independent of control."""
+
+    def __init__(self, store):
+        self.store = store
+        with store.lock, store.db:
+            store.db.execute("""CREATE TABLE IF NOT EXISTS daily_energy_snapshot_v1(
+                local_day TEXT PRIMARY KEY, captured_at TEXT NOT NULL, payload TEXT NOT NULL)""")
+
+    def read(self, day):
+        import json
+        with self.store.lock:
+            row = self.store.db.execute(
+                'SELECT captured_at,payload FROM daily_energy_snapshot_v1 WHERE local_day=?',
+                (day,)).fetchone()
+        return {'day': day, 'captured_at': row[0], 'data': json.loads(row[1])} if row else None
+
+    def capture(self, now, data):
+        import json
+        day = now.astimezone(ZONE).date().isoformat()
+        # Neither control fields nor live diagnostic internals belong in the archive.
+        keep = {
+            'provided_kwh', 'pv_kwh', 'grid_kwh', 'period_start', 'through',
+            'reference_kwh', 'daily_goal_reference_kwh', 'production_through',
+            'production_kwh', 'other_pv_kwh', 'injection_kwh', 'balance_source',
+            'balance_status', 'balance_from', 'balance_through', 'balance_covered_seconds',
+            'covered_provided_kwh', 'covered_pv_kwh', 'covered_grid_kwh',
+            'covered_production_kwh', 'covered_other_pv_kwh', 'covered_injection_kwh',
+            'indicative_display',
+        }
+        payload = {key: value for key, value in data.items() if key in keep}
+        payload.update(daily_goal_reached=True, remaining_kwh=0)
+        with self.store.lock, self.store.db:
+            self.store.db.execute(
+                'INSERT OR IGNORE INTO daily_energy_snapshot_v1 VALUES (?,?,?)',
+                (day, now.isoformat(), json.dumps(payload, ensure_ascii=False, allow_nan=False)))
