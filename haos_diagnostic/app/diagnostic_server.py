@@ -1984,7 +1984,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.0.0-alpha.55",
+            "version": "1.0.0-alpha.56",
             "weather_toggle_token": self.weather_toggle_token,
             "read_only": False,
             "temperature_source": self.temperature_source,
@@ -2107,7 +2107,7 @@ class Diagnostic:
         try:
             day = now.astimezone(ZONE).date().isoformat()
             if snapshots.read(day) is None:
-                snapshots.capture(now, comfort_bar_data(self, now, water, options))
+                snapshots.capture(now, comfort_bar_data(self, now, water, options, for_snapshot=True))
         except (ValueError, OSError, sqlite3.Error):
             LOG.exception('Enregistrement du bilan figé impossible')
 
@@ -2125,7 +2125,7 @@ class Diagnostic:
                 wake.wait(self.options["sample_seconds"])
 
 
-def comfort_bar_data(diag, now, water, options):
+def comfort_bar_data(diag, now, water, options, *, for_snapshot=False):
     need = plan_comfort(options, now, water)['energy_needed_kwh'] if water is not None else None
     data = {'provided_kwh': None, 'pv_kwh': None, 'grid_kwh': None,
             'period_start': now.astimezone(ZONE).replace(
@@ -2141,12 +2141,23 @@ def comfort_bar_data(diag, now, water, options):
             data.update(diag.energy_balance.daily(now))
         except (sqlite3.Error, OSError, ValueError):
             data['balance_status'] = 'Historique du bilan indisponible'
-    if 'production_kwh' not in data:
+    last_pv = None
+    if data.get('production_kwh') is None:
         today = diag.pv_actual.snapshot(now)['today']
         if (today['status'] == 'OK' and
-                parse_time(today['at']).astimezone(ZONE).date() == now.astimezone(ZONE).date()):
+                parse_time(today['at']).astimezone(ZONE).date() == now.astimezone(ZONE).date() and
+                (not for_snapshot or parse_time(today['at']) <= now)):
             data['production_kwh'] = today['value']
             data['production_through'] = today['at']
+        elif for_snapshot:
+            history = getattr(diag.pv_actual, 'history', None)
+            if history is not None and today['status'] not in ('ANOMALY','CONFLICT'):
+                try:
+                    last_pv = history.validated_day_counter_before(
+                        options.get('pv_actual_energy_today_entity'), now)
+                except (sqlite3.Error, OSError, ValueError):
+                    LOG.warning('Dernier relevé du compteur PV indisponible')
+            data['production_total_context'] = 'HISTORY' if last_pv else 'UNAVAILABLE_AT_FREEZE'
     data['remaining_kwh'] = need
     data['comfort_met'] = water is not None and water >= options['weather_min_c']
     daily_goal = getattr(diag, 'daily_comfort_goal', None)
@@ -2185,6 +2196,9 @@ def comfort_bar_data(diag, now, water, options):
         grid_seconds=grid_day.get('covered_seconds', 0),
         elapsed_seconds=grid_day.get('elapsed_seconds', 0),
         topology_verified=topology_verified, intervals=interval_estimate)
+    # An earlier meter reading is not a denominator for allocations through now.
+    if last_pv is not None:
+        data['production_kwh'], data['production_through'] = last_pv['value'], last_pv['at']
     data['reference_kwh'] = (data['provided_kwh'] + need
         if data['provided_kwh'] is not None and need is not None else None)
     return data

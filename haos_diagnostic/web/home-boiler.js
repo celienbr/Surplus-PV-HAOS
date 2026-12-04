@@ -478,12 +478,17 @@
     ] : [['unknown','Production PV non ventilée',roughProduction ? total : null]];
     draw(el('pv-home-bar'), el('pv-home-legend'), pvParts, barTotal);
     const commonDuration = indicativeDuration(indicative.interval_seconds);
-    el('pv-home-status').textContent = complete || roughSolar ? '' :
+    const fallbackAt = data.production_total_context === 'HISTORY' && data.production_through ?
+      new Date(data.production_through).toLocaleTimeString('fr-CH',{timeZone:'Europe/Zurich',hour:'2-digit',minute:'2-digit'}) : '';
+    const pvStatus = complete || roughSolar ? '' :
       partialPV || roughExport ? 'Bilan partiel' : 'Répartition indisponible';
+    el('pv-home-status').textContent = [pvStatus, fallbackAt ? 'PV relevé à ' + fallbackAt : ''].filter(Boolean).join(' · ');
     if (el('pv-home-status-detail')) el('pv-home-status-detail').textContent = partialPV ? 'Sur les périodes couvertes · ' + kwh(barTotal) :
       complete ? '' : [roughSolar ? '≈ Répartition indicative' : roughExport ? 'Injection observée seulement' : '',commonDuration].filter(Boolean).join(' · ');
     el('pv-home-note').textContent = [
       data.archive_message || 'Depuis minuit (Europe/Zurich).', 'Bilan strict : ' + (data.balance_status || 'non disponible.'),
+      fallbackAt ? 'Total PV : dernier compteur validé avant le gel, sans extrapolation.' :
+        data.production_total_context === 'UNAVAILABLE_AT_FREEZE' ? 'Aucun total PV fiable au moment du gel.' : null,
       'Estimation indicative : ' + indicativeCoverage(data),
       roughProduction ? 'Le total PV est issu de Solarman ; l’injection ne couvre que les intervalles réseau mesurés.' : null,
       roughProduction && roughExport ? 'Réseau suivi : ' + Math.floor(indicative.grid_covered_seconds / 60) + ' min sur ' +

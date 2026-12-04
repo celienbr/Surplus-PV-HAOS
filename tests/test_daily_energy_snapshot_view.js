@@ -24,7 +24,8 @@ let refresh;
 const older = {day:yesterday, captured_at:'2026-12-02T13:00:00+00:00',
   data:{daily_goal_reached:true, production_kwh:3, provided_kwh:1.5}};
 const current = {day, captured_at:'2026-12-03T13:00:00+00:00',
-  data:{daily_goal_reached:true, production_kwh:5, provided_kwh:2.5}};
+  data:{daily_goal_reached:true, production_kwh:5, provided_kwh:2.5,
+    production_total_context:'HISTORY', production_through:'2026-12-03T12:10:00+00:00'}};
 let live = {local_day: day, production_kwh:10, provided_kwh:4, comfort_met:false, energy_snapshot:null, energy_snapshot_error:true};
 const context = {
   document:{getElementById:el,createElement:()=>new Element(),
@@ -53,6 +54,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   assert.match(el('pv-home-total').textContent,/5,0 kWh/);
   assert.equal(provided.textContent,'2,5 kWh');
   assert.match(el('energy-snapshot-status').textContent,/figé à 14:00/);
+  assert.match(el('pv-home-status').textContent,/PV relevé à 13:10/);
   live = {...live,energy_snapshot_error:true,energy_snapshot:null};
   await refresh();
   assert.match(total.textContent,/5,0 kWh/);

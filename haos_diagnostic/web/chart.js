@@ -61,7 +61,6 @@
  function breaksPath(previous,point,s){
   return !previous||point.gap||(s.source==='forecast'&&point.at-previous.at>1.6*HOUR);
  }
- const axisNames={pv_actual:['Production PV','Solarman'],grid:['Réseau gPlugK'],requested:['Puissance','demandée'],virtual:['Chauffe virtuelle','historique'],pv:['Production PV','prévision'],boiler_temp:['Température','du boiler'],temperature:['Température','extérieure'],pac:['Consommation','PAC'],surplus:['Surplus','disponible']};
  const definitions=[
   {id:'pv_actual',key:'pv_actual_w',label:'Production PV Solarman',kind:'mesure AC',unit:'kW',factor:.001,axis:'power',color:'solarActual',dash:[],source:'pv_history'},
   {id:'grid',key:'grid_w',label:'Réseau gPlugK',kind:'mesure réelle',unit:'kW',factor:.001,axis:'power',color:'network',dash:[],source:'history'},
@@ -139,11 +138,17 @@
   drawn=all.filter(s=>visible.has(s.id)&&(range!=='future'||s.source==='forecast')
     &&(s.source!=='forecast'||hasForecast)).map(s=>({...s,selectionPoints:s.points,points:s.points.filter(p=>p.at>=start&&p.at<=end)}));
   plotHeight=bands?Math.max(1,drawn.length)*laneHeight+42:320;
-  $('axis-power').classList.toggle('chart-axis-bands',bands);
+  const bandTitles=$('chart-band-titles'), colors=palette();
+  bandTitles.hidden=!bands||!drawn.length;
+  if(!bandTitles.hidden)bandTitles.replaceChildren(...drawn.map((s,i)=>{
+   const title=document.createElement('span');
+   title.textContent=s.label+(s.source==='forecast'?' (prévision)':'');
+   title.style.top=(i*laneHeight+5)+'px'; title.style.color=colors[s.color];
+   return title;
+  }));
   const fixedLegend=$('chart-fixed-legend');
   fixedLegend.hidden=bands||!drawn.length;
   if(!fixedLegend.hidden){
-   const colors=palette();
    const labels=drawn.map(s=>{
     const chip=document.createElement('span');
     const line=document.createElement('i');
@@ -159,30 +164,29 @@
   const frameWidth=viewport.clientWidth;if(!frameWidth)return;
   const base=range==='all'?Math.max(frameWidth,960):frameWidth;
   width=Math.min(5000,Math.max(frameWidth,base*zoom));
-  const ctx=context(canvas,width,plotHeight),p=palette(),top=32,bottom=48,usable=plotHeight-top-bottom;
+  const ctx=context(canvas,width,plotHeight),p=colors,top=32,bottom=48,usable=plotHeight-top-bottom;
   const ext={};for(const axis of ['power','temp','target']){ext[axis]=extent(drawn.filter(s=>s.axis===axis).flatMap(s=>s.points.map(p=>p.value).filter(good)),axis==='power'?[-1,6]:axis==='temp'?[-5,25]:[20,80],axis);}
   const laneExt=new Map(drawn.map(s=>[s.id,extent(s.points.map(point=>point.value),s.axis==='power'?[-1,6]:[-5,25],s.axis)]));
   const x=at=>12+(at-start)/(end-start)*(width-24),y=(value,axis)=>top+(ext[axis][1]-value)/(ext[axis][1]-ext[axis][0])*usable;
-  const laneY=(value,s)=>{const i=drawn.findIndex(row=>row.id===s.id),scale=laneExt.get(s.id);return i*laneHeight+48+(scale[1]-value)/(scale[1]-scale[0])*(laneHeight-66);};
+  const laneY=(value,s)=>{const i=drawn.findIndex(row=>row.id===s.id),scale=laneExt.get(s.id);return i*laneHeight+37+(scale[1]-value)/(scale[1]-scale[0])*(laneHeight-55);};
   ctx.fillStyle=p.background;ctx.fillRect(0,0,width,plotHeight);
   let bandAxis;
   if(bands){
-   bandAxis=context($('axis-power'),96,plotHeight);bandAxis.fillStyle=p.background;bandAxis.fillRect(0,0,96,plotHeight);
+   bandAxis=context($('axis-power'),44,plotHeight);bandAxis.fillStyle=p.background;bandAxis.fillRect(0,0,44,plotHeight);
    $('axis-power').setAttribute('aria-label','Échelles : '+drawn.map(s=>s.label+' ('+s.unit+')').join(', '));
   }else $('axis-power').setAttribute('aria-label','Puissance en kW, zéro signé');
   if(bands)for(let i=0;i<drawn.length;i++){
    const s=drawn[i],hi=i*laneHeight,scale=laneExt.get(s.id);
    if(i%2===1){ctx.fillStyle='rgba(111,150,162,.065)';ctx.fillRect(0,hi,width,laneHeight);}
    ctx.strokeStyle=p.grid;ctx.setLineDash([]);ctx.beginPath();ctx.moveTo(0,hi+laneHeight-2);ctx.lineTo(width,hi+laneHeight-2);ctx.stroke();
-   bandAxis.fillStyle=p[s.color];bandAxis.font='bold 11px system-ui';
-   axisNames[s.id].forEach((name,row)=>bandAxis.fillText(name,6,hi+15+row*13,84));
-   bandAxis.fillStyle=p.ticks;bandAxis.font='10px system-ui';bandAxis.textAlign='right';bandAxis.fillText(s.unit,90,hi+36);bandAxis.textAlign='left';
+   bandAxis.fillStyle=p.ticks;bandAxis.font='10px system-ui';bandAxis.fillText(s.unit,6,hi+22);
    bandAxis.font='11px system-ui';
    const ticks=[scale[0],(scale[0]+scale[1])/2,scale[1]];
    if(s.id==='grid'&&scale[0]<0&&scale[1]>0)ticks[1]=0;
    for(const v of ticks){const Y=laneY(v,s);
     ctx.strokeStyle=s.id==='grid'&&v===0?p.ticks:p.grid;ctx.beginPath();ctx.moveTo(0,Y);ctx.lineTo(width,Y);ctx.stroke();
-    bandAxis.fillText(v.toLocaleString('fr-CH',{maximumFractionDigits:1}),6,Y+4);
+    if(!ticks.includes(0)||v===0||Math.abs(Y-laneY(0,s))>=12)
+     bandAxis.fillText(v.toLocaleString('fr-CH',{maximumFractionDigits:1}),6,Y+4);
    }
    if(!s.points.some(p=>good(p.value))){
     ctx.fillStyle=p.ticks;ctx.font='12px system-ui';ctx.fillText(s.id==='boiler_temp'?'Aucun relevé de sonde archivé':'Aucune donnée sur cette période',9,hi+86);
@@ -206,7 +210,7 @@
    // when a dense forecast would otherwise obscure the curves.
    if(s.source==='forecast'){ctx.setLineDash([]);let lastX=-Infinity;for(const point of s.points)if(good(point.value)){const X=x(point.at);if(X-lastX<8)continue;ctx.beginPath();ctx.arc(X,bands?laneY(point.value,s):y(point.value,s.axis),2,0,Math.PI*2);ctx.fill();lastX=X;}}
   }
-  function marker(at,label,color){if(at<start||at>end)return;const X=x(at);ctx.setLineDash([5,4]);ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(X,top-9);ctx.lineTo(X,plotHeight-bottom);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=p.background;const labelWidth=ctx.measureText(label).width+10;const left=Math.max(0,Math.min(width-labelWidth,X+5));ctx.fillRect(left,3,labelWidth,20);ctx.fillStyle=color;ctx.font='bold 11px system-ui';ctx.fillText(label,left+3,18);}
+  function marker(at,label,color){if(at<start||at>end)return;const X=x(at);ctx.setLineDash([5,4]);ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(X,top-9);ctx.lineTo(X,plotHeight-bottom);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=p.background;const labelWidth=ctx.measureText(label).width+10;const left=Math.max(0,Math.min(width-labelWidth,X+5));const headerY=bands?20:3;ctx.fillRect(left,headerY,labelWidth,bands?16:20);ctx.fillStyle=color;ctx.font='bold 11px system-ui';ctx.fillText(label,left+3,headerY+(bands?12:15));}
   selectionTimes=[...new Set(drawn.flatMap(s=>s.points.filter(p=>good(p.value)).map(p=>p.at)))].sort((a,b)=>a-b);
   if(selected!==null&&(selected<start||selected>end))selected=null;
   if(!isLive&&range==='all')marker(anchor,'Date sélectionnée',p.temperature);

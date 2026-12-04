@@ -68,7 +68,7 @@ class DailyEnergySnapshots:
         keep = {
             'provided_kwh', 'pv_kwh', 'grid_kwh', 'period_start', 'through',
             'reference_kwh', 'daily_goal_reference_kwh', 'production_through',
-            'production_kwh', 'other_pv_kwh', 'injection_kwh', 'balance_source',
+            'production_kwh', 'production_total_context', 'other_pv_kwh', 'injection_kwh', 'balance_source',
             'balance_status', 'balance_from', 'balance_through', 'balance_covered_seconds',
             'covered_provided_kwh', 'covered_pv_kwh', 'covered_grid_kwh',
             'covered_production_kwh', 'covered_other_pv_kwh', 'covered_injection_kwh',

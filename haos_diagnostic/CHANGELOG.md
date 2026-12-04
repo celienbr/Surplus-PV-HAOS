@@ -1,3 +1,7 @@
+# 1.0.0-alpha.56 — titres compacts et total PV au gel
+
+Titres fixes dans les panneaux historiques ; axe gauche réduit (#108). Si le compteur PV est indisponible au gel, le dernier relevé journalier validé et horodaté avant le gel (maximum deux heures, même journée) peut être affiché séparément (#109). Aucune extrapolation, aucune modification des anciens bilans. Régulation et télémétrie inchangées.
+
 # 1.0.0-alpha.55 — courbes et affichage des bilans
 
 - Bilan figé : garder la dernière valeur confirmée du jour si sa lecture échoue (#104).

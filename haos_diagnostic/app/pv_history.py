@@ -7,7 +7,7 @@ from copy import deepcopy
 from datetime import datetime, timedelta, time
 import hashlib
 import json
-from math import ceil
+from math import ceil, isfinite
 import sqlite3
 from threading import RLock
 from time import monotonic
@@ -59,6 +59,33 @@ class PVHistory:
             row=self.store.db.execute(f'''SELECT reported_at,raw_numeric,status,reason FROM {TABLE}
                 WHERE kind=? AND entity_id=? AND anchor=1 ORDER BY event_at DESC LIMIT 1''',(kind,entity)).fetchone()
         return dict(zip(('at','raw_numeric','status','reason'),row)) if row else None
+
+    def validated_day_counter_before(self, entity, cutoff):
+        """Historic display only. Never looks past the capture or across midnight."""
+        if not self.exists or not entity:
+            return None
+        cutoff = aware(cutoff)
+        day = cutoff.astimezone(ZONE).date()
+        # A daily total can stop changing at dusk. Keep a bounded last-known
+        # reading, not a claim that production exactly at the cutoff is known.
+        floor = max(datetime.combine(day,time.min,tzinfo=ZONE).astimezone(UTC),
+                    cutoff-timedelta(hours=2))
+        with self.store.lock:
+            rows = self.store.db.execute(f"""SELECT reported_at, observed_at, value, status, anchor FROM {TABLE}
+                WHERE kind='today' AND entity_id=? AND event_at>=? AND event_at<=?
+                  AND status IN ('OK','ANOMALY','CONFLICT')
+                ORDER BY event_at DESC, rowid DESC""",
+                (entity,floor.isoformat(),cutoff.isoformat()))
+            for reported, observed, value, status, anchor in rows:
+                if parse_time(observed)>cutoff:
+                    continue
+                if status in ('ANOMALY','CONFLICT'):
+                    return None
+                at = parse_time(reported)
+                if (anchor and floor<=at<=cutoff and at.astimezone(ZONE).date()==day
+                    and isinstance(value,(int,float)) and isfinite(value) and 0<=value<=2400):
+                    return {'value':value,'at':at.isoformat()}
+        return None
 
     def record(self, observations):
         if not self.exists:return

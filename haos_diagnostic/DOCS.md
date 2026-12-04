@@ -1,3 +1,7 @@
+# 1.0.0-alpha.56 : bilan photovoltaïque et courbes (expérimentale, ARM64)
+
+Les titres restent dans le cadre pendant le défilement. Un total PV repris de l’historique est accompagné de l’heure du dernier relevé fiable ; il ne correspond pas nécessairement au total exact à l’heure du gel. Le bilan partiel ne représente que les intervalles couverts. Les bilans déjà enregistrés restent inchangés. Sauvegarder avant la mise à jour ; retour Alpha.55 via la sauvegarde.
+
 # 1.0.0-alpha.55 : affichage des bilans et courbes (expérimentale, ARM64)
 
 Les courbes restent accessibles dans **Profil**. La puissance demandée est en trait continu. Le tracé des mesures Solarman et gPlugK est légèrement lissé ; les valeurs du curseur, du tableau et des exports ne sont pas lissées. En mode Diagnostic, les explications détaillées restent disponibles. Lors d’une erreur de lecture, seule une valeur figée déjà confirmée pour le même jour peut être réutilisée.

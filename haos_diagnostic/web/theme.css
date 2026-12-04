@@ -289,7 +289,9 @@ html[data-view-mode="normal"] .boiler-page #heat-state{display:none!important}
 .energy-snapshot-nav button{min-width:2.5rem;padding:.2rem .55rem}
 .energy-snapshot-nav button:disabled{opacity:.65}
 #energy-snapshot-status:empty{display:none}
-#profil .chart-axis.chart-axis-bands{flex-basis:96px;width:96px!important}
+#profil .chart-frame-history{position:relative}
+#profil .chart-band-titles{position:absolute;inset:0 7px 0 52px;z-index:1;pointer-events:none}
+#profil .chart-band-titles span{position:absolute;inset-inline:0;font-size:12px;line-height:15px;font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chart-fixed-legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin:0 0 6px;color:var(--ink);font-size:11px}
 .chart-fixed-legend span{display:inline-flex;align-items:center;gap:5px}
 .chart-fixed-legend i{width:14px;border-top:2px solid;display:inline-block}
