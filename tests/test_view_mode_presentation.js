@@ -1,0 +1,15 @@
+'use strict';
+const f=require('node:fs'), a=require('node:assert/strict'), p=require('node:path');
+const get=name=>f.readFileSync(p.join(__dirname,'../haos_diagnostic/web',name),'utf8');
+const tags=(html,id)=>html.match(new RegExp('<[^>]*id="'+id+'"[^>]*>'))?.[0]||'';
+const diag=(html,id)=>a.match(tags(html,id),/diagnostic-only/);
+const normal=(html,id)=>{a.ok(tags(html,id),id);a.doesNotMatch(tags(html,id),/diagnostic-only/);};
+const h=get('inputs.html'), b=get('boiler.html');
+for(const id of ['ce-status-detail','pv-home-status-detail','history-count','source-note'])diag(h,id);
+for(const id of ['ce-provided','ce-status','pv-home-status','energy-snapshot-status','application-action','chart-power','chart-layout','csv-custom'])normal(h,id);
+diag(b,'power-detail'); normal(b,'power-label'); normal(b,'heat-state');
+a.doesNotMatch(b,/view-history|<summary>Graphique et historique/);
+a.match(h,/id="profil"/);
+a.match(get('theme.css'),/html\[data-view-mode="normal"\] \.diagnostic-only\{display:none!important\}/);
+a.match(get('history.js'),/classList\.toggle\('diagnostic-only',historyResult\.status==='fulfilled'\)/);
+console.log('Normal/diagnostic presentation contracts and visible warnings OK');

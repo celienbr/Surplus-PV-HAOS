@@ -355,7 +355,7 @@
     for (const segment of bar.children) resize.unobserve(segment);
     bar.replaceChildren();
     legend.replaceChildren();
-    for (const [kind, label, value] of parts) {
+    for (const [kind, label, value, comment] of parts) {
       if (denominator > 0 && value > 0) {
         const segment = document.createElement('span'), number = document.createElement('span');
         segment.className = 'ce-segment ce-' + kind;
@@ -368,7 +368,12 @@
       }
       const item = document.createElement('span'), swatch = document.createElement('i');
       swatch.className = 'ce-' + kind;
-      item.append(swatch, document.createTextNode(label + ' : ' + kwh(value)));
+      item.append(swatch, document.createTextNode(label));
+      if (comment) {
+        const detail = document.createElement('span'); detail.className = 'diagnostic-only';
+        detail.textContent = comment; item.append(detail);
+      }
+      item.append(document.createTextNode(' : ' + kwh(value)));
       legend.append(item);
     }
   }
@@ -397,12 +402,18 @@
       indicative.interval_boiler_pv_kwh, indicative.interval_boiler_grid_kwh,
       indicative.interval_boiler_unknown_kwh);
     el('ce-provided').textContent = rough ? '≈ ' + kwh(indicative.requested_observed_kwh) : kwh(data.provided_kwh);
-    if (el('ce-provided-label')) el('ce-provided-label').textContent =
-      rough ? 'Demande observée (partielle)' : 'Déjà fournis';
+    const provided = el('ce-provided-label');
+    if (provided) {
+      provided.textContent = rough ? 'Demande' : 'Déjà fournis';
+      if (rough) {
+        const detail = document.createElement('span'); detail.className = 'diagnostic-only';
+        detail.textContent = ' observée (partielle)'; provided.append(detail);
+      }
+    }
     const parts = split ? [['pv','Surplus PV',data.pv_kwh],['grid','Réseau',data.grid_kwh]] :
       partial ? [['pv','Surplus PV',data.covered_pv_kwh],['grid','Réseau',data.covered_grid_kwh]] :
-      roughPVBoiler ? [['pv','Surplus PV estimé',indicative.interval_boiler_pv_kwh],
-        ['grid','Réseau estimé',indicative.interval_boiler_grid_kwh],
+      roughPVBoiler ? [['pv','Surplus PV',indicative.interval_boiler_pv_kwh,' estimé'],
+        ['grid','Réseau',indicative.interval_boiler_grid_kwh,' estimé'],
         ['unknown','Origine non attribuée',indicative.interval_boiler_unknown_kwh]] :
       rough ? [['unknown','Demande, origine inconnue',indicative.requested_observed_kwh]] :
       [['unknown','Déjà fournis',data.provided_kwh], ['pv','Surplus PV',null], ['grid','Réseau',null]];
@@ -410,8 +421,9 @@
     const denominator = rough ? indicative.requested_observed_kwh : partial ? data.covered_provided_kwh :
       dailyReached ? data.provided_kwh : valid(remaining) ? data.reference_kwh : data.provided_kwh;
     draw(el('ce-bar'), el('ce-legend'), parts, denominator);
-    el('ce-status').textContent = partial ? 'Sur les périodes couvertes · ' + kwh(data.covered_provided_kwh) :
-      split ? '' : rough ? '≈ Demande observée — estimation, non mesurée' : 'Répartition indisponible';
+    el('ce-status').textContent = split || roughPVBoiler ? '' : partial ? 'Bilan partiel' : 'Répartition indisponible';
+    if (el('ce-status-detail')) el('ce-status-detail').textContent = partial ? 'Sur les périodes couvertes · ' + kwh(data.covered_provided_kwh) :
+      rough ? '≈ Demande observée — estimation, non mesurée' : '';
     el('ce-note').textContent = [
       data.archive_message || 'Depuis minuit (Europe/Zurich).', (split || partial) ? data.balance_source :
         rough ? 'Intégrale des commandes connues, sans extrapolation des lacunes.' : 'Répartition indisponible.',
@@ -456,20 +468,20 @@
     const pvParts = showSplit ? [
       ['house','Autres usages',other], ['pv','Vers le boiler',solar], ['export','Injecté',injection]
     ] : roughSolar ? [
-      ['house','Autres usages estimés',indicative.interval_pv_house_kwh],
-      ['pv','Boiler estimé',indicative.interval_pv_boiler_kwh],
-      ['export','Injection sur périodes communes',indicative.interval_pv_injection_kwh],
+      ['house','Autres usages',indicative.interval_pv_house_kwh,' estimés'],
+      ['pv','Boiler',indicative.interval_pv_boiler_kwh,' estimé'],
+      ['export','Injection',indicative.interval_pv_injection_kwh,' sur périodes communes'],
       ['unknown','PV non attribué',indicative.interval_pv_unknown_kwh]
     ] : roughExport ? [
       ['unknown','PV non attribué',total - indicative.export_shown_kwh],
-      ['export','Injection observée (partielle)',indicative.export_shown_kwh]
+      ['export','Injection',indicative.export_shown_kwh,' observée (partielle)']
     ] : [['unknown','Production PV non ventilée',roughProduction ? total : null]];
     draw(el('pv-home-bar'), el('pv-home-legend'), pvParts, barTotal);
     const commonDuration = indicativeDuration(indicative.interval_seconds);
-    el('pv-home-status').textContent = partialPV ? 'Sur les périodes couvertes · ' + kwh(barTotal) :
-      complete ? '' : roughSolar ? '≈ Répartition indicative · ' + commonDuration :
-      (roughExport ? 'Injection observée seulement' : 'Répartition indisponible') +
-        (commonDuration ? ' · ' + commonDuration : '');
+    el('pv-home-status').textContent = complete || roughSolar ? '' :
+      partialPV || roughExport ? 'Bilan partiel' : 'Répartition indisponible';
+    if (el('pv-home-status-detail')) el('pv-home-status-detail').textContent = partialPV ? 'Sur les périodes couvertes · ' + kwh(barTotal) :
+      complete ? '' : [roughSolar ? '≈ Répartition indicative' : roughExport ? 'Injection observée seulement' : '',commonDuration].filter(Boolean).join(' · ');
     el('pv-home-note').textContent = [
       data.archive_message || 'Depuis minuit (Europe/Zurich).', 'Bilan strict : ' + (data.balance_status || 'non disponible.'),
       'Estimation indicative : ' + indicativeCoverage(data),
@@ -489,6 +501,7 @@
     ].filter(Boolean).join(' ');
   }
   let today = '', selected = '', live = null, request = 0, busy = false;
+  let confirmedSnapshot = null;
   const dayInput = el('energy-day'), previous = el('energy-prev'), next = el('energy-next'),
     todayButton = el('energy-today'), stamp = el('energy-snapshot-status'), pvDay = el('pv-home-day');
   const show = (data, message = '') => {
@@ -508,9 +521,12 @@
     new Date(snapshot.captured_at).toLocaleTimeString('fr-CH',
       {timeZone:'Europe/Zurich',hour:'2-digit',minute:'2-digit'});
   function showLive() {
-    const snapshot = live?.energy_snapshot;
-    if (snapshot) show(snapshot.data, snapshotLabel(snapshot));
-    else show(live || {}, live?.energy_snapshot_error ? 'Bilan figé temporairement indisponible' : '');
+    const warning = live?.energy_snapshot_error ? 'Lecture du bilan figé temporairement indisponible' : '';
+    if (confirmedSnapshot) {
+      show(confirmedSnapshot.data, [snapshotLabel(confirmedSnapshot), warning].filter(Boolean).join(' · '));
+    } else {
+      show(warning ? {} : live || {}, warning);
+    }
   }
   async function selectDay(day) {
     if (!today || day > today) return;
@@ -550,10 +566,16 @@
       if (!response.ok) throw Error();
       live = await response.json();
       today = live.local_day || today;
+      if (!live.energy_snapshot_error) {
+        const snapshot = live.energy_snapshot;
+        confirmedSnapshot = snapshot && snapshot.day === live.local_day ? snapshot : null;
+      } else if (confirmedSnapshot?.day !== live.local_day) {
+        confirmedSnapshot = null;
+      }
       renderBalanceDiagnostic(live);
       if (!selected) showLive();
     } catch (_) {
-      if (!selected && !live?.energy_snapshot) {
+      if (!selected && !confirmedSnapshot) {
         if (stamp) show({}, 'Estimations temporairement indisponibles');
         else render({});
       }

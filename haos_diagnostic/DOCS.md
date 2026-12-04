@@ -1,3 +1,9 @@
+# 1.0.0-alpha.55 : affichage des bilans et courbes (expérimentale, ARM64)
+
+Les courbes restent accessibles dans **Profil**. La puissance demandée est en trait continu. Le tracé des mesures Solarman et gPlugK est légèrement lissé ; les valeurs du curseur, du tableau et des exports ne sont pas lissées. En mode Diagnostic, les explications détaillées restent disponibles. Lors d’une erreur de lecture, seule une valeur figée déjà confirmée pour le même jour peut être réutilisée.
+
+Sauvegarder l’application avant la mise à jour. Pour revenir à Alpha.54, restaurer la sauvegarde d’avant mise à jour. Aucune évolution de la régulation, des protections ou des options de télémétrie.
+
 # 1.0.0-alpha.54 : télémétrie optionnelle (expérimentale, ARM64)
 
 `telemetry_preview` permet un aperçu local ; export désactivé par défaut. Le mode export exige en plus `telemetry_export` et `telemetry_private_actions_off_verified`, ainsi qu'un jeton GitHub à portée limitée au dépôt privé, conservé uniquement dans le dossier local protégé de cet add-on. Aucune valeur de secret ne doit figurer dans les options, les journaux ou les sauvegardes distantes. L'API interne du régulateur est seulement lue sur la boucle locale. Le processus de régulation, les périphériques déclarés, les politiques de chauffe et les protections sont inchangés ; ne pas confondre avec une validation sur installation.

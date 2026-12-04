@@ -9,6 +9,7 @@
  async function load(){
   const ticket=++request;if(live)rangeEnd=new Date();
   const end=new Date(rangeEnd),begin=new Date(end.getTime()-48*HOUR);
+  $('history-status').classList.remove('diagnostic-only');
   label('history-status','Chargement des mesures enregistrées…');
   const dates=[];
   for(let date=swissDay(begin), last=swissDay(end);;){
@@ -26,9 +27,15 @@
   const pvRows=pvResults.flatMap(result=>result.status==='fulfilled' ?
    (result.value.pv_history?.power_points||[]).map((point,index)=>({...point,gap_before:index===0||point.gap_before===true})) : []);
   window.SurplusChart.setPvHistory(pvRows);
+  $('history-status').classList.toggle('diagnostic-only',historyResult.status==='fulfilled');
   label('history-status',historyResult.status==='fulfilled'?'Mesures originales conservées ; graphique réduit avec extrema et lacunes.':'Historique indisponible · '+String(historyResult.reason));
   label('history-count',(hist.points?.length||0)+' points historiques affichés · + achat / − injection');
-  label('forecast-snapshot',live?'Prévision actuelle · données estimées, aucune puissance réseau future inventée.':forecast?.saved_at?'Prévision archivée publiée le '+displayDate(new Date(forecast.saved_at))+' · valeurs prévues à cette époque, pas des mesures.':forecastResult.status==='rejected'?'Archive de prévision indisponible.':'Aucune prévision archivée à cette date.');
+  label('forecast-snapshot',live?'Prévision actuelle':forecast?.saved_at?'Prévision archivée':forecastResult.status==='rejected'?'Archive de prévision indisponible.':'Aucune prévision archivée à cette date.');
+  if(live||forecast?.saved_at){
+   const detail=document.createElement('span');detail.className='diagnostic-only';
+   detail.textContent=live?' · données estimées, pas de mesure réseau future.':' publiée le '+displayDate(new Date(forecast.saved_at))+' · valeurs prévues à cette époque, pas des mesures.';
+   $('forecast-snapshot').append(detail);
+  }
   $('history-next').disabled=live;$('history-window-next').disabled=live;
  }
  function navigate(ms){rangeEnd=new Date(Math.min(Date.now(),rangeEnd.getTime()+ms));live=rangeEnd.getTime()>=Date.now()-1000;load();}
@@ -125,4 +132,3 @@
  });
  load();archives();setInterval(()=>{if(live)load();},30000);
 })();
-

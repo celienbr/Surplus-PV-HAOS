@@ -39,11 +39,34 @@
   }
   return p;
  }
+ // Smooth only the rendered path, not cursor readings, exports or axis extents.
+ // Give each nearby neighbour at most one eighth of the weight. Do not
+ // borrow across missing values, recorded gaps or an import/export reversal.
+ function displayPoints(s){
+  const maxStep=s.id==='grid'?120000:s.id==='pv_actual'?900000:0;
+  if(!maxStep)return s.points;
+  const weight=(left,right)=>{
+   if(!left||!right||right.gap||!good(left.value)||!good(right.value))return 0;
+   const dt=right.at-left.at;
+   if(dt<=0||dt>maxStep||Math.sign(left.value)!==Math.sign(right.value))return 0;
+   return (1-dt/(2*maxStep))/8;
+  };
+  return s.points.map((p,i,points)=>{
+   if(!good(p.value))return p;
+   const before=points[i-1],after=points[i+1],a=weight(before,p),b=weight(p,after);
+   const value=p.value+(a?a*(before.value-p.value):0)+(b?b*(after.value-p.value):0);
+   return {...p,value};
+  });
+ }
+ function breaksPath(previous,point,s){
+  return !previous||point.gap||(s.source==='forecast'&&point.at-previous.at>1.6*HOUR);
+ }
+ const axisNames={pv_actual:['Production PV','Solarman'],grid:['Réseau gPlugK'],requested:['Puissance','demandée'],virtual:['Chauffe virtuelle','historique'],pv:['Production PV','prévision'],boiler_temp:['Température','du boiler'],temperature:['Température','extérieure'],pac:['Consommation','PAC'],surplus:['Surplus','disponible']};
  const definitions=[
   {id:'pv_actual',key:'pv_actual_w',label:'Production PV Solarman',kind:'mesure AC',unit:'kW',factor:.001,axis:'power',color:'solarActual',dash:[],source:'pv_history'},
   {id:'grid',key:'grid_w',label:'Réseau gPlugK',kind:'mesure réelle',unit:'kW',factor:.001,axis:'power',color:'network',dash:[],source:'history'},
   {id:'virtual',key:'simulated_boiler_w',label:'Chauffe virtuelle historique',kind:'archive antérieure',unit:'kW',factor:.001,axis:'power',color:'heater',dash:[2,3],source:'history'},
-  {id:'requested',key:'requested_boiler_w',label:'Chauffe demandée',kind:'commande enregistrée, non mesurée',unit:'kW',factor:.001,axis:'power',color:'heater',dash:[5,2],source:'history'},
+  {id:'requested',key:'requested_boiler_w',label:'Puissance demandée',kind:'commande enregistrée, non mesurée',unit:'kW',factor:.001,axis:'power',color:'heater',dash:[],source:'history'},
   {id:'pv',key:'pv_w',label:'Production PV',kind:'prévision',unit:'kW',factor:.001,axis:'power',color:'solar',dash:[8,4],source:'forecast'},
   {id:'boiler_temp',key:'boiler_temperature_c',label:'Température du boiler',kind:'sonde HA',unit:'°C',factor:1,axis:'target',color:'temperature',dash:[],source:'boiler_history'},
   {id:'temperature',key:'temperature_c',label:'Température extérieure',kind:'prévision',unit:'°C',factor:1,axis:'temp',color:'temperature',dash:[7,4],source:'forecast'},
@@ -90,7 +113,7 @@
   });
  }
  const formatTime=t=>new Intl.DateTimeFormat('fr-CH',{timeZone:'Europe/Zurich',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZoneName:'shortOffset'}).format(new Date(t));
- if(typeof module!=='undefined')module.exports={series,swissDayEnd,formatTime,energySeries,extent,nearestIndex};
+ if(typeof module!=='undefined')module.exports={series,swissDayEnd,formatTime,energySeries,extent,nearestIndex,displayPoints,breaksPath};
  if(typeof document==='undefined')return;
  window.SurplusTime={swissDayEnd,formatTime};
  window.SurplusEnergySeries=energySeries;
@@ -116,6 +139,20 @@
   drawn=all.filter(s=>visible.has(s.id)&&(range!=='future'||s.source==='forecast')
     &&(s.source!=='forecast'||hasForecast)).map(s=>({...s,selectionPoints:s.points,points:s.points.filter(p=>p.at>=start&&p.at<=end)}));
   plotHeight=bands?Math.max(1,drawn.length)*laneHeight+42:320;
+  $('axis-power').classList.toggle('chart-axis-bands',bands);
+  const fixedLegend=$('chart-fixed-legend');
+  fixedLegend.hidden=bands||!drawn.length;
+  if(!fixedLegend.hidden){
+   const colors=palette();
+   const labels=drawn.map(s=>{
+    const chip=document.createElement('span');
+    const line=document.createElement('i');
+    line.style.borderColor=colors[s.color];line.style.borderTopStyle=s.dash.length?'dashed':'solid';
+    chip.append(line,document.createTextNode(s.label+(s.source==='forecast'?' (prévision)':'')));
+    return chip;
+   });
+   fixedLegend.replaceChildren(...labels);
+  }
   $('axis-power').hidden=!bands&&!drawn.some(s=>s.axis==='power');
   $('axis-temp').hidden=bands||!drawn.some(s=>s.axis==='temp');
   $('axis-target').hidden=bands||!drawn.some(s=>s.axis==='target');
@@ -126,24 +163,20 @@
   const ext={};for(const axis of ['power','temp','target']){ext[axis]=extent(drawn.filter(s=>s.axis===axis).flatMap(s=>s.points.map(p=>p.value).filter(good)),axis==='power'?[-1,6]:axis==='temp'?[-5,25]:[20,80],axis);}
   const laneExt=new Map(drawn.map(s=>[s.id,extent(s.points.map(point=>point.value),s.axis==='power'?[-1,6]:[-5,25],s.axis)]));
   const x=at=>12+(at-start)/(end-start)*(width-24),y=(value,axis)=>top+(ext[axis][1]-value)/(ext[axis][1]-ext[axis][0])*usable;
-  const laneY=(value,s)=>{const i=drawn.findIndex(row=>row.id===s.id),scale=laneExt.get(s.id);return i*laneHeight+33+(scale[1]-value)/(scale[1]-scale[0])*(laneHeight-51);};
+  const laneY=(value,s)=>{const i=drawn.findIndex(row=>row.id===s.id),scale=laneExt.get(s.id);return i*laneHeight+48+(scale[1]-value)/(scale[1]-scale[0])*(laneHeight-66);};
   ctx.fillStyle=p.background;ctx.fillRect(0,0,width,plotHeight);
   let bandAxis;
   if(bands){
-   bandAxis=context($('axis-power'),44,plotHeight);bandAxis.fillStyle=p.background;bandAxis.fillRect(0,0,44,plotHeight);
-   $('axis-power').setAttribute('aria-label','Échelles des bandes en kW ou °C');
+   bandAxis=context($('axis-power'),96,plotHeight);bandAxis.fillStyle=p.background;bandAxis.fillRect(0,0,96,plotHeight);
+   $('axis-power').setAttribute('aria-label','Échelles : '+drawn.map(s=>s.label+' ('+s.unit+')').join(', '));
   }else $('axis-power').setAttribute('aria-label','Puissance en kW, zéro signé');
   if(bands)for(let i=0;i<drawn.length;i++){
    const s=drawn[i],hi=i*laneHeight,scale=laneExt.get(s.id);
    if(i%2===1){ctx.fillStyle='rgba(111,150,162,.065)';ctx.fillRect(0,hi,width,laneHeight);}
    ctx.strokeStyle=p.grid;ctx.setLineDash([]);ctx.beginPath();ctx.moveTo(0,hi+laneHeight-2);ctx.lineTo(width,hi+laneHeight-2);ctx.stroke();
-   ctx.fillStyle=p[s.color];ctx.font='bold 13px system-ui';ctx.textAlign='left';ctx.fillText(s.label,9,hi+22);
-   const caption=s.id==='grid'?'+ import / − injection':s.id==='requested'?'commande':s.kind;
-   const labelWidth=ctx.measureText(s.label).width;ctx.font='11px system-ui';
-   if(width>labelWidth+ctx.measureText(caption).width+28){
-    ctx.fillStyle=p.ticks;ctx.textAlign='right';ctx.fillText(caption,width-9,hi+22);ctx.textAlign='left';
-   }
-   bandAxis.fillStyle=p.ticks;bandAxis.font='bold 10px system-ui';bandAxis.fillText(s.unit,6,hi+21);
+   bandAxis.fillStyle=p[s.color];bandAxis.font='bold 11px system-ui';
+   axisNames[s.id].forEach((name,row)=>bandAxis.fillText(name,6,hi+15+row*13,84));
+   bandAxis.fillStyle=p.ticks;bandAxis.font='10px system-ui';bandAxis.textAlign='right';bandAxis.fillText(s.unit,90,hi+36);bandAxis.textAlign='left';
    bandAxis.font='11px system-ui';
    const ticks=[scale[0],(scale[0]+scale[1])/2,scale[1]];
    if(s.id==='grid'&&scale[0]<0&&scale[1]>0)ticks[1]=0;
@@ -166,8 +199,8 @@
   for(let time=Math.ceil(start/(tickHours*HOUR))*tickHours*HOUR;time<=end;time+=tickHours*HOUR){const X=x(time);ctx.strokeStyle=p.grid;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(X,bands?0:top);ctx.lineTo(X,plotHeight-bottom);ctx.stroke();ctx.fillStyle=p.ticks;ctx.font='10px system-ui';ctx.textAlign='center';const d=new Date(time);ctx.fillText(d.toLocaleString('fr-CH',{timeZone:'Europe/Zurich',day:'2-digit',month:'2-digit'}),X,plotHeight-26);ctx.fillText(d.toLocaleString('fr-CH',{timeZone:'Europe/Zurich',hour:'2-digit',minute:'2-digit',timeZoneName:'shortOffset'}),X,plotHeight-11);}
   ctx.textAlign='left';
   for(const s of drawn){ctx.strokeStyle=p[s.color];ctx.fillStyle=p[s.color];ctx.lineWidth=s.id==='grid'?2:2.4;ctx.setLineDash(s.dash);ctx.beginPath();let previous=null;
-   for(const point of s.points){if(!good(point.value)){previous=null;continue;}const X=x(point.at),Y=bands?laneY(point.value,s):y(point.value,s.axis);
-    if(!previous||point.gap||(s.source==='forecast'&&point.at-previous.at>1.6*HOUR)){ctx.moveTo(X,Y);if(s.source!=='forecast')ctx.fillRect(X-1.3,Y-1.3,2.6,2.6);}else{ctx.lineTo(X,Y);}previous=point;}
+   for(const point of displayPoints(s)){if(!good(point.value)){previous=null;continue;}const X=x(point.at),Y=bands?laneY(point.value,s):y(point.value,s.axis);
+    if(breaksPath(previous,point,s)){ctx.moveTo(X,Y);if(s.source!=='forecast')ctx.fillRect(X-1.3,Y-1.3,2.6,2.6);}else{ctx.lineTo(X,Y);}previous=point;}
    ctx.stroke();
    // Keep every point in the path and selection; omit overlapping markers
    // when a dense forecast would otherwise obscure the curves.
@@ -186,7 +219,8 @@
   renderLegend(range==='future'?all.filter(s=>s.source==='forecast'):hasForecast?all:all.filter(s=>s.source!=='forecast'));renderTooltip();renderTable();
   if(pendingCenter){viewport.scrollLeft=range==='all'?Math.max(0,x(anchor)-viewport.clientWidth/2):0;pendingCenter=false;}
  }
- function renderLegend(all){const signature=all.map(s=>s.id).join();if(signature!==legendSignature){legendSignature=signature;$('chart-legend').replaceChildren();for(const s of all){const button=document.createElement('button');button.type='button';button.dataset.series=s.id;const sample=document.createElement('i');sample.style.setProperty('--series-color','var(--'+(s.color==='temperature'?'temp':s.color==='network'?'network':s.color==='solarActual'?'solar-actual':s.color)+'-chart)');sample.style.borderTopStyle=s.dash.length?'dashed':'solid';button.append(sample,document.createTextNode(s.label+' · '+s.kind+' ('+s.unit+')'));button.onclick=()=>{visible.has(s.id)?visible.delete(s.id):visible.add(s.id);button.setAttribute('aria-pressed',String(visible.has(s.id)));selected=null;schedule();};$('chart-legend').append(button);}}$('chart-legend').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(visible.has(b.dataset.series))));}
+ function diagnosticText(text){const span=document.createElement('span');span.className='diagnostic-only';span.textContent=text;return span;}
+ function renderLegend(all){const signature=all.map(s=>s.id).join();if(signature!==legendSignature){legendSignature=signature;$('chart-legend').replaceChildren();for(const s of all){const button=document.createElement('button');button.type='button';button.dataset.series=s.id;const sample=document.createElement('i');sample.style.setProperty('--series-color','var(--'+(s.color==='temperature'?'temp':s.color==='network'?'network':s.color==='solarActual'?'solar-actual':s.color)+'-chart)');sample.style.borderTopStyle=s.dash.length?'dashed':'solid';button.append(sample,document.createTextNode(s.label+(s.source==='forecast'?' (prévision)':'')+' ('+s.unit+')'),diagnosticText(' · '+s.kind));button.onclick=()=>{visible.has(s.id)?visible.delete(s.id):visible.add(s.id);button.setAttribute('aria-pressed',String(visible.has(s.id)));selected=null;schedule();};$('chart-legend').append(button);}}$('chart-legend').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(visible.has(b.dataset.series))));}
  function renderTooltip(){
   const box=$('chart-tooltip');
   if(selected===null){box.textContent='Touchez une courbe pour lire les relevés proches du curseur. Au clavier : flèches gauche / droite dans le graphique.';return;}
@@ -195,12 +229,13 @@
   for(const s of drawn){const tolerance=s.source==='forecast'?30*60000:s.source==='history'?90000:60000;
    const pt=nearby(s.selectionPoints,selected,tolerance);
    const li=document.createElement('li');
-   li.textContent=s.label+' : '+(pt?pt.value.toLocaleString('fr-CH',{maximumFractionDigits:3})+' '+s.unit+(s.source==='forecast'?' · prévision à ':' · relevé ')+formatTime(pt.at)+' · '+s.kind+(s.source==='forecast'&&savedAt?' archivée, publiée '+formatTime(Date.parse(savedAt)):''):'pas de relevé proche');
+   li.textContent=s.label+' : '+(pt?pt.value.toLocaleString('fr-CH',{maximumFractionDigits:3})+' '+s.unit:'pas de relevé proche');
+   if(pt)li.append(diagnosticText((s.source==='forecast'?' · prévision à ':' · relevé ')+formatTime(pt.at)+' · '+s.kind+(s.source==='forecast'&&savedAt?' archivée, publiée '+formatTime(Date.parse(savedAt)):'')));
    list.append(li);
   }
   box.replaceChildren(title,list);
  }
- function renderTable(){const table=$('chart-table');if(!table.closest('details').open)return;const frag=document.createDocumentFragment();const rows=drawn.flatMap(s=>s.points.map(p=>({s,p}))).sort((a,b)=>a.p.at-b.p.at);for(const {s,p} of rows){const tr=document.createElement('tr');for(const txt of [formatTime(p.at),s.label+' · '+s.kind,good(p.value)?p.value.toLocaleString('fr-CH',{maximumFractionDigits:3})+' '+s.unit:'Indisponible']){const td=document.createElement('td');td.textContent=txt;tr.append(td);}frag.append(tr);}table.tBodies[0].replaceChildren(frag);}
+ function renderTable(){const table=$('chart-table');if(!table.closest('details').open)return;const frag=document.createDocumentFragment();const rows=drawn.flatMap(s=>s.points.map(p=>({s,p}))).sort((a,b)=>a.p.at-b.p.at);for(const {s,p} of rows){const tr=document.createElement('tr');for(const [index,txt] of [formatTime(p.at),s.label+(s.source==='forecast'?' (prévision)':''),good(p.value)?p.value.toLocaleString('fr-CH',{maximumFractionDigits:3})+' '+s.unit:'Indisponible'].entries()){const td=document.createElement('td');td.textContent=txt;if(index===1)td.append(diagnosticText(' · '+s.kind));tr.append(td);}frag.append(tr);}table.tBodies[0].replaceChildren(frag);}
  $('chart-table').closest('details').addEventListener('toggle',renderTable);
  function setZoom(next,screenX=viewport.clientWidth/2){const fraction=(viewport.scrollLeft+screenX)/Math.max(1,width);zoom=Math.max(.5,Math.min(6,next));draw();viewport.scrollLeft=fraction*width-screenX;}
  $('history-in').onclick=()=>setZoom(zoom*1.4);$('history-out').onclick=()=>setZoom(zoom/1.4);$('history-reset').onclick=()=>{zoom=1;selected=null;draw();viewport.scrollLeft=isLive&&range==='all'?Math.max(0,width/2-viewport.clientWidth/2):0;};

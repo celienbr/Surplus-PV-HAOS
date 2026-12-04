@@ -1,3 +1,11 @@
+# 1.0.0-alpha.55 — courbes et affichage des bilans
+
+- Bilan figé : garder la dernière valeur confirmée du jour si sa lecture échoue (#104).
+- Courbes : puissance demandée en trait continu, libellés fixes, lissage léger de Solarman et gPlugK ; valeurs brutes au curseur, dans le tableau et dans les exports (#108).
+- Mode normal allégé dans Boiler et Profil ; détails techniques en diagnostic. Volet graphique de Commande Boiler retiré, Profil conservé.
+
+Distribution expérimentale ARM64. Régulation, protections, historique enregistré et réglages de télémétrie inchangés. Sauvegarder l’application avant la mise à jour.
+
 # 1.0.0-alpha.54 — télémétrie sortante optionnelle
 
 Expéditeur optionnel séparé dans le module, désactivé par défaut. Lecture de trois routes HTTP internes autorisées, liste fermée de champs, publication par lots HTTPS uniquement vers le dépôt privé de télémétrie. Aucun changement de régulation, DAC, heartbeat ou protections. Aucun port additionnel, aucun jeton Home Assistant, pas de déploiement automatique. Tests cloud ; validation terrain requise.

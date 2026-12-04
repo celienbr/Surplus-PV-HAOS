@@ -22,10 +22,10 @@ const el = id => {
 const day = '2026-12-03', yesterday = '2026-12-02';
 let refresh;
 const older = {day:yesterday, captured_at:'2026-12-02T13:00:00+00:00',
-  data:{daily_goal_reached:true, production_kwh:3}};
+  data:{daily_goal_reached:true, production_kwh:3, provided_kwh:1.5}};
 const current = {day, captured_at:'2026-12-03T13:00:00+00:00',
-  data:{daily_goal_reached:true, production_kwh:5}};
-let live = {local_day: day, production_kwh:10, comfort_met:false, energy_snapshot:current};
+  data:{daily_goal_reached:true, production_kwh:5, provided_kwh:2.5}};
+let live = {local_day: day, production_kwh:10, provided_kwh:4, comfort_met:false, energy_snapshot:null, energy_snapshot_error:true};
 const context = {
   document:{getElementById:el,createElement:()=>new Element(),
     createTextNode:textContent=>({textContent})},
@@ -42,17 +42,52 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../haos_diagnostic/web/h
 const tick = () => new Promise(resolve => setImmediate(resolve));
 (async () => {
   await tick();
+  const provided = el('ce-provided');
+  assert.equal(el('ce-provided-label').textContent,'Déjà fournis');
+  const total = el('pv-home-total'), status = el('energy-snapshot-status');
+  assert.equal(total.textContent,'—');
+  assert.equal(provided.textContent,'—');
+  assert.match(status.textContent,/indisponible/i);
+  live = {...live,energy_snapshot_error:false,energy_snapshot:current};
+  await refresh();
   assert.match(el('pv-home-total').textContent,/5,0 kWh/);
+  assert.equal(provided.textContent,'2,5 kWh');
   assert.match(el('energy-snapshot-status').textContent,/figé à 14:00/);
+  live = {...live,energy_snapshot_error:true,energy_snapshot:null};
+  await refresh();
+  assert.match(total.textContent,/5,0 kWh/);
+  assert.equal(provided.textContent,'2,5 kWh');
+  assert.match(status.textContent,/14:00/);
+  assert.match(status.textContent,/indisponible/i);
   el('energy-prev').handlers.click(); await tick();
   assert.match(el('pv-home-total').textContent,/3,0 kWh/);
-  live = {...live,production_kwh:12}; await refresh();
+  assert.equal(provided.textContent,'1,5 kWh');
+  live = {...live,production_kwh:12,provided_kwh:6}; await refresh();
   assert.match(el('pv-home-total').textContent,/3,0 kWh/);
+  assert.equal(provided.textContent,'1,5 kWh');
   el('energy-prev').handlers.click(); await tick();
   assert.match(el('energy-snapshot-status').textContent,/Aucun bilan enregistré/);
   assert.equal(el('pv-home-total').textContent,'—');
   el('energy-today').handlers.click();
   assert.match(el('pv-home-total').textContent,/5,0 kWh/);
+  assert.equal(provided.textContent,'2,5 kWh');
+  live = {...live,energy_snapshot_error:false};
+  await refresh();
+  assert.match(total.textContent,/12,0 kWh/);
+  assert.equal(provided.textContent,'6,0 kWh');
+  assert.equal(status.textContent,'');
+  live = {...live,energy_snapshot_error:true};
+  await refresh();
+  assert.equal(total.textContent,'—');
+  assert.equal(provided.textContent,'—');
+  live = {...live,energy_snapshot_error:false,energy_snapshot:current};
+  await refresh();
+  live = {local_day:'2026-12-04',production_kwh:9,provided_kwh:7,energy_snapshot:null,energy_snapshot_error:true};
+  await refresh();
+  assert.equal(total.textContent,'—');
+  assert.equal(provided.textContent,'—');
+  assert.match(status.textContent,/indisponible/i);
+  assert.equal(el('energy-day').value,'2026-12-04');
   live = {local_day:'2026-12-04',production_kwh:0,energy_snapshot:null};
   await refresh();
   assert.match(el('pv-home-total').textContent,/0 Wh/);
