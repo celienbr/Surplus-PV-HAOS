@@ -1,3 +1,7 @@
+# 1.0.0-alpha.59 : accueil photovoltaïque (expérimentale, ARM64)
+
+L’accueil utilise les mesures Solarman et le calcul existant PV moins injection uniquement lorsque les relevés sont valides, synchronisés et que la topologie est confirmée. Ne pas déclarer une topologie vérifiée si une batterie ou un autre générateur peut injecter sans être distingué de la production PV. Le cumul du compteur Solarman est séparé des valeurs instantanées. Sans mesure attribuable par appareil, le solaire utilisé sur place reste « Non attribué ». Les détails et commandes du boiler restent dans Pilotage ; les archives et les protections ne changent pas. Sauvegarder avant l’installation.
+
 # 1.0.0-alpha.58 : correction de l’accueil (expérimentale, ARM64)
 
 Corrige les cartes restées en attente malgré des mesures disponibles dans Entrée. Une vraie mesure manquante reste indiquée comme indisponible. Sauvegarder l’application avant mise à jour.

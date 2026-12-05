@@ -1,6 +1,7 @@
 """Regression: the packaged dashboard must load its scripts through the real HTTP handler."""
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from html.parser import HTMLParser
 from http.server import ThreadingHTTPServer
 from threading import RLock, Thread
@@ -10,6 +11,7 @@ from urllib.request import urlopen
 import unittest
 
 from haos_diagnostic.app.diagnostic_server import handler_factory
+from haos_diagnostic.app.pv_actual import derive
 
 
 PREFIX = "/api/hassio_ingress/test-session"
@@ -30,8 +32,32 @@ class HTMLAssets(HTMLParser):
 
 class Fixture:
     lock = RLock()
-    meter_w = 2116
+    history = None
+    pv_w = 3200
+    meter_w = -800
+    alarm = False
     temperature = 21
+    options = {"max_age_seconds":60, "pv_self_consumption_topology_verified":True,
+               "pv_actual_power_entity":"sensor.fixture_power",
+               "pv_actual_energy_today_entity":"sensor.fixture_today",
+               "pv_actual_energy_total_entity":"sensor.fixture_total"}
+    energy_dashboard = SimpleNamespace(query=lambda period, date: {})
+
+    @property
+    def pv_actual(self):
+        return SimpleNamespace(history=None,snapshot=self.solar_snapshot)
+
+    def solar_snapshot(self):
+        now = datetime.now(timezone.utc)
+        at = now.isoformat()
+        valid_until = (now + timedelta(seconds=60)).isoformat()
+        def reading(value):
+            return {"status":"OK" if value is not None else "UNAVAILABLE",
+                    "value":value,"at":at,"valid_until":valid_until,"source":"Solarman simulé",
+                    "reason":"Donnée fictive"}
+        power=reading(self.pv_w)
+        return {"power":power,"today":reading(9.4),"total":reading(100),
+                "self":derive(power,self.snapshot(),self.options,now),"storage_error":None}
 
     def snapshot(self):
         stamp = datetime.now(timezone.utc).isoformat()
@@ -39,6 +65,7 @@ class Fixture:
             "version": "fixture", "updated_at": stamp,
             "status": "OK" if self.meter_w is not None else "POWER_UNKNOWN",
             "meter_w": self.meter_w, "meter_age_s": 3, "communication_healthy": True,
+            "measurement_coverage":"TWO_RECENT","application_health":{"state":"ALARME" if self.alarm else "OK","alarms":[]},
             "options": {"weather_min_c": 55, "comfort_time": "17:00", "max_age_seconds": 60},
             "temperature_source": "HOME_ASSISTANT",
             "output_control": {"mode": "AUTO_REEL", "startup_pending": True,
@@ -57,7 +84,7 @@ def ingress_fixture():
                 return
             self.path = self.path[len(PREFIX):]
             # No physical runtime, no network calls, and no POST available.
-            if self.path.partition("?")[0] not in ("/api/status",) and self.path.startswith("/api/"):
+            if self.path.partition("?")[0] not in ("/api/status", "/api/energy") and self.path.startswith("/api/"):
                 self.send_error(503, "Not available in fixture")
                 return
             super().do_GET()

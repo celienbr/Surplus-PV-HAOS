@@ -1,3 +1,7 @@
+# 1.0.0-alpha.59 — accueil photovoltaïque (#113)
+
+Nouvel accueil : production Solarman instantanée et compteur du jour, autoconsommation et injection synchronisées, solde non attribué. Pilotage, Entrée et Profil restent dans la navigation. Pas de régulation ni de pilotage de nouveaux appareils.
+
 # 1.0.0-alpha.58 — correction de l’accueil (#112)
 
 Le serveur fournit le script des cartes de l’accueil. Les cartes Pilotage utilisent à nouveau les mêmes mesures que la rubrique Entrée. Aucun changement de régulation ni de protection.

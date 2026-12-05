@@ -1,26 +1,26 @@
 <!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><title>Surplus PV · Tableau de bord</title><link rel="stylesheet" href="./theme.css"><script src="./theme.js"></script><script src="./ui.js" defer></script><script src="./chart.js" defer></script><script src="./history.js" defer></script><script src="./home-boiler.js" defer></script><script src="./home-summary.js" defer></script><script src="./dashboard.js" defer></script><script src="./heartbeat_status.js" defer></script></head><body><main class="app dashboard"><header class="head"><div class="brand"><span class="brand-icon" data-icon="house" aria-hidden="true"></span><div><h1>Surplus PV <span>Control</span></h1><p class="subtitle">Régulation prévisionnelle sur 48 h</p></div></div><div class="header-side"><div id="theme-slot"></div><p class="slogan"><span data-icon="leaf" aria-hidden="true"></span>Anticiper demain pour mieux utiliser le soleil aujourd'hui</p></div></header>
-<div class="notice"><span class="mode">Surplus PV</span><span>Gestion du chauffe-eau</span><span id="poll-text" role="status">Connexion…</span><span id="poll-dot" class="statusdot"></span></div>
-<section class="home-summary" aria-label="Accueil : état du réseau, du boiler et du confort">
-  <article class="home-summary-card home-summary-grid" id="home-summary-grid" data-available="false">
-    <h2 id="home-summary-gridTitle">Réseau gPlugK</h2><p id="home-summary-gridValue" class="home-summary-value">Indisponible</p>
-    <p id="home-summary-gridNote" class="home-summary-note">En attente de mesure.</p>
-    <p class="home-summary-note diagnostic-only">Injection mesurée et surplus disponible pour le boiler ne sont pas la même chose.</p>
-  </article>
-  <article class="home-summary-card">
-    <div class="home-summary-row"><h2>Boiler</h2><span id="home-summary-mode" class="home-summary-mode">Non confirmé</span></div>
-    <p id="home-summary-boilerValue" class="home-summary-value">—</p><p id="home-summary-boilerLabel" class="home-summary-label">Puissance demandée inconnue</p>
-    <p id="home-summary-boilerNote" class="home-summary-note" hidden></p>
-  </article>
-  <article class="home-summary-card">
-    <h2>Confort de l’eau</h2>
-    <div class="home-summary-row home-summary-temp">
-      <div><p id="home-summary-temperature" class="home-summary-value">—</p><span class="home-summary-note">Température mesurée</span></div>
-      <div><p id="home-summary-comfort" class="home-summary-target">—</p><span class="home-summary-note">Cible de confort</span></div>
-    </div>
-    <p id="home-summary-comfortNote" class="home-summary-label">Confort non vérifiable.</p>
-  </article>
-  <a class="home-summary-history" href="#profil"><span>Courbes et bilans</span><span aria-hidden="true">›</span></a>
+<div class="notice"><span class="mode">Surplus PV</span><span>Gestion de l’énergie solaire</span><span id="poll-text" role="status">Connexion…</span><span id="poll-dot" class="statusdot"></span></div>
+<section id="accueil" class="pv-accueil" aria-labelledby="pv-accueil-title" hidden>
+ <h2 id="pv-accueil-title">Où va la production solaire&nbsp;?</h2>
+ <div class="pv-accueil-board">
+  <section class="pv-accueil-card pv-accueil-solar" aria-labelledby="pv-accueil-solar-title">
+   <div><h3 id="pv-accueil-solar-title">Production photovoltaïque</h3><strong id="pv-accueil-pv" class="pv-accueil-power">Indisponible</strong><span class="pv-accueil-muted">Maintenant · Solarman</span></div>
+   <div><span class="pv-accueil-muted">Aujourd’hui</span><strong id="pv-accueil-today" class="pv-accueil-value">Indisponible</strong></div>
+  </section>
+  <section class="pv-accueil-card" aria-labelledby="pv-accueil-flow-title">
+   <h3 id="pv-accueil-flow-title">Destination de la production</h3><p class="pv-accueil-muted">Maintenant</p>
+   <div class="pv-accueil-flow"><div><span>Autoconsommée</span><strong id="pv-accueil-local" class="pv-accueil-value">Indisponible</strong></div><div><span>Injectée au réseau</span><strong id="pv-accueil-export" class="pv-accueil-value">Indisponible</strong></div></div>
+   <div id="pv-accueil-track" aria-hidden="true"></div><p id="pv-accueil-share" class="pv-accueil-muted">Répartition indisponible.</p>
+  </section>
+  <section class="pv-accueil-card" aria-labelledby="pv-accueil-devices-title">
+   <h3 id="pv-accueil-devices-title">Répartition sur place</h3><p class="pv-accueil-muted">Part solaire par appareil</p>
+   <p id="pv-accueil-remainder" class="pv-accueil-remainder" hidden><span>Non attribué</span><strong id="pv-accueil-unallocated"></strong></p>
+   <p id="pv-accueil-allocation" class="pv-accueil-muted">Aucune part par appareil vérifiée.</p>
+  </section>
+ </div>
+ <p id="pv-accueil-alert" class="pv-accueil-alert" role="alert" hidden></p>
 </section>
+<div id="detailled-pages">
 <section class="boiler-home-entry" aria-label="Boiler : puissance et commande manuelle"><div class="boiler-home-heading"><div><strong>Boiler</strong><span id="home-boiler-mode">Mode en attente…</span></div><strong id="home-boiler-temperature">— °C</strong><span id="home-boiler-comfort">Confort : chargement…</span></div><div class="home-boiler-gauge"><div class="home-boiler-gauge-head"><label for="home-boiler-power" id="home-boiler-power-label">Puissance demandée</label><output id="home-boiler-power-value" for="home-boiler-power">—</output></div><input id="home-boiler-power" type="range" min="0" max="100" step="1" value="0" disabled aria-describedby="home-boiler-power-hint" style="--home-level:0%"><div class="home-boiler-gauge-scale" aria-hidden="true"><span>0 %</span><span>25</span><span>50</span><span>75</span><span>100 %</span></div><p id="home-boiler-power-hint" class="home-boiler-power-hint">Lecture de la commande…</p><p id="home-boiler-command-result" role="status" aria-live="polite"></p></div><section class="comfort-energy" aria-label="Énergie de confort"><nav class="energy-snapshot-nav" aria-label="Bilans d’énergie par jour"><button type="button" id="energy-prev" disabled aria-label="Jour précédent">‹</button><label>Jour <input id="energy-day" type="date" disabled></label><button type="button" id="energy-next" disabled aria-label="Jour suivant">›</button><button type="button" id="energy-today" disabled>Aujourd’hui</button></nav><p id="energy-snapshot-status" class="energy-coverage-status" role="status"></p><div class="comfort-energy-title"><strong>Énergie de confort</strong><span class="diagnostic-only">Estimations</span></div><div class="comfort-energy-summary"><div><strong id="ce-remaining">—</strong><span id="ce-remaining-label">à fournir</span></div><div>Objectif <b id="ce-reference">—</b><br><span id="ce-provided-label">Déjà fournis</span> <b id="ce-provided">—</b></div></div><p id="ce-status" class="energy-coverage-status" role="status"></p><p id="ce-status-detail" class="energy-coverage-status diagnostic-only"></p><div id="ce-bar" class="comfort-energy-bar" aria-label="Énergie estimée en kWh"></div><div id="ce-legend" class="comfort-energy-legend"></div><p id="ce-note" class="diagnostic-only">Chargement des estimations…</p></section></section>
 <section class="boiler-home-entry pv-home" aria-labelledby="pv-home-heading">
   <div class="comfort-energy-title"><h2 id="pv-home-heading">Production photovoltaïque</h2><strong id="pv-home-total">—</strong></div>
@@ -242,4 +242,4 @@
 <pre id="logs-view" class="diagnostic-only" hidden style="overflow:auto;white-space:pre-wrap;color:var(--ink);font-size:11px;max-height:320px"></pre>
 </div>
 </details></details></div>
-<footer>Les consignes affichées ne confirment pas l’état physique du chauffage.</footer></main><nav class="bottom" aria-label="Navigation"><a href="./#pilotage" class="nav-button">Pilotage</a><a href="./#sorties" class="nav-button diagnostic-only">Sortie</a><a href="./#entrees" class="nav-button">Entrée</a><a href="./#profil" class="nav-button">Profil 48 h</a></nav></body></html>
+<footer>Les consignes affichées ne confirment pas l’état physique du chauffage.</footer></div></main><nav class="bottom" aria-label="Navigation"><a href="./#accueil" class="nav-button">Accueil</a><a href="./#pilotage" class="nav-button">Pilotage</a><a href="./#sorties" class="nav-button diagnostic-only">Sortie</a><a href="./#entrees" class="nav-button">Entrée</a><a href="./#profil" class="nav-button">Profil 48 h</a></nav></body></html>

@@ -50,6 +50,13 @@ function renderFineSettings(options,status){
   (trace.new_meter_sample?' · nouvelle correction possible':' · rapport inchangé, correction en attente'):
   'Horodatage de mesure compteur indisponible.');
 }
+function setAccueilAlert(p){
+ const alert=$('pv-accueil-alert');
+ if(!alert)return;
+ const alarm=p?.application_health?.state==='ALARME';
+ alert.hidden=!!p&&!alarm;
+ alert.textContent=p?(alarm?'Alarme active. Détails dans Pilotage.':''):'Connexion à l’application non confirmée.';
+}
 function render(p){
  currentData=p;
  renderApplicationHealth(p);
@@ -64,7 +71,7 @@ function render(p){
  const age=(Date.now()-measuredAt)/1000;
  const measured=p.temperature_source==='HOME_ASSISTANT'&&isnum(output.temperature_c)&&
   Number.isFinite(age)&&age>=-2&&age<=(o.boiler_temperature_max_age_seconds??60);
- window.SurplusHomeSummary?.render(document,p,measured?output.temperature_c:null,manualPower(output));
+ setAccueilAlert(p);
  text('home-boiler-temperature',measured?celsius(output.temperature_c):'— °C');
  text('input-water',measured?celsius(output.temperature_c):'Inconnue · aucune mesure valide');
  text('boiler-headline',measured?celsius(output.temperature_c):'Température inconnue');
@@ -294,7 +301,7 @@ async function update(){
  }catch(error){document.body.classList.add('disconnected');text('poll-text','Connexion perdue · valeurs précédentes périmées');
  renderApplicationHealth({application_health:{state:'NON_VERIFIABLE',alarms:(currentData?.application_health?.alarms||[]).map(a=>({...a,state:'NON_VERIFIABLE'}))}});
  text('application-health-mode','Connexion perdue · état actuel non confirmé.');
- window.SurplusHomeSummary?.render(document,null);
+ setAccueilAlert(null);
  window.SurplusHomeBoiler?.offline();text('home-boiler-mode','État inconnu · connexion perdue');
  text('home-boiler-temperature','— °C');text('calc-heat','—');text('calc-heat-state','État non confirmé · connexion perdue');
  tag('grid-tag','bad','Données périmées');text('calc-protection','État inconnu');
@@ -316,7 +323,9 @@ function nextSwissMidnight(now){
   if(swissDay(new Date(mid))===day)low=mid;else high=mid;}
  return high;
 }
-function renderSolarActual(pv){
+function renderSolarActual(data){
+ const pv=data.pv_actual||{};
+ const splitExpiry=window.SurplusHomeSummary?.render(document,data);
  const fresh=reading=>reading?.status==='OK' && isnum(reading.value) &&
   Number.isFinite(Date.parse(reading.at||'')) && Date.parse(reading.at)<=Date.now()+2000 &&
   Number.isFinite(Date.parse(reading.valid_until||'')) && Date.now()<=Date.parse(reading.valid_until);
@@ -333,6 +342,7 @@ function renderSolarActual(pv){
  const expiries=[fresh(pv.power)?pv.power:null,freshToday(pv.energy_today)?pv.energy_today:null]
   .filter(Boolean).map(r=>Date.parse(r.valid_until));
  if(freshToday(pv.energy_today))expiries.push(nextSwissMidnight(Date.now()));
+ if(Number.isFinite(splitExpiry))expiries.push(splitExpiry);
  return expiries;
 }
 async function updateSolarActual(){
@@ -340,11 +350,11 @@ async function updateSolarActual(){
  try{
   const response=await fetch('./api/energy?period=day',{cache:'no-store',signal:AbortSignal.timeout(12000)});
   if(!response.ok)throw Error('HTTP '+response.status);
-  const data=await response.json(),pv=data.pv_actual||{};
+  const data=await response.json();
   clearTimeout(solarExpiry);
-  const expiries=renderSolarActual(pv);
+  const expiries=renderSolarActual(data);
   if(expiries.length)solarExpiry=setTimeout(()=>{
-   renderSolarActual(pv);updateSolarActual();
+   renderSolarActual(data);updateSolarActual();
   },Math.max(10,Math.min(...expiries)-Date.now()+10));
  }catch(error){
   clearTimeout(solarExpiry);
@@ -383,9 +393,21 @@ window.addEventListener('surplus-view-change',()=>{
 });
 
 function openLinkedDetails(){
- const id=decodeURIComponent(location.hash.slice(1));
- const target=id&&document.getElementById(id);
- if(target){for(let node=target;node;node=node.parentElement){if(node.tagName==='DETAILS')node.open=true;}}
+ let id=location.hash.slice(1);
+ try{id=decodeURIComponent(id);}catch(_error){id='';}
+ if(!id)id=/\/entrees$/.test(location.pathname)?'entrees':/\/profil(?:\.html)?$/.test(location.pathname)?'profil':'accueil';
+ const isHome=id==='accueil';
+ $('accueil').hidden=!isHome;
+ $('detailled-pages').hidden=isHome;
+ for(const link of document.querySelectorAll('.bottom a')){
+  if(link.hash==='#'+id)link.setAttribute('aria-current','page');
+  else link.removeAttribute('aria-current');
+ }
+ const target=document.getElementById(id);
+ if(target){
+  for(let node=target;node;node=node.parentElement){if(node.tagName==='DETAILS')node.open=true;}
+  if(location.hash)requestAnimationFrame(()=>target.scrollIntoView({block:'start'}));
+ }
 }
 window.addEventListener('hashchange',openLinkedDetails);openLinkedDetails();
 document.querySelector('#profil').addEventListener('toggle',()=>window.dispatchEvent(new Event('resize')));

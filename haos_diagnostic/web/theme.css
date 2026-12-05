@@ -298,19 +298,19 @@ html[data-view-mode="normal"] .boiler-page #heat-state{display:none!important}
 
 .grid-directions{display:inline-flex;gap:.5em;margin-inline-start:.55em;font-size:10px;font-weight:650}
 
-/* #111: read-only status cards; existing controls and alerts are untouched. */
-.home-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.65rem;margin:.75rem 0}
-.home-summary-card{min-width:0;background:var(--panel-bg);border:1px solid var(--border-ui);border-radius:15px;padding:.65rem .8rem;overflow-wrap:anywhere}
-.home-summary-card h2{font-size:.86rem;margin:0;color:var(--muted-ui);font-weight:750}
-.home-summary-grid{background:var(--panel-soft)}
-.home-summary-grid[data-available=false] #home-summary-gridValue{color:var(--warning-ui)}
-.home-summary-row{display:flex;justify-content:space-between;align-items:center;gap:.6rem}
-.home-summary-card .home-summary-value{font-size:clamp(1.4rem,4.7vw,1.9rem);line-height:1.15;margin:.24rem 0;font-weight:800;font-variant-numeric:tabular-nums}
-.home-summary-target{margin:0;font-weight:750;font-variant-numeric:tabular-nums}
-.home-summary-mode{border:1px solid var(--border-ui);border-radius:99px;padding:.12em .53em;font-size:.72rem;font-weight:750}
-.home-summary-card .home-summary-label{margin:.25rem 0 0;font-weight:700}
-.home-summary-card .home-summary-note{font-size:.76rem;color:var(--muted-ui);margin:.24rem 0 0}
-.home-summary-temp{align-items:flex-end;margin-bottom:.4rem}
-.home-summary-history{grid-column:1/-1;border-radius:12px;border:1px solid var(--border-ui);background:var(--panel-soft);color:var(--accent-ui);display:flex;align-items:center;min-height:44px;justify-content:space-between;padding:.35rem .8rem;font-weight:750;text-decoration:none}
-.home-summary-history:focus-visible{outline:3px solid var(--accent-ui)}
-@media(max-width:640px){.home-summary{grid-template-columns:minmax(0,1fr)}}
+/* #113: photovoltaic overview; the original detailed controls are separate. */
+.pv-accueil{margin:12px 0}.pv-accueil[hidden],#detailled-pages[hidden],.pv-accueil [hidden]{display:none!important}
+.pv-accueil>h2{font-size:clamp(1.45rem,5vw,2.25rem);line-height:1.14;margin:.35rem 0 .85rem}
+.pv-accueil-board{display:grid;gap:.75rem;grid-template-columns:minmax(0,1fr)}
+.pv-accueil-card{min-width:0;background:var(--panel-bg);border:1px solid var(--border-ui);border-radius:16px;padding:clamp(.85rem,3vw,1.35rem);overflow-wrap:anywhere}
+.pv-accueil-card h3{font-size:1.04rem;margin:0 0 .22rem}.pv-accueil-muted{color:var(--muted-ui);font-size:.88rem;margin:.16rem 0}
+.pv-accueil-solar{display:flex;align-items:end;justify-content:space-between;gap:.6rem 1.25rem;flex-wrap:wrap;background:var(--panel-soft)}
+.pv-accueil-power,.pv-accueil-value{display:block;font-variant-numeric:tabular-nums}.pv-accueil-power{color:var(--solar-chart);font-size:clamp(1.55rem,7vw,2.65rem);line-height:1.22}
+.pv-accueil-flow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.55rem;margin-top:.55rem}
+.pv-accueil-value{font-size:clamp(1rem,4vw,1.3rem);line-height:1.25}.pv-accueil-flow>div:first-child strong{color:var(--nature)}.pv-accueil-flow>div:last-child strong{color:var(--accent-ui)}
+#pv-accueil-track{height:.57rem;border-radius:99px;background:var(--border-ui);margin:.72rem 0 .45rem}
+#pv-accueil-track[data-split="true"]{background:linear-gradient(to right,var(--nature) 0 var(--pv-share),var(--accent-ui) var(--pv-share) 100%)}
+.pv-accueil-remainder{display:flex;justify-content:space-between;gap:.5rem;margin:.6rem 0 .4rem;padding:.47rem .6rem;border-radius:.55rem;background:var(--panel-soft)}
+.pv-accueil-alert{border:1px solid var(--warning-ui);border-radius:.65rem;padding:.55rem;color:var(--warning-ui)}
+.bottom [aria-current="page"]{text-decoration:underline;text-underline-offset:.24em}
+@media(min-width:740px){.pv-accueil-board{grid-template-columns:repeat(2,minmax(0,1fr))}.pv-accueil-solar{grid-column:1/-1}}

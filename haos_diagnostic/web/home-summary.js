@@ -1,62 +1,48 @@
 "use strict";
-/* Read-only presentation of existing dashboard fields. No writes or commands. */
+/* Read-only photovoltaic overview. Device attribution is intentionally absent:
+   the current API only supplies the site aggregate, not verified device flows. */
 (function(root){
- const number=n=>typeof n==='number'&&Number.isFinite(n);
- const degrees=n=>n.toLocaleString('fr-CH',{maximumFractionDigits:1})+' °C';
- const power=n=>n>=1000?(n/1000).toLocaleString('fr-CH',{maximumFractionDigits:2})+' kW':Math.round(n).toLocaleString('fr-CH')+' W';
+ const stamp=value=>typeof value==='string'?Date.parse(value):NaN;
+ const nonnegative=value=>typeof value==='number'&&Number.isFinite(value)&&value>=0;
+ const date=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Zurich',year:'numeric',month:'2-digit',day:'2-digit'});
+ const fmt=(value,precision)=>value.toLocaleString('fr-CH',{maximumFractionDigits:precision});
+ const watts=value=>value===null?'Indisponible':value>=1000?fmt(value/1000,2)+' kW':fmt(value,0)+' W';
+ const fresh=(reading,now)=>reading?.status==='OK'&&nonnegative(reading.value)&&
+  Number.isFinite(stamp(reading.at))&&stamp(reading.at)<=now+2000&&
+  Number.isFinite(stamp(reading.valid_until))&&stamp(reading.valid_until)>=now&&
+  stamp(reading.valid_until)>=stamp(reading.at);
 
- function view(status, temperature, manual, now=Date.now()){
-  if(!status)return {
-   gridTitle:'Réseau gPlugK',gridValue:'Indisponible',gridNote:'Connexion au tableau de bord non confirmée.',
-   mode:'Non confirmé',boilerValue:'—',boilerLabel:'Puissance demandée inconnue',boilerNote:'',
-   temperature:'—',comfort:'—',comfortNote:'Confort non vérifiable.',
-  };
-  const options=status.options||{}, output=status.output_control||{};
-  const since=(now-Date.parse(status.updated_at||''))/1000;
-  const clockOK=Number.isFinite(since)&&since>=-2;
-  const ageLimit=number(options.max_age_seconds)&&options.max_age_seconds>0?options.max_age_seconds:60;
-  const age=status.meter_age_s;
-  const trueAge=number(age)?age+Math.max(0,since):NaN;
-  const gridOK=clockOK&&status.status==='OK'&&status.communication_healthy===true&&number(status.meter_w)&&
-   number(age)&&age>=0&&trueAge<=ageLimit;
-  const gridTitle=!gridOK?'Réseau gPlugK':status.meter_w<0?'Injection réseau':status.meter_w>0?'Import réseau':'Échange réseau';
-  const gridValue=gridOK?power(Math.abs(status.meter_w)):'Indisponible';
-  const gridNote=gridOK?'Mesure gPlugK · '+Math.round(trueAge)+' s':'Pas de puissance réseau exploitable.';
-  const nominal=manual?.nominalWatts;
-  const known=clockOK&&since<=Math.max(ageLimit,60)&&!output.error&&!output.startup_pending&&!output.dac_recovery?.pending;
-  let mode='Non confirmé',boilerValue='—',boilerLabel='Puissance demandée inconnue',boilerNote='';
-  if(known&&output.mode==='AUTO_REEL'){
-   mode='Auto';
-   if(output.enabled===true&&number(output.auto_requested_power_w)&&output.auto_requested_power_w>=0){
-    boilerValue=power(output.auto_requested_power_w);
-    boilerLabel='Puissance demandée';
-    boilerNote=options.grid_backup_enabled===false?'Surplus uniquement · chauffe réelle non confirmée.':'Chauffe réelle non confirmée.';
-   } else if(output.enabled===false)boilerNote='Sortie non autorisée.';
-  }else if(known&&output.mode==='MANUEL_REEL'){
-   mode='Manuel';
-   if(number(nominal)&&nominal>=0){
-    boilerValue=power(nominal);boilerLabel='Consigne nominale estimée';boilerNote='Pas une mesure de la chauffe.';
-   }
-  }else if(known&&output.mode==='AUTO'){
-   mode='Arrêt';boilerValue=power(0);boilerLabel='Puissance demandée';boilerNote='Mode arrêt confirmé, pas une mesure de la chauffe.';
-  }else if(output.startup_pending)boilerNote='Reprise en attente.';
-  const target=number(options.weather_min_c)?options.weather_min_c:null;
-  const delta=number(temperature)&&number(target)?target-temperature:null;
-  return {gridTitle,gridValue,gridNote,mode,boilerValue,boilerLabel,boilerNote,
-   temperature:number(temperature)?degrees(temperature):'—',
-   comfort:number(target)?degrees(target):'—',
-   comfortNote:delta===null?'Confort non vérifiable.':delta<=0?'Température de confort atteinte.':
-    delta<.05?'À moins de 0,1 °C de la cible.':'Encore '+degrees(delta)+' avant la cible.',
-  };
+ function view(data,now=Date.now()){
+  const p=data?.pv_actual?.power;
+  const day=data?.pv_actual?.energy_today;
+  const self=data?.self_consumption;
+  const flow=self?.power;
+  const pv=fresh(p,now)?p.value:null;
+  const today=fresh(day,now)&&date.format(new Date(day.at))===date.format(new Date(now))?day.value:null;
+  const consistent=pv!==null&&self?.available===true&&self.topology_verified===true&&
+   flow?.topology_verified===true&&fresh(flow,now)&&stamp(flow.pv_at)===stamp(p.at)&&
+   Math.abs(stamp(flow.grid_at)-stamp(p.at))<=15000&&flow.pv_ac_w===pv&&
+   nonnegative(flow.export_w)&&flow.export_w<=pv&&flow.value<=pv&&Math.abs(pv-flow.value-flow.export_w)<.05;
+  const local=consistent?flow.value:null, exported=consistent?flow.export_w:null;
+  const ratio=consistent&&pv>0?100*local/pv:null;
+  const expiry=consistent?stamp(flow.valid_until):null;
+  return {pv,today,local,exported,ratio,expiry,
+   note:pv===0?'Pas de production en cours.':ratio===null?'Répartition indisponible.':
+    Math.round(ratio)+' % de la production utilisée sur place',
+   allocation:local===null?'Aucune part par appareil vérifiée.':local===0?
+    'Aucun flux solaire à répartir sur place.':'Aucune part solaire par appareil mesurée.'};
  }
- function render(doc,status,temperature,manual,now){
-  const model=view(status,temperature,manual,now);
-  for(const [key,value] of Object.entries(model)){
-   const el=doc.getElementById('home-summary-'+key);
-   if(el){el.textContent=value;el.hidden=value==='';}
-  }
-  const grid=doc.getElementById('home-summary-grid');
-  if(grid)grid.dataset.available=String(model.gridValue!=='Indisponible');
+ function render(doc,data,now){
+  const m=view(data,now);
+  for(const [id,value] of Object.entries({
+   'pv':watts(m.pv),'today':m.today===null?'Indisponible':fmt(m.today,2)+' kWh',
+   'local':watts(m.local),'export':watts(m.exported),'share':m.note,
+   'unallocated':watts(m.local),'allocation':m.allocation,
+  })){const el=doc.getElementById('pv-accueil-'+id);if(el)el.textContent=value;}
+  const row=doc.getElementById('pv-accueil-remainder');if(row)row.hidden=!(m.local>0);
+  const track=doc.getElementById('pv-accueil-track');if(track)track.style.setProperty('--pv-share',(m.ratio??0)+'%');
+  if(track)track.dataset.split=String(m.ratio!==null);
+  return m.expiry;
  }
  const api={view,render};
  if(typeof module!=='undefined')module.exports=api;
