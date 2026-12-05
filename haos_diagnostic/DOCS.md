@@ -1,3 +1,7 @@
+# 1.0.0-alpha.61 : parcours continu et bilans PV (expérimentale, ARM64)
+
+Le sélecteur Jour dans Accueil ne modifie que les bilans d’énergie : le direct continue, et Pilotage affiche le bilan de confort de la même date. Les détails d’attribution proviennent exclusivement du bilan enregistré ou, pour le jour en cours non figé, des données de la période affichée. Un total connu sans ventilation reste gris. Batterie et voiture de la maquette ne sont ni mesurées ni pilotées par cette version. Sauvegarder avant la mise à jour.
+
 # 1.0.0-alpha.60 : bargraphe PV figé (expérimentale, ARM64)
 
 Dans Pilotage, un total PV conservé est visible en gris même sans répartition fiable. Un total absent reste indisponible ; un total nul reste affiché comme zéro. Le rendu s’applique aussi aux bilans déjà archivés qui contiennent ce total, sans modifier leurs données. L’accueil d’Alpha.59 reste identique. Sauvegarder avant mise à jour.

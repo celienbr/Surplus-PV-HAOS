@@ -1,55 +1,81 @@
-"""Packaged product, real HTTP, and a read-only synthetic measurement source."""
+"""Packaged dashboard through the real HTTP handler and read-only synthetic archives."""
 import os
-import re
-from playwright.sync_api import sync_playwright, expect
+from urllib.parse import parse_qs, urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+
 from test_dashboard_assets_http import ingress_fixture
+
+TODAY = '2026-12-05'
+OLDER = '2026-12-04'
+
+
+def archive(day, total, *, split):
+    data = {'daily_goal_reached': True, 'production_kwh': total,
+            'production_total_context': 'HISTORY', 'production_through': day+'T14:55:00+00:00'}
+    if split:
+        data.update(provided_kwh=4.2, pv_kwh=2.8, grid_kwh=1.4,
+                    other_pv_kwh=3.2, injection_kwh=2.6)
+    return {'day': day, 'captured_at': day+'T15:48:00+00:00', 'data': data}
+
+
+def request(route, base):
+    url = route.request.url
+    if not url.startswith(base) or route.request.method != 'GET':
+        return route.abort()
+    if url == base+'api/comfort-energy':
+        return route.fulfill(json={'local_day': TODAY, 'energy_snapshot': archive(TODAY, 8.6, split=True),
+                                   'production_kwh': 10})
+    if url.startswith(base+'api/comfort-energy/archive?'):
+        day = parse_qs(urlsplit(url).query)['day'][0]
+        return route.fulfill(json={'day': day,
+                                   'snapshot': archive(day, 2.2, split=False) if day == OLDER else None})
+    return route.continue_()
+
 
 with ingress_fixture() as (base, fixture), sync_playwright() as playwright:
     for width in (360, 390):
-        fixture.pv_w,fixture.meter_w,fixture.alarm=3200,-800,False
-        chromium=playwright.chromium.launch(executable_path=os.getenv('SPV_CHROMIUM'),
-            args=['--no-sandbox','--disable-dev-shm-usage','--single-process','--no-zygote'])
+        fixture.pv_w, fixture.meter_w, fixture.alarm = 3200, -800, True
+        chromium = playwright.chromium.launch(executable_path=os.getenv('SPV_CHROMIUM'),
+            args=['--no-sandbox', '--disable-dev-shm-usage', '--single-process', '--no-zygote'])
         try:
-            page=chromium.new_page(viewport={'width':width,'height':800})
-            page.route('**/*',lambda route: route.continue_()
-                if route.request.url.startswith(base) and route.request.method=='GET' else route.abort())
-
-            def load():
-                with page.expect_response(lambda r: r.url.endswith('/api/energy?period=day')) as energy:
-                    page.goto(base,wait_until='domcontentloaded')
-                assert energy.value.status==200
-
-            load()
+            page = chromium.new_page(viewport={'width': width, 'height': 800})
+            page.route('**/*', lambda route: request(route, base))
+            page.goto(base, wait_until='domcontentloaded')
             expect(page.locator('#pv-accueil-pv')).to_have_text('3,2 kW')
-            expect(page.locator('#pv-accueil-today')).to_have_text('9,4 kWh')
-            expect(page.locator('#pv-accueil-local')).to_have_text('2,4 kW')
             expect(page.locator('#pv-accueil-export')).to_have_text('800 W')
-            expect(page.locator('#pv-accueil-share')).to_contain_text('75 %')
-            expect(page.locator('#pv-accueil-unallocated')).to_have_text('2,4 kW')
-            expect(page.locator('#accueil a')).to_have_count(0)
-            expect(page.locator('#home-boiler-temperature')).to_be_hidden()
-            assert page.locator('#accueil').evaluate('(el) => el.scrollWidth <= el.clientWidth')
-            page.get_by_role('link',name='Pilotage',exact=True).click()
-            expect(page.locator('#home-boiler-temperature')).to_have_text('21 °C')
-            expect(page.locator('#energy-day')).to_be_visible()
-            expect(page.locator('#boiler-frame')).to_be_attached()
-            expect(page.locator('#accueil')).to_be_hidden()
-            page.get_by_role('link',name='Entrée',exact=True).click()
-            expect(page.locator('#grid-headline')).to_have_text(re.compile(r'^[-−]\s*800 W$'))
-            page.get_by_role('link',name='Profil 48 h',exact=True).click()
-            expect(page.locator('#profil')).to_have_attribute('open','')
-            page.get_by_role('link',name='Accueil',exact=True).click()
-            expect(page.locator('#accueil')).to_be_visible()
-            fixture.meter_w,fixture.alarm=None,True
-            load()
+            expect(page.locator('#accueil #application-health-state')).to_have_text('ALARME')
+            expect(page.locator('#detailled-pages #application-health')).to_have_count(0)
+            expect(page.locator('#pilotage #energy-day')).to_have_count(0)
+            expect(page.locator('#pilotage #pv-home-bar')).to_have_count(0)
+            assert page.evaluate("""() => {
+              const tops=['accueil','pilotage','entrees','profil'].map(x=>document.getElementById(x).getBoundingClientRect().top);
+              return tops.every((x,i)=>!i||x>tops[i-1])&&document.documentElement.scrollWidth<=innerWidth;
+            }""")
+            expect(page.locator('#pv-home-total')).to_have_text('8,6 kWh')
+            expect(page.locator('#pv-home-bar .ce-pv-local')).to_have_count(1)
+            expect(page.locator('#pv-home-bar .ce-pv-grid')).to_have_count(1)
+            expect(page.locator('#pv-archive-device-legend')).to_contain_text('Autres usages, non détaillés')
+            assert page.evaluate("""() => {
+              const l=document.querySelector('#pv-home-bar .ce-pv-local');
+              const e=document.querySelector('#pv-home-bar .ce-pv-grid');
+              return getComputedStyle(l).backgroundColor!==getComputedStyle(e).backgroundColor;
+            }""")
+            page.get_by_role('button', name='Jour précédent').click()
+            expect(page.locator('#pv-home-total')).to_have_text('2,2 kWh')
+            expect(page.locator('#pv-home-bar .ce-unknown')).to_have_count(1)
+            expect(page.locator('#pv-archive-devices')).to_be_hidden()
             expect(page.locator('#pv-accueil-pv')).to_have_text('3,2 kW')
-            expect(page.locator('#pv-accueil-local')).to_have_text('Indisponible')
-            expect(page.locator('#pv-accueil-remainder')).to_be_hidden()
-            expect(page.locator('#pv-accueil-alert')).to_be_visible()
-            fixture.pv_w,fixture.meter_w=0,0
-            load()
-            expect(page.locator('#pv-accueil-pv')).to_have_text('0 W')
-            expect(page.locator('#pv-accueil-share')).to_have_text('Pas de production en cours.')
-            print(f'Accueil, répartition, navigation et alarme, HTTP/Chromium {width}px : OK')
+            page.get_by_role('button', name='Jour précédent').click()
+            expect(page.locator('#pv-home-total')).to_have_text('—')
+            expect(page.locator('#pv-home-bar .ce-segment')).to_have_count(0)
+            page.get_by_role('button', name='Aujourd’hui', exact=True).click()
+            expect(page.locator('#pv-home-total')).to_have_text('8,6 kWh')
+            page.get_by_role('link', name='Pilotage', exact=True).click()
+            expect(page).to_have_url(base+'#pilotage')
+            expect(page.locator('#home-boiler-temperature')).to_have_text('21 °C')
+            page.get_by_role('link', name='Profil 48 h', exact=True).click()
+            expect(page.locator('#profil')).to_have_attribute('open','')
+            print(f'HTTP/Chromium {width}px : parcours, état, couleurs, archives, direct et commandes intactes')
         finally:
             chromium.close()

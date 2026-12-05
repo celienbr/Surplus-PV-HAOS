@@ -458,26 +458,31 @@
     const solar = complete ? data.pv_kwh : data.covered_pv_kwh;
     const other = complete ? data.other_pv_kwh : data.covered_other_pv_kwh;
     const injection = complete ? data.injection_kwh : data.covered_injection_kwh;
-    const surplus = showSplit ? solar + injection : null;
     const bracket = el('pv-surplus-track');
-    bracket.hidden = !showSplit;
-    if (showSplit) {
-      bracket.classList.toggle('no-surplus', surplus === 0);
-      bracket.style.setProperty('--surplus-start', (surplus > 0 ? other / barTotal * 100 : 0) + '%');
-      el('pv-surplus').textContent = 'Surplus ' + kwh(surplus);
-    }
+    if (bracket) bracket.hidden = true;
+    const autoconsumed = showSplit ? solar + other : null;
     const pvParts = showSplit ? [
-      ['house','Autres usages',other], ['pv','Vers le boiler',solar], ['export','Injecté',injection]
+      ['pv-local','Autoconsommée',autoconsumed], ['pv-grid','Injectée au réseau',injection]
     ] : roughSolar ? [
       ['house','Autres usages',indicative.interval_pv_house_kwh,' estimés'],
       ['pv','Boiler',indicative.interval_pv_boiler_kwh,' estimé'],
-      ['export','Injection',indicative.interval_pv_injection_kwh,' sur périodes communes'],
+      ['pv-grid','Injection',indicative.interval_pv_injection_kwh,' sur périodes communes'],
       ['unknown','PV non attribué',indicative.interval_pv_unknown_kwh]
     ] : roughExport ? [
       ['unknown','PV non attribué',total - indicative.export_shown_kwh],
-      ['export','Injection',indicative.export_shown_kwh,' observée (partielle)']
+      ['pv-grid','Injection',indicative.export_shown_kwh,' observée (partielle)']
     ] : [['unknown','Production PV non ventilée',unallocatedTotal]];
     draw(el('pv-home-bar'), el('pv-home-legend'), pvParts, barTotal);
+    const devices = el('pv-archive-devices');
+    if (devices) {
+      // This version only knows the boiler and the lumped remainder. Never infer a new device from an aggregate.
+      devices.hidden = !showSplit || autoconsumed === 0;
+      const title = el('pv-archive-device-title');
+      title.textContent = partialPV ? 'Autoconsommation par type d’usage · périodes couvertes' :
+        'Autoconsommation par type d’usage';
+      draw(el('pv-archive-device-bar'), el('pv-archive-device-legend'), showSplit ?
+        [['pv','Vers le boiler',solar],['house','Autres usages, non détaillés',other]] : [], autoconsumed);
+    }
     const commonDuration = indicativeDuration(indicative.interval_seconds);
     const fallbackAt = data.production_total_context === 'HISTORY' && data.production_through ?
       new Date(data.production_through).toLocaleTimeString('fr-CH',{timeZone:'Europe/Zurich',hour:'2-digit',minute:'2-digit'}) : '';

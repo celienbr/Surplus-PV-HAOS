@@ -50,13 +50,6 @@ function renderFineSettings(options,status){
   (trace.new_meter_sample?' · nouvelle correction possible':' · rapport inchangé, correction en attente'):
   'Horodatage de mesure compteur indisponible.');
 }
-function setAccueilAlert(p){
- const alert=$('pv-accueil-alert');
- if(!alert)return;
- const alarm=p?.application_health?.state==='ALARME';
- alert.hidden=!!p&&!alarm;
- alert.textContent=p?(alarm?'Alarme active. Détails dans Pilotage.':''):'Connexion à l’application non confirmée.';
-}
 function render(p){
  currentData=p;
  renderApplicationHealth(p);
@@ -71,7 +64,6 @@ function render(p){
  const age=(Date.now()-measuredAt)/1000;
  const measured=p.temperature_source==='HOME_ASSISTANT'&&isnum(output.temperature_c)&&
   Number.isFinite(age)&&age>=-2&&age<=(o.boiler_temperature_max_age_seconds??60);
- setAccueilAlert(p);
  text('home-boiler-temperature',measured?celsius(output.temperature_c):'— °C');
  text('input-water',measured?celsius(output.temperature_c):'Inconnue · aucune mesure valide');
  text('boiler-headline',measured?celsius(output.temperature_c):'Température inconnue');
@@ -301,7 +293,6 @@ async function update(){
  }catch(error){document.body.classList.add('disconnected');text('poll-text','Connexion perdue · valeurs précédentes périmées');
  renderApplicationHealth({application_health:{state:'NON_VERIFIABLE',alarms:(currentData?.application_health?.alarms||[]).map(a=>({...a,state:'NON_VERIFIABLE'}))}});
  text('application-health-mode','Connexion perdue · état actuel non confirmé.');
- setAccueilAlert(null);
  window.SurplusHomeBoiler?.offline();text('home-boiler-mode','État inconnu · connexion perdue');
  text('home-boiler-temperature','— °C');text('calc-heat','—');text('calc-heat-state','État non confirmé · connexion perdue');
  tag('grid-tag','bad','Données périmées');text('calc-protection','État inconnu');
@@ -396,9 +387,6 @@ function openLinkedDetails(){
  let id=location.hash.slice(1);
  try{id=decodeURIComponent(id);}catch(_error){id='';}
  if(!id)id=/\/entrees$/.test(location.pathname)?'entrees':/\/profil(?:\.html)?$/.test(location.pathname)?'profil':'accueil';
- const isHome=id==='accueil';
- $('accueil').hidden=!isHome;
- $('detailled-pages').hidden=isHome;
  for(const link of document.querySelectorAll('.bottom a')){
   if(link.hash==='#'+id)link.setAttribute('aria-current','page');
   else link.removeAttribute('aria-current');

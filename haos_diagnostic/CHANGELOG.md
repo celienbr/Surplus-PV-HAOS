@@ -1,3 +1,7 @@
+# 1.0.0-alpha.61 — accueil et bilans photovoltaïques par jour (#113)
+
+Défilement continu, état de l’application compact dans Accueil, sélecteur de jour et bargraphes journaliers dans Accueil. Autoconsommation bleue, injection orange. Les bilans distinguent le boiler des autres usages quand le détail est enregistré, sans déduire de part par appareil. Préserve la barre grise d’Alpha.60.
+
 # 1.0.0-alpha.60 — total photovoltaïque dans le bilan figé (#109)
 
 Conserve l’accueil photovoltaïque d’Alpha.59 (#113). Dans Pilotage, un total PV connu mais non ventilable est affiché en gris dans le bargraphe, sans estimation de répartition. Le gel au confort et l’historique sont inchangés.

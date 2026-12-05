@@ -114,7 +114,9 @@ async function run() {
   assert.match(partialOnly.el('ce-status-detail').textContent,/Sur les périodes couvertes · 5 Wh/);
   assert.equal(partialOnly.el('pv-home-status').textContent,'Bilan partiel');
   assert.match(partialOnly.el('pv-home-status-detail').textContent,/Sur les périodes couvertes · 20 Wh/);
-  assert.match(partialOnly.labels('pv-home-legend').join(' '),/10 Wh/);
+  assert.match(partialOnly.labels('pv-home-legend').join(' '),/Autoconsommée : 15 Wh/);
+  assert.match(partialOnly.labels('pv-home-legend').join(' '),/Injectée au réseau : 5 Wh/);
+  assert.match(partialOnly.labels('pv-archive-device-legend').join(' '),/Autres usages, non détaillés : 10 Wh/);
 }
 
 run().then(() => console.log('Indicative visual fallback: OK')).catch(error => {

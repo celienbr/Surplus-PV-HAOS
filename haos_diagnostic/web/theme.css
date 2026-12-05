@@ -314,3 +314,20 @@ html[data-view-mode="normal"] .boiler-page #heat-state{display:none!important}
 .pv-accueil-alert{border:1px solid var(--warning-ui);border-radius:.65rem;padding:.55rem;color:var(--warning-ui)}
 .bottom [aria-current="page"]{text-decoration:underline;text-underline-offset:.24em}
 @media(min-width:740px){.pv-accueil-board{grid-template-columns:repeat(2,minmax(0,1fr))}.pv-accueil-solar{grid-column:1/-1}}
+
+/* #113: navigation par défilement et historique PV. Palette locale, sans effet sur les courbes. */
+:root{--pv-local-ink:#154591;--pv-grid-ink:#8c4000;--pv-local-fill:#2367c8;--pv-grid-fill:#b85205;--pv-flow-on:#fff}
+:root[data-theme="dark"]{--pv-local-ink:#a9d4ff;--pv-grid-ink:#ffba70;--pv-local-fill:#8fc5ff;--pv-grid-fill:#ff9d4f;--pv-flow-on:#0a202e}
+.b3-bottom{grid-template-columns:minmax(0,1fr)}
+.pv-accueil .application-health{margin:0 0 .7rem;padding:.5rem .75rem}
+.pv-accueil .application-health-heading h2{font-size:1rem;margin:0;line-height:1.25}
+.pv-accueil .application-health-heading{gap:.35rem;align-items:center}
+.pv-accueil .application-health-icon{width:1.25rem;height:1.25rem}
+.pv-accueil #application-action:empty{display:none}
+.pv-accueil #application-action{margin:.3rem 0}
+.pv-accueil-flow>div:first-child strong{color:var(--pv-local-ink)}
+.pv-accueil-flow>div:last-child strong{color:var(--pv-grid-ink)}
+#pv-accueil-track[data-split="true"]{background:linear-gradient(to right,var(--pv-local-fill) 0 var(--pv-share),var(--pv-grid-fill) var(--pv-share) 100%)}
+.ce-pv-local{background:var(--pv-local-fill);color:var(--pv-flow-on)}
+.ce-pv-grid{background:var(--pv-grid-fill);color:var(--pv-flow-on)}
+#pv-archive-device-title{margin:.65rem 0 .25rem;font-weight:650}
