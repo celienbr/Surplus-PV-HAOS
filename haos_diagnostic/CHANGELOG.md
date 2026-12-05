@@ -1,3 +1,7 @@
+# 1.0.0-alpha.58 — correction de l’accueil (#112)
+
+Le serveur fournit le script des cartes de l’accueil. Les cartes Pilotage utilisent à nouveau les mêmes mesures que la rubrique Entrée. Aucun changement de régulation ni de protection.
+
 # 1.0.0-alpha.57 — accueil et courbes historiques
 
 - Accueil : injection ou import réseau, état du boiler et température de confort d’un coup d’œil (#111).

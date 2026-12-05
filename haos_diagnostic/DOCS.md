@@ -1,3 +1,7 @@
+# 1.0.0-alpha.58 : correction de l’accueil (expérimentale, ARM64)
+
+Corrige les cartes restées en attente malgré des mesures disponibles dans Entrée. Une vraie mesure manquante reste indiquée comme indisponible. Sauvegarder l’application avant mise à jour.
+
 # 1.0.0-alpha.57 : accueil et courbes (expérimentale, ARM64)
 
 L’accueil distingue puissance demandée et mesure disponible. Les données indisponibles apparaissent comme telles. Dans Profil, les courbes gPlugK et Solarman sont légèrement lissées ; le curseur et l’export conservent les mesures brutes. Les vraies lacunes ne sont pas comblées. En mode Diagnostic, les relevés inexploitables sont distingués des périodes sans enregistrement. Créer une sauvegarde avant mise à jour ; revenir à Alpha.56 via une sauvegarde de l’application si nécessaire.
