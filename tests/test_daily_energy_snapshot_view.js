@@ -24,7 +24,8 @@ let refresh;
 const older = {day:yesterday, captured_at:'2026-12-02T13:00:00+00:00',
   data:{daily_goal_reached:true, production_kwh:3, provided_kwh:1.5}};
 const current = {day, captured_at:'2026-12-03T13:00:00+00:00',
-  data:{daily_goal_reached:true, production_kwh:5, provided_kwh:2.5,
+  data:{daily_goal_reached:true, production_kwh:2.2, provided_kwh:null,
+    indicative_display:{pv_daily_kwh:null,requested_observed_kwh:8.8,requested_covered_seconds:3600},
     production_total_context:'HISTORY', production_through:'2026-12-03T12:10:00+00:00'}};
 let live = {local_day: day, production_kwh:10, provided_kwh:4, comfort_met:false, energy_snapshot:null, energy_snapshot_error:true};
 const context = {
@@ -51,14 +52,19 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   assert.match(status.textContent,/indisponible/i);
   live = {...live,energy_snapshot_error:false,energy_snapshot:current};
   await refresh();
-  assert.match(el('pv-home-total').textContent,/5,0 kWh/);
-  assert.equal(provided.textContent,'2,5 kWh');
+  assert.match(el('pv-home-total').textContent,/2,2 kWh/);
+  assert.equal(provided.textContent,'≈ 8,8 kWh');
   assert.match(el('energy-snapshot-status').textContent,/figé à 14:00/);
   assert.match(el('pv-home-status').textContent,/PV relevé à 13:10/);
+  assert.equal(el('pv-home-bar').children.length,1);
+  assert.equal(el('pv-home-bar').children[0].className,'ce-segment ce-unknown');
+  assert.equal(el('pv-home-bar').children[0].style.width,'100%');
+  assert.equal(el('pv-home-legend').children[0].children.at(-1).textContent,' : 2,2 kWh');
+  assert.equal(el('pv-surplus-track').hidden,true);
   live = {...live,energy_snapshot_error:true,energy_snapshot:null};
   await refresh();
-  assert.match(total.textContent,/5,0 kWh/);
-  assert.equal(provided.textContent,'2,5 kWh');
+  assert.match(total.textContent,/2,2 kWh/);
+  assert.equal(provided.textContent,'≈ 8,8 kWh');
   assert.match(status.textContent,/14:00/);
   assert.match(status.textContent,/indisponible/i);
   el('energy-prev').handlers.click(); await tick();
@@ -71,8 +77,8 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   assert.match(el('energy-snapshot-status').textContent,/Aucun bilan enregistré/);
   assert.equal(el('pv-home-total').textContent,'—');
   el('energy-today').handlers.click();
-  assert.match(el('pv-home-total').textContent,/5,0 kWh/);
-  assert.equal(provided.textContent,'2,5 kWh');
+  assert.match(el('pv-home-total').textContent,/2,2 kWh/);
+  assert.equal(provided.textContent,'≈ 8,8 kWh');
   live = {...live,energy_snapshot_error:false};
   await refresh();
   assert.match(total.textContent,/12,0 kWh/);
@@ -93,6 +99,12 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   live = {local_day:'2026-12-04',production_kwh:0,energy_snapshot:null};
   await refresh();
   assert.match(el('pv-home-total').textContent,/0 Wh/);
+  assert.equal(el('pv-home-bar').children.length,0);
+  assert.equal(el('pv-home-legend').children[0].children.at(-1).textContent,' : 0 Wh');
+  live = {...live, production_kwh:null}; await refresh();
+  assert.equal(total.textContent,'—');
+  assert.equal(el('pv-home-bar').children.length,0);
+  assert.equal(el('pv-home-legend').children[0].children.at(-1).textContent,' : —');
   assert.equal(el('energy-day').value,'2026-12-04');
   console.log('Daily display snapshots and archive navigation: OK');
 })().catch(e=>{console.error(e);process.exitCode=1;});

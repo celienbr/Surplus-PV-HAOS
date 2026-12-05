@@ -1,3 +1,7 @@
+# 1.0.0-alpha.60 — total photovoltaïque dans le bilan figé (#109)
+
+Conserve l’accueil photovoltaïque d’Alpha.59 (#113). Dans Pilotage, un total PV connu mais non ventilable est affiché en gris dans le bargraphe, sans estimation de répartition. Le gel au confort et l’historique sont inchangés.
+
 # 1.0.0-alpha.59 — accueil photovoltaïque (#113)
 
 Nouvel accueil : production Solarman instantanée et compteur du jour, autoconsommation et injection synchronisées, solde non attribué. Pilotage, Entrée et Profil restent dans la navigation. Pas de régulation ni de pilotage de nouveaux appareils.

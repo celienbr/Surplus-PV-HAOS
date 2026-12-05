@@ -453,7 +453,8 @@
     const roughSolar = roughProduction && matchesTotal(total, indicative.interval_pv_boiler_kwh,
       indicative.interval_pv_house_kwh, indicative.interval_pv_injection_kwh,
       indicative.interval_pv_unknown_kwh);
-    const barTotal = complete ? total : partialPV ? data.covered_production_kwh : roughProduction ? total : null;
+    const unallocatedTotal = valid(total) ? total : null;
+    const barTotal = partialPV ? data.covered_production_kwh : unallocatedTotal;
     const solar = complete ? data.pv_kwh : data.covered_pv_kwh;
     const other = complete ? data.other_pv_kwh : data.covered_other_pv_kwh;
     const injection = complete ? data.injection_kwh : data.covered_injection_kwh;
@@ -475,7 +476,7 @@
     ] : roughExport ? [
       ['unknown','PV non attribué',total - indicative.export_shown_kwh],
       ['export','Injection',indicative.export_shown_kwh,' observée (partielle)']
-    ] : [['unknown','Production PV non ventilée',roughProduction ? total : null]];
+    ] : [['unknown','Production PV non ventilée',unallocatedTotal]];
     draw(el('pv-home-bar'), el('pv-home-legend'), pvParts, barTotal);
     const commonDuration = indicativeDuration(indicative.interval_seconds);
     const fallbackAt = data.production_total_context === 'HISTORY' && data.production_through ?

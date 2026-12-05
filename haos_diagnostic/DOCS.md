@@ -1,3 +1,7 @@
+# 1.0.0-alpha.60 : bargraphe PV figé (expérimentale, ARM64)
+
+Dans Pilotage, un total PV conservé est visible en gris même sans répartition fiable. Un total absent reste indisponible ; un total nul reste affiché comme zéro. Le rendu s’applique aussi aux bilans déjà archivés qui contiennent ce total, sans modifier leurs données. L’accueil d’Alpha.59 reste identique. Sauvegarder avant mise à jour.
+
 # 1.0.0-alpha.59 : accueil photovoltaïque (expérimentale, ARM64)
 
 L’accueil utilise les mesures Solarman et le calcul existant PV moins injection uniquement lorsque les relevés sont valides, synchronisés et que la topologie est confirmée. Ne pas déclarer une topologie vérifiée si une batterie ou un autre générateur peut injecter sans être distingué de la production PV. Le cumul du compteur Solarman est séparé des valeurs instantanées. Sans mesure attribuable par appareil, le solaire utilisé sur place reste « Non attribué ». Les détails et commandes du boiler restent dans Pilotage ; les archives et les protections ne changent pas. Sauvegarder avant l’installation.
