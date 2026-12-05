@@ -1,3 +1,7 @@
+# 1.0.0-alpha.57 : accueil et courbes (expérimentale, ARM64)
+
+L’accueil distingue puissance demandée et mesure disponible. Les données indisponibles apparaissent comme telles. Dans Profil, les courbes gPlugK et Solarman sont légèrement lissées ; le curseur et l’export conservent les mesures brutes. Les vraies lacunes ne sont pas comblées. En mode Diagnostic, les relevés inexploitables sont distingués des périodes sans enregistrement. Créer une sauvegarde avant mise à jour ; revenir à Alpha.56 via une sauvegarde de l’application si nécessaire.
+
 # 1.0.0-alpha.56 : bilan photovoltaïque et courbes (expérimentale, ARM64)
 
 Les titres restent dans le cadre pendant le défilement. Un total PV repris de l’historique est accompagné de l’heure du dernier relevé fiable ; il ne correspond pas nécessairement au total exact à l’heure du gel. Le bilan partiel ne représente que les intervalles couverts. Les bilans déjà enregistrés restent inchangés. Sauvegarder avant la mise à jour ; retour Alpha.55 via la sauvegarde.

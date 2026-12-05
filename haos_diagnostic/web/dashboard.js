@@ -64,6 +64,7 @@ function render(p){
  const age=(Date.now()-measuredAt)/1000;
  const measured=p.temperature_source==='HOME_ASSISTANT'&&isnum(output.temperature_c)&&
   Number.isFinite(age)&&age>=-2&&age<=(o.boiler_temperature_max_age_seconds??60);
+ window.SurplusHomeSummary?.render(document,p,measured?output.temperature_c:null,manualPower(output));
  text('home-boiler-temperature',measured?celsius(output.temperature_c):'— °C');
  text('input-water',measured?celsius(output.temperature_c):'Inconnue · aucune mesure valide');
  text('boiler-headline',measured?celsius(output.temperature_c):'Température inconnue');
@@ -293,6 +294,7 @@ async function update(){
  }catch(error){document.body.classList.add('disconnected');text('poll-text','Connexion perdue · valeurs précédentes périmées');
  renderApplicationHealth({application_health:{state:'NON_VERIFIABLE',alarms:(currentData?.application_health?.alarms||[]).map(a=>({...a,state:'NON_VERIFIABLE'}))}});
  text('application-health-mode','Connexion perdue · état actuel non confirmé.');
+ window.SurplusHomeSummary?.render(document,null);
  window.SurplusHomeBoiler?.offline();text('home-boiler-mode','État inconnu · connexion perdue');
  text('home-boiler-temperature','— °C');text('calc-heat','—');text('calc-heat-state','État non confirmé · connexion perdue');
  tag('grid-tag','bad','Données périmées');text('calc-protection','État inconnu');

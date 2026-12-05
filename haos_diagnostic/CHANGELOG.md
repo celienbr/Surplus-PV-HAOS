@@ -1,3 +1,9 @@
+# 1.0.0-alpha.57 — accueil et courbes historiques
+
+- Accueil : injection ou import réseau, état du boiler et température de confort d’un coup d’œil (#111).
+- gPlugK : jaune pour l’import, vert pour l’injection. Lissage visuel sans modification des mesures ni interpolation des lacunes (#110).
+- Le mode Diagnostic distingue les relevés inexploitables des interruptions d’archivage. La régulation et les protections restent inchangées.
+
 # 1.0.0-alpha.56 — titres compacts et total PV au gel
 
 Titres fixes dans les panneaux historiques ; axe gauche réduit (#108). Si le compteur PV est indisponible au gel, le dernier relevé journalier validé et horodaté avant le gel (maximum deux heures, même journée) peut être affiché séparément (#109). Aucune extrapolation, aucune modification des anciens bilans. Régulation et télémétrie inchangées.

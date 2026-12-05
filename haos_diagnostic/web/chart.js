@@ -61,6 +61,30 @@
  function breaksPath(previous,point,s){
   return !previous||point.gap||(s.source==='forecast'&&point.at-previous.at>1.6*HOUR);
  }
+ function displayRuns(s){
+  const runs=[];let previous=null;
+  for(const point of displayPoints(s)){
+   if(!good(point.value)){previous=null;continue;}
+   if(breaksPath(previous,point,s))runs.push([]);
+   runs[runs.length-1].push(point);previous=point;
+  }
+  return runs;
+ }
+ // Monotone cubic: round the visual corners without overshooting either
+ // sample, inventing a second zero crossing or flattening a measured spike.
+ function curveControls(run,i){
+  const a=run[i-1],b=run[i],span=b.at-a.at;
+  if(span<=0)return null;
+  const m=(b.value-a.value)/span;
+  const before=run[i-2],after=run[i+1];
+  const tangent=(other,dt)=>{
+   if(dt<=0||m*other<=0)return 0;
+   return Math.sign(m)*Math.min(Math.abs(m),Math.abs(other));
+  };
+  const l=before?tangent((a.value-before.value)/(a.at-before.at),a.at-before.at):m;
+  const r=after?tangent((after.value-b.value)/(after.at-b.at),after.at-b.at):m;
+  return [a.at+span/3,a.value+l*span/3,b.at-span/3,b.value-r*span/3];
+ }
  const definitions=[
   {id:'pv_actual',key:'pv_actual_w',label:'Production PV Solarman',kind:'mesure AC',unit:'kW',factor:.001,axis:'power',color:'solarActual',dash:[],source:'pv_history'},
   {id:'grid',key:'grid_w',label:'Réseau gPlugK',kind:'mesure réelle',unit:'kW',factor:.001,axis:'power',color:'network',dash:[],source:'history'},
@@ -75,7 +99,7 @@
  function series(history,profile,now=Date.now(),pvHistory=[],boilerHistory=[]){
   return definitions.map(d=>({...d,points:(d.source==='history'?history:d.source==='pv_history'?pvHistory:d.source==='boiler_history'?boilerHistory:profile?.points||[])
    .filter(p=>Number.isFinite(stamp(p))&&(d.source==='forecast'||stamp(p)<=now))
-   .map(p=>({at:stamp(p),value:good(p[d.key])?p[d.key]*d.factor:null,gap:p.gap_before===true}))
+   .map(p=>({at:stamp(p),value:good(p[d.key])?p[d.key]*d.factor:null,gap:p.gap_before===true||(d.id==='grid'&&p.grid_gap_before===true)}))
    .sort((a,b)=>a.at-b.at)}));
  }
  function swissDayEnd(value){
@@ -111,19 +135,35 @@
       entity:p.entity_id||null,method:id==='pv_actual'?p.pv_method||null:null})).filter(p=>Number.isFinite(p.at))};
   });
  }
+ function gridDiagnosticText(s){
+  if(!s||![s.archived_samples,s.unusable_samples,s.recording_gaps,s.gap_threshold_s].every(n=>Number.isInteger(n)&&n>=0))return '';
+  if(!s.archived_samples)return 'Réseau gPlugK : aucun relevé archivé sur cette période.';
+  const {archived_samples:n,unusable_samples:u,recording_gaps:g,gap_threshold_s:limit}=s;
+  return 'Réseau gPlugK : '+u+' relevé'+(u>1?'s':'')+' sans puissance exploitable sur '+n+' ; '+
+   g+' coupure'+(g>1?'s':'')+' sans relevé archivé (écart > '+limit+' s).';
+ }
  const formatTime=t=>new Intl.DateTimeFormat('fr-CH',{timeZone:'Europe/Zurich',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZoneName:'shortOffset'}).format(new Date(t));
- if(typeof module!=='undefined')module.exports={series,swissDayEnd,formatTime,energySeries,extent,nearestIndex,displayPoints,breaksPath};
+ if(typeof module!=='undefined')module.exports={series,swissDayEnd,formatTime,energySeries,extent,nearestIndex,displayPoints,breaksPath,displayRuns,curveControls,gridDiagnosticText};
  if(typeof document==='undefined')return;
  window.SurplusTime={swissDayEnd,formatTime};
  window.SurplusEnergySeries=energySeries;
  const $=id=>document.getElementById(id),canvas=$('chart-power'),viewport=$('viewport-power');if(!canvas)return;
- let status=null,history=[],pvHistory=[],boilerHistory=[],liveProfile={},archived=null,savedAt=null,anchor=Date.now(),isLive=true,zoom=1,selected=null,range='6h';
+ let status=null,history=[],historyDiagnostic=null,pvHistory=[],boilerHistory=[],liveProfile={},archived=null,savedAt=null,anchor=Date.now(),isLive=true,zoom=1,selected=null,range='6h';
  // Keep the default view readable; the remaining series stay selectable.
  const visible=new Set(['pv_actual','grid','requested','boiler_temp']);let layout='bands',drawn=[],start=0,end=0,width=0,selectionTimes=[],plotHeight=320;
  let legendSignature='',renderQueued=false,pendingCenter=true;
  function schedule(){if(renderQueued)return;renderQueued=true;requestAnimationFrame(()=>{renderQueued=false;draw();});}
  function context(can,w,h){const dpr=Math.min(devicePixelRatio||1,2);can.width=Math.round(w*dpr);can.height=Math.round(h*dpr);can.style.width=w+'px';can.style.height=h+'px';const ctx=can.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);return ctx;}
  function palette(){return window.SurplusTheme.colors();}
+ function labelGridDirection(label, colors){
+  const directions=document.createElement('small');
+  directions.className='grid-directions';
+  for(const [title,color] of [['+ Import',colors.gridImport],['− Export',colors.gridExport]]){
+   const direction=document.createElement('b');
+   direction.textContent=title;direction.style.color=color;directions.append(direction);
+  }
+  label.append(directions);
+ }
  function availableSeries(){const all=series(history,archived||liveProfile,Date.now(),pvHistory,boilerHistory);return all;}
  function draw(){
   const now=Date.now();
@@ -131,6 +171,8 @@
   start=range==='future'?anchor:anchor-(historicHours||48)*HOUR;
   end=historicHours?anchor:anchor+48*HOUR;
   const all=availableSeries();
+  const diagnostic=$('history-grid-diagnostic');
+  if(diagnostic)diagnostic.textContent=range==='future'?'':gridDiagnosticText(historyDiagnostic?.[historicHours===6?'6h':historicHours===24?'24h':'48h']);
   const bands=layout==='bands',laneHeight=157;
   const hasForecast=['future','all'].includes(range);
   $('forecast-snapshot').hidden=!hasForecast;$('source-note').hidden=!hasForecast;
@@ -144,6 +186,7 @@
    const title=document.createElement('span');
    title.textContent=s.label+(s.source==='forecast'?' (prévision)':'');
    title.style.top=(i*laneHeight+5)+'px'; title.style.color=colors[s.color];
+   if(s.id==='grid')labelGridDirection(title,colors);
    return title;
   }));
   const fixedLegend=$('chart-fixed-legend');
@@ -154,6 +197,7 @@
     const line=document.createElement('i');
     line.style.borderColor=colors[s.color];line.style.borderTopStyle=s.dash.length?'dashed':'solid';
     chip.append(line,document.createTextNode(s.label+(s.source==='forecast'?' (prévision)':'')));
+    if(s.id==='grid')labelGridDirection(chip,colors);
     return chip;
    });
    fixedLegend.replaceChildren(...labels);
@@ -173,8 +217,8 @@
   let bandAxis;
   if(bands){
    bandAxis=context($('axis-power'),44,plotHeight);bandAxis.fillStyle=p.background;bandAxis.fillRect(0,0,44,plotHeight);
-   $('axis-power').setAttribute('aria-label','Échelles : '+drawn.map(s=>s.label+' ('+s.unit+')').join(', '));
-  }else $('axis-power').setAttribute('aria-label','Puissance en kW, zéro signé');
+   $('axis-power').setAttribute('aria-label','Échelles : '+drawn.map(s=>s.label+' ('+s.unit+(s.id==='grid'?', + import / − export':'')+')').join(', '));
+  }else $('axis-power').setAttribute('aria-label','Puissance en kW : réseau positif à l’import, négatif à l’export');
   if(bands)for(let i=0;i<drawn.length;i++){
    const s=drawn[i],hi=i*laneHeight,scale=laneExt.get(s.id);
    if(i%2===1){ctx.fillStyle='rgba(111,150,162,.065)';ctx.fillRect(0,hi,width,laneHeight);}
@@ -202,10 +246,51 @@
   const tickHours=Math.max(1,Math.ceil((end-start)/HOUR/(width/95)));
   for(let time=Math.ceil(start/(tickHours*HOUR))*tickHours*HOUR;time<=end;time+=tickHours*HOUR){const X=x(time);ctx.strokeStyle=p.grid;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(X,bands?0:top);ctx.lineTo(X,plotHeight-bottom);ctx.stroke();ctx.fillStyle=p.ticks;ctx.font='10px system-ui';ctx.textAlign='center';const d=new Date(time);ctx.fillText(d.toLocaleString('fr-CH',{timeZone:'Europe/Zurich',day:'2-digit',month:'2-digit'}),X,plotHeight-26);ctx.fillText(d.toLocaleString('fr-CH',{timeZone:'Europe/Zurich',hour:'2-digit',minute:'2-digit',timeZoneName:'shortOffset'}),X,plotHeight-11);}
   ctx.textAlign='left';
-  for(const s of drawn){ctx.strokeStyle=p[s.color];ctx.fillStyle=p[s.color];ctx.lineWidth=s.id==='grid'?2:2.4;ctx.setLineDash(s.dash);ctx.beginPath();let previous=null;
-   for(const point of displayPoints(s)){if(!good(point.value)){previous=null;continue;}const X=x(point.at),Y=bands?laneY(point.value,s):y(point.value,s.axis);
-    if(breaksPath(previous,point,s)){ctx.moveTo(X,Y);if(s.source!=='forecast')ctx.fillRect(X-1.3,Y-1.3,2.6,2.6);}else{ctx.lineTo(X,Y);}previous=point;}
+  for(const s of drawn){
+   const valueY=value=>bands?laneY(value,s):y(value,s.axis);
+   const signed=s.id==='grid', smooth=signed||s.id==='pv_actual';
+   let paint=p[s.color];
+   if(signed){
+    // The sharp stop colours the continuous curve at exactly 0 kW.
+    paint=ctx.createLinearGradient(0,valueY(1),0,valueY(-1));
+    paint.addColorStop(0,p.gridImport);paint.addColorStop(.5,p.gridImport);
+    paint.addColorStop(.5,p.gridExport);paint.addColorStop(1,p.gridExport);
+   }
+   const runs=displayRuns(s);
+   const trace=run=>{
+    ctx.moveTo(x(run[0].at),valueY(run[0].value));
+    for(let i=1;i<run.length;i++){
+     const point=run[i],c=smooth?curveControls(run,i):null;
+     if(c)ctx.bezierCurveTo(x(c[0]),valueY(c[1]),x(c[2]),valueY(c[3]),x(point.at),valueY(point.value));
+     else ctx.lineTo(x(point.at),valueY(point.value));
+    }
+   };
+   if(bands&&smooth){
+    ctx.save();ctx.fillStyle=paint;ctx.globalAlpha=.14;
+    for(const run of runs)if(run.length>1){
+     ctx.beginPath();trace(run);ctx.lineTo(x(run[run.length-1].at),valueY(0));
+     ctx.lineTo(x(run[0].at),valueY(0));ctx.closePath();ctx.fill();
+    }
+    ctx.restore();
+   }
+   ctx.strokeStyle=paint;ctx.lineWidth=signed?2:2.4;ctx.setLineDash(s.dash);ctx.beginPath();
+   for(const run of runs){
+    trace(run);
+    if(run.length===1&&s.source!=='forecast'){
+     const {at,value}=run[0],X=x(at),Y=valueY(value);
+     ctx.fillStyle=signed?(value>0?p.gridImport:value<0?p.gridExport:p.network):p[s.color];
+     ctx.fillRect(X-1.3,Y-1.3,2.6,2.6);
+    }
+   }
    ctx.stroke();
+   if(signed){
+    // A zero-only segment is neither import nor export.
+    ctx.strokeStyle=p.network;ctx.beginPath();
+    for(const run of runs)for(let i=1;i<run.length;i++)if(run[i-1].value===0&&run[i].value===0){
+     ctx.moveTo(x(run[i-1].at),valueY(0));ctx.lineTo(x(run[i].at),valueY(0));
+    }
+    ctx.stroke();
+   }
    // Keep every point in the path and selection; omit overlapping markers
    // when a dense forecast would otherwise obscure the curves.
    if(s.source==='forecast'){ctx.setLineDash([]);let lastX=-Infinity;for(const point of s.points)if(good(point.value)){const X=x(point.at);if(X-lastX<8)continue;ctx.beginPath();ctx.arc(X,bands?laneY(point.value,s):y(point.value,s.axis),2,0,Math.PI*2);ctx.fill();lastX=X;}}
@@ -263,7 +348,7 @@
  window.SurplusChart={
   setStatus(p){status=p;liveProfile=p.profile||{};schedule();},
   setPvHistory(rows){pvHistory=rows||[];schedule();},
-  setHistory(rows,at,live,archive,temperatures){boilerHistory=temperatures||[];const changed=isLive!==live||(!live&&anchor!==at);if(changed){pendingCenter=true;selected=null;}history=rows||[];anchor=at;isLive=live;archived=live?null:archive?.profile||{points:[]};savedAt=live?null:archive?.saved_at||null;schedule();},
+  setHistory(rows,at,live,archive,temperatures,diagnostic){historyDiagnostic=diagnostic||null;boilerHistory=temperatures||[];const changed=isLive!==live||(!live&&anchor!==at);if(changed){pendingCenter=true;selected=null;}history=rows||[];anchor=at;isLive=live;archived=live?null:archive?.profile||{points:[]};savedAt=live?null:archive?.saved_at||null;schedule();},
   // Narrow observability for UI tests; data are already visible in the same UI.
   inspect(){return {start,end,zoom,visible:[...visible],series:drawn,anchor,isLive,layout,range,selected};}
  };

@@ -6,7 +6,7 @@
  if(!valid.has(selected))selected='auto';
  const media=matchMedia('(prefers-color-scheme: dark)');
  const resolved=()=>selected==='auto'?(media.matches?'dark':'light'):selected;
- function colors(){const s=getComputedStyle(document.documentElement),get=k=>s.getPropertyValue('--'+k).trim();return{background:get('chart-bg'),grid:get('chart-grid'),ticks:get('chart-tick'),solar:get('solar-chart'),solarActual:get('solar-actual-chart'),pac:get('pac-chart'),surplus:get('surplus-chart'),heater:get('heater-chart'),temperature:get('temp-chart'),target:get('target-chart'),network:get('network-chart')};}
+ function colors(){const s=getComputedStyle(document.documentElement),get=k=>s.getPropertyValue('--'+k).trim();return{background:get('chart-bg'),grid:get('chart-grid'),ticks:get('chart-tick'),solar:get('solar-chart'),solarActual:get('solar-actual-chart'),pac:get('pac-chart'),surplus:get('surplus-chart'),heater:get('heater-chart'),temperature:get('temp-chart'),target:get('target-chart'),network:get('network-chart'),gridImport:get('grid-import-chart'),gridExport:get('grid-export-chart')};}
  function refresh(){document.documentElement.dataset.theme=resolved();document.documentElement.style.colorScheme=resolved();document.querySelectorAll('[data-theme-picker]').forEach(e=>e.value=selected);window.dispatchEvent(new CustomEvent('surplus-theme-change'));}
  function update(value){if(!valid.has(value))return;selected=value;try{localStorage.setItem(KEY,value);}catch(_){}refresh();}
  refresh();

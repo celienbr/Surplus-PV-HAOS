@@ -23,6 +23,7 @@ import secrets
 LOG = logging.getLogger(__name__)
 RETENTION = timedelta(hours=48)
 LOG_RETENTION = timedelta(days=7)
+HISTORY_GAP_SECONDS = 180
 UTC = timezone.utc
 
 
@@ -233,39 +234,79 @@ class HistoryStore:
              "gap_before": j > 0 and thermal_runs[i] != thermal_runs[thermal_indices[j - 1]]}
             for j, i in enumerate(thermal_indices)
         ]
-        # Group points by time bucket; preserve min/max of signed grid for
-        # zero crossing and spikes, and keep explicit NULL at failures.
-        # Never average away negative injection with positive purchases.
-        history_runs, run = {}, 0
-        previous = None
-        for item in rows:
-            current = parse_time(item[0])
-            if previous is not None and (current - previous).total_seconds() > 180:
+        # Detect gaps before reducing points. Network NULLs do not interrupt
+        # the other series, and a skipped NULL must never reconnect the grid.
+        history_runs, grid_runs, edges = {}, {}, []
+        run = 0
+        previous_time = previous_grid = None
+        diagnostics = {f"{hours}h": {
+            "archived_samples": 0, "unusable_samples": 0, "recording_gaps": 0,
+            "gap_threshold_s": HISTORY_GAP_SECONDS,
+        } for hours in (6, 24, 48)}
+        cutoffs = [(max(start, end - timedelta(hours=hours)), diagnostics[f"{hours}h"])
+                   for hours in (6, 24, 48)]
+        grid_interrupted = False
+        for i, (stamp, grid, _, _, _) in enumerate(rows):
+            current = parse_time(stamp)
+            gap = (previous_time is not None
+                   and (current - previous_time).total_seconds() > HISTORY_GAP_SECONDS)
+            for cutoff, diagnostic in cutoffs:
+                if current >= cutoff:
+                    diagnostic["archived_samples"] += 1
+                    diagnostic["unusable_samples"] += int(grid is None)
+                    if gap and previous_time >= cutoff:
+                        diagnostic["recording_gaps"] += 1
+            if gap:
                 run += 1
-            history_runs[item[0]] = run
-            previous = current
+                grid_interrupted = True
+            history_runs[stamp] = run
+            if grid is None:
+                grid_interrupted = True
+            else:
+                if previous_grid is not None and grid_interrupted:
+                    edges.append((previous_grid, i))
+                grid_runs[stamp] = len(edges)
+                previous_grid, grid_interrupted = i, False
+            previous_time = current
         if len(rows) > max_points:
-            stride = max(1, (len(rows) + max(1,max_points//6) - 1)//max(1,max_points//6))
-            sampled = []
+            groups = max_points // 6
+            stride = (len(rows) + groups - 1) // groups
+            keep = set()
             for k in range(0, len(rows), stride):
-                group = rows[k:k+stride]
-                valid = [r for r in group if r[1] is not None]
-                picks = [group[0], group[-1]]
+                bucket = range(k, min(k + stride, len(rows)))
+                valid = [j for j in bucket if rows[j][1] is not None]
+                keep.update((bucket.start, bucket.stop - 1))
                 if valid:
-                    picks += [min(valid, key=lambda r:r[1]), max(valid, key=lambda r:r[1])]
-                invalid = next((r for r in group if r[1] is None), None)
+                    keep.update((min(valid, key=lambda j: rows[j][1]),
+                                 max(valid, key=lambda j: rows[j][1])))
+                invalid = next((j for j in bucket if rows[j][1] is None), None)
                 if invalid is not None:
-                    picks.append(invalid)
-                sampled.extend({r[0]:r for r in picks}.values())
-            rows = sorted({r[0]:r for r in sampled}.values())[:max_points]
+                    keep.add(invalid)
+            # Keep the last and first actual readings around each outage
+            # when possible, prioritising the latest if heavily fragmented.
+            for before, after in reversed(edges):
+                missing = {before, after} - keep
+                if len(keep) + len(missing) <= max_points:
+                    keep.update(missing)
+            rows = [rows[i] for i in sorted(keep)]
+        points = []
+        previous_grid_run = None
+        for i, (stamp, grid, heater, status, coverage) in enumerate(rows):
+            grid_run = grid_runs.get(stamp)
+            points.append({
+                "at": stamp, "grid_w": grid, "simulated_boiler_w": heater,
+                "requested_boiler_w": requests.get(stamp), "status": status, "coverage": coverage,
+                "gap_before": i > 0 and history_runs[stamp] != history_runs[rows[i - 1][0]],
+                "grid_gap_before": (grid_run is not None and previous_grid_run is not None
+                                    and grid_run != previous_grid_run),
+            })
+            if grid_run is not None:
+                previous_grid_run = grid_run
         return {
             "start":start.isoformat(), "end":end.isoformat(),
             "count":len(rows),
-            "points":[{"at":t,"grid_w":grid,"simulated_boiler_w":heater,
-                       "requested_boiler_w":requests.get(t),
-                       "status":status,"coverage":coverage,
-                       "gap_before":i > 0 and history_runs[t] != history_runs[rows[i - 1][0]]}
-                      for i,(t,grid,heater,status,coverage) in enumerate(rows)],
+            "points":points,
+            "grid_diagnostics": diagnostics,
             "boiler_temperature_points": thermal_points,
             "signed_convention":"positive=achat / negative=injection",
             "sampling":"min/max preserved by bucket; gaps are not interpolated",

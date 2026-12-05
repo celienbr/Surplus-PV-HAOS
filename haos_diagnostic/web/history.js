@@ -23,7 +23,7 @@
   if(ticket!==request)return;
   const hist=historyResult.status==='fulfilled'?historyResult.value:{points:[]};
   const forecast=forecastResult.status==='fulfilled'?forecastResult.value:null;
-  window.SurplusChart.setHistory(hist.points,end.getTime(),live,forecast,hist.boiler_temperature_points);
+  window.SurplusChart.setHistory(hist.points,end.getTime(),live,forecast,hist.boiler_temperature_points,hist.grid_diagnostics);
   const pvRows=pvResults.flatMap(result=>result.status==='fulfilled' ?
    (result.value.pv_history?.power_points||[]).map((point,index)=>({...point,gap_before:index===0||point.gap_before===true})) : []);
   window.SurplusChart.setPvHistory(pvRows);
