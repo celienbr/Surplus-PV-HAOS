@@ -1,0 +1,218 @@
+blueprint:
+  name: "Surplus PV · Lave-linge : départ solaire"
+  description: "Un seul départ sur demande. Surplus seul, ou priorité au surplus avec départ réseau à l’heure limite pour viser une fin programmée."
+  domain: script
+  homeassistant:
+    min_version: "2026.12.0"
+  input:
+    appliance:
+      name: Lave-linge Home Connect
+      selector:
+        device:
+          integration: home_connect
+    selected:
+      name: Programme sélectionné
+      selector:
+        entity:
+          filter: {integration: home_connect, domain: select}
+    operation:
+      name: État du lave-linge (pas le programme actif)
+      selector:
+        entity:
+          filter: {integration: home_connect, domain: sensor}
+    connected:
+      name: Connectivité du lave-linge
+      selector:
+        entity:
+          filter: {integration: home_connect, domain: binary_sensor}
+    remote_start:
+      name: Autorisation de démarrage à distance (pas le contrôle local)
+      selector:
+        entity:
+          filter: {integration: home_connect, domain: binary_sensor}
+    remote_control:
+      name: Autorisation de contrôle à distance (pas le contrôle local)
+      selector:
+        entity:
+          filter: {integration: home_connect, domain: binary_sensor}
+    grid_import:
+      name: Puissance importée gPlugK Pi (kW)
+      selector:
+        entity:
+          filter: {domain: sensor, device_class: power}
+    grid_export:
+      name: Puissance injectée gPlugK Po (kW)
+      selector:
+        entity:
+          filter: {domain: sensor, device_class: power}
+    threshold:
+      name: Surplus net minimal (W)
+      description: "À régler selon le programme et la puissance constatée. Un cycle peut importer si le soleil baisse."
+      default: 2200
+      selector:
+        number: {min: 100, max: 10000, step: 50, unit_of_measurement: W, mode: box}
+    stable_minutes:
+      name: Durée minimale de surplus stable (minutes)
+      default: 5
+      selector:
+        number: {min: 1, max: 30, step: 1, unit_of_measurement: min, mode: box}
+    expiry_minutes:
+      name: Expiration de la demande (minutes)
+      default: 240
+      selector:
+        number: {min: 10, max: 480, step: 5, unit_of_measurement: min, mode: box}
+    simulate:
+      name: Mode essai, sans démarrage réel
+      default: true
+      selector:
+        boolean: {}
+fields:
+  strategy:
+    name: Mode de départ
+    required: true
+    default: solar_only
+    selector:
+      select:
+        options:
+          - {label: "Surplus uniquement", value: solar_only}
+          - {label: "Fin programmée (réseau autorisé si nécessaire)", value: deadline}
+  finish_at:
+    name: Fin souhaitée (date et heure locales)
+    description: Obligatoire en mode Fin programmée.
+    selector:
+      datetime: {}
+  cycle_minutes:
+    name: Durée prévue du programme (minutes)
+    description: Durée affichée par le lave-linge pour le programme et les options choisis.
+    selector:
+      number: {min: 1, max: 720, step: 1, unit_of_measurement: min, mode: box}
+  margin_minutes:
+    name: Marge avant la fin (minutes)
+    default: 15
+    selector:
+      number: {min: 1, max: 60, step: 1, unit_of_measurement: min, mode: box}
+mode: single
+max_exceeded: silent
+sequence:
+  - variables:
+      appliance_id: !input appliance
+      selected_id: !input selected
+      operation_id: !input operation
+      connectivity_id: !input connected
+      remote_start_id: !input remote_start
+      remote_control_id: !input remote_control
+      pi_id: !input grid_import
+      po_id: !input grid_export
+      threshold_w: !input threshold
+      dwell_minutes: !input stable_minutes
+      max_minutes: !input expiry_minutes
+      dry_run: !input simulate
+  - variables:
+      prepared_program: "{{ states(selected_id) }}"
+      deadline_mode: "{{ (strategy | default('solar_only')) == 'deadline' }}"
+      armed_at: "{{ as_timestamp(now()) }}"
+      finish_ts: >-
+        {% set d = as_datetime(finish_at | default(''), none) %}
+        {% if d is not none and d.tzinfo is none %}
+          {% set local = d.replace(tzinfo=now().tzinfo) %}
+          {{ as_timestamp(local, 0) if local.replace(fold=0).utcoffset() == local.replace(fold=1).utcoffset() else 0 }}
+        {% else %}{{ as_timestamp(d, 0) if d is not none else 0 }}{% endif %}
+      minutes_needed: "{{ cycle_minutes | default(0) | int(0) }}"
+      margin: "{{ margin_minutes | default(15) | int(0) }}"
+      stable_since: 0
+  - variables:
+      hard_start: "{{ (finish_ts | float(0)) - 60 * (minutes_needed | int(0)) }}"
+      start_by: "{{ (finish_ts | float(0)) - 60 * ((minutes_needed | int(0)) + (margin | int(0))) }}"
+      expires_at: "{{ (armed_at | float(0)) + 60 * (max_minutes | int(240)) }}"
+  - if:
+      - condition: template
+        value_template: >-
+          {{ (strategy | default('solar_only')) not in ['solar_only', 'deadline']
+             or (deadline_mode and not (1 <= (minutes_needed | int(0)) <= 720
+                 and 1 <= (margin | int(0)) <= 60
+                 and (armed_at | float(0)) < (start_by | float(0))
+                 and 0 < (finish_ts | float(0)) - (armed_at | float(0)) <= 86400)) }}
+    then:
+      - stop: "Horaire impossible ou incomplet : choisis une fin dans les 24 h, avec assez de temps pour le cycle et la marge."
+        error: true
+  - alias: Vérifier les entités et la préparation du programme
+    condition: template
+    value_template: >-
+      {% set linked = [selected_id, operation_id, connectivity_id, remote_start_id, remote_control_id] %}
+      {% set ns = namespace(same=true) %}
+      {% for e in linked %}
+        {% if device_id(e) != appliance_id %}{% set ns.same = false %}{% endif %}
+      {% endfor %}
+      {{ ns.same and linked | unique | list | count == 5
+         and remote_start_id.endswith(('_demarrage_a_distance', '_remote_start'))
+         and remote_control_id.endswith(('_controle_a_distance', '_remote_control'))
+         and pi_id == 'sensor.gplugk_z_pi' and po_id == 'sensor.gplugk_z_po'
+         and prepared_program not in ['', 'unknown', 'unavailable', 'none']
+         and is_state(operation_id, 'ready') and is_state(connectivity_id, 'on')
+         and is_state(remote_start_id, 'on') and is_state(remote_control_id, 'on') }}
+  - repeat:
+      while:
+        - condition: template
+          value_template: "{{ as_timestamp(now()) <= (hard_start | float(0)) if deadline_mode else as_timestamp(now()) < (expires_at | float(0)) }}"
+      sequence:
+        - alias: Annuler si l’appareil n’est plus prêt ou si le programme change
+          if:
+            - condition: template
+              value_template: >-
+                {{ not (states(selected_id) == prepared_program
+                   and is_state(operation_id, 'ready') and is_state(connectivity_id, 'on')
+                   and is_state(remote_start_id, 'on') and is_state(remote_control_id, 'on')) }}
+          then:
+            - stop: "Demande annulée : programme modifié ou appareil non prêt."
+        - variables:
+            checked_at: "{{ as_timestamp(now()) }}"
+            surplus_ok: &surplus_ok >-
+              {% set pi = states(pi_id) | float(none) %}
+              {% set po = states(po_id) | float(none) %}
+              {% set pi_s = states[pi_id] %}
+              {% set po_s = states[po_id] %}
+              {% set t = as_timestamp(now()) %}
+              {% set a = as_timestamp(pi_s.last_reported | default(none), none) %}
+              {% set b = as_timestamp(po_s.last_reported | default(none), none) %}
+              {{ state_attr(pi_id, 'unit_of_measurement') == 'kW'
+                 and state_attr(po_id, 'unit_of_measurement') == 'kW'
+                 and pi is not none and po is not none and 0 <= pi <= 100 and 0 <= po <= 100
+                 and a is not none and b is not none
+                 and 0 <= t-a <= 30 and 0 <= t-b <= 30 and (a-b)|abs <= 15
+                 and (po-pi)*1000 >= (threshold_w | float(2200)) }}
+        - variables:
+            stable_since: "{{ ((stable_since | float(0)) or checked_at) if surplus_ok else 0 }}"
+        - variables:
+            grid_due: "{{ deadline_mode and (checked_at | float(0)) >= (start_by | float(0)) }}"
+            solar_ready: >-
+              {{ surplus_ok and (stable_since | float(0)) > 0
+                 and ((checked_at | float(0)) - (stable_since | float(0))) >= (dwell_minutes | int(5))*60 }}
+        - if:
+            - condition: template
+              value_template: "{{ grid_due or solar_ready }}"
+          then:
+            - alias: Dernier contrôle avant l’unique appel Home Connect
+              condition: template
+              value_template: >-
+                {{ ((as_timestamp(now()) <= (hard_start | float(0))) if deadline_mode
+                    else (as_timestamp(now()) < (expires_at | float(0))))
+                   and states(selected_id) == prepared_program
+                   and is_state(operation_id, 'ready') and is_state(connectivity_id, 'on')
+                   and is_state(remote_start_id, 'on') and is_state(remote_control_id, 'on') }}
+            - condition: or
+              conditions:
+                - condition: template
+                  value_template: "{{ deadline_mode and as_timestamp(now()) >= (start_by | float(0)) }}"
+                - condition: template
+                  value_template: *surplus_ok
+            - if:
+                - condition: template
+                  value_template: "{{ dry_run is not sameas false }}"
+              then:
+                - stop: "{{ 'Simulation : départ à l’heure limite (réseau autorisé), aucune commande.' if grid_due else 'Simulation : départ au surplus, aucune commande.' }}"
+            - action: home_connect.start_selected_program
+              data:
+                device_id: "{{ appliance_id }}"
+            - stop: "Demande de départ envoyée. Aucun nouvel essai automatique."
+        - delay: "00:00:10"
+  - stop: "Demande expirée : aucun démarrage (délai écoulé ou fin devenue irréalisable)."

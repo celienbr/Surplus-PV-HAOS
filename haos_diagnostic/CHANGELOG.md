@@ -1,3 +1,7 @@
+# 1.0.0-alpha.63 : lavage au surplus ou fin programmée
+
+- Blueprint Home Assistant à importer séparément, en simulation par défaut. Le pilotage du boiler et la lecture Home Connect d’Alpha.62 ne changent pas.
+
 # 1.0.0-alpha.62 : suivi Home Connect du lave-linge
 
 - Nouvelle carte en lecture seule dans Pilotage. Aucun service Home Connect appelé et pas de changement à la régulation, aux protections ni aux bilans.

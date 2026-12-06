@@ -1,3 +1,7 @@
+# Alpha.63 : lave-linge avec fin programmée
+
+Voir [le guide et le blueprint](https://github.com/celienbr/Surplus-PV-HAOS/tree/main/haos_diagnostic/blueprints). L’extension affiche le suivi ; le scénario de départ est exécuté séparément par Home Assistant. Aucune configuration ni commande installée automatiquement.
+
 # 1.0.0-alpha.62 : lave-linge Home Connect, lecture seule
 
 Dans la configuration de Surplus PV, renseigner `washer_entity_prefix: lave_linge`. Laisser vide pour ne pas afficher la carte ni interroger Home Assistant. Il s’agit de la partie commune de `sensor.lave_linge_etat`, sans le domaine ni le suffixe. Les autres entités reconnues portent les suffixes `connectivite`, `alimentation`, `programme_selectionne`, `programme_actif`, `progression_du_programme` et `heure_de_fin_de_programme`.
