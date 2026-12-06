@@ -1,3 +1,9 @@
+# 1.0.0-alpha.62 : lave-linge Home Connect, lecture seule
+
+Dans la configuration de Surplus PV, renseigner `washer_entity_prefix: lave_linge`. Laisser vide pour ne pas afficher la carte ni interroger Home Assistant. Il s’agit de la partie commune de `sensor.lave_linge_etat`, sans le domaine ni le suffixe. Les autres entités reconnues portent les suffixes `connectivite`, `alimentation`, `programme_selectionne`, `programme_actif`, `progression_du_programme` et `heure_de_fin_de_programme`.
+
+Après enregistrement, le redémarrage de l’extension charge l’option. La carte de Pilotage distingue inactif, déconnecté et lectures indisponibles. Le délai avant la fin est un réglage et n’est pas utilisé comme temps restant. Aucune action sur le lave-linge ni consommation estimée sans mesure.
+
 # 1.0.0-alpha.61 : parcours continu et bilans PV (expérimentale, ARM64)
 
 Le sélecteur Jour dans Accueil ne modifie que les bilans d’énergie : le direct continue, et Pilotage affiche le bilan de confort de la même date. Les détails d’attribution proviennent exclusivement du bilan enregistré ou, pour le jour en cours non figé, des données de la période affichée. Un total connu sans ventilation reste gris. Batterie et voiture de la maquette ne sont ni mesurées ni pilotées par cette version. Sauvegarder avant la mise à jour.

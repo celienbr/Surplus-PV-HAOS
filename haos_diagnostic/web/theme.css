@@ -331,3 +331,16 @@ html[data-view-mode="normal"] .boiler-page #heat-state{display:none!important}
 .ce-pv-local{background:var(--pv-local-fill);color:var(--pv-flow-on)}
 .ce-pv-grid{background:var(--pv-grid-fill);color:var(--pv-flow-on)}
 #pv-archive-device-title{margin:.65rem 0 .25rem;font-weight:650}
+
+/* Read-only Home Connect card, styled like the existing Pilotage cards. */
+.washer-card [hidden]{display:none!important}
+.washer-heading{display:grid;grid-template-columns:1.75rem minmax(0,1fr) auto;align-items:center;gap:.6rem}
+.washer-heading svg{width:1.6rem;height:1.6rem;color:var(--accent-ui)}
+.washer-heading h3{margin:0;font-size:1.12rem}
+.washer-heading span,.washer-data dt,.washer-note{color:var(--muted-ui);font-size:.875rem}
+.washer-heading strong{max-width:9rem;text-align:right;overflow-wrap:anywhere;font-size:.875rem}
+.washer-data{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem;margin:.75rem 0 0}
+.washer-data div{padding:.55rem;border:1px solid var(--border-ui);border-radius:9px;background:var(--panel-soft)}
+.washer-data dd{margin:.15rem 0 0;font-weight:700;overflow-wrap:anywhere}
+#washer-progress{width:100%;margin-top:.55rem;accent-color:var(--accent-ui)}
+.washer-note{margin:.55rem 0 0}

@@ -1,3 +1,7 @@
+# 1.0.0-alpha.62 : suivi Home Connect du lave-linge
+
+- Nouvelle carte en lecture seule dans Pilotage. Aucun service Home Connect appelé et pas de changement à la régulation, aux protections ni aux bilans.
+
 # 1.0.0-alpha.61 — accueil et bilans photovoltaïques par jour (#113)
 
 Défilement continu, état de l’application compact dans Accueil, sélecteur de jour et bargraphes journaliers dans Accueil. Autoconsommation bleue, injection orange. Les bilans distinguent le boiler des autres usages quand le détail est enregistré, sans déduire de part par appareil. Préserve la barre grise d’Alpha.60.

@@ -22,6 +22,7 @@ from .user_settings import (read_settings, write_b3_settings, read_ramp_settings
 from .auto_target import resolve_auto_target
 from .comfort_planner import plan_comfort
 from .ha_client import HomeAssistantClient
+from .washer import WasherView
 from .gplugk import _read_kw_state, net_grid_power_w, assess_grid_reading
 from .forecast_adapter import build_weather_preview, outdoor_forecast_c
 from .open_meteo_weather import read_tomorrow_from_ha
@@ -339,6 +340,7 @@ class Diagnostic:
             options = {**options, 'predictive_target_enabled': True}
         self.dac_fault_latched = options.get('dac_fault_latched', False) if not self.settings_error else False
         self.options = parse_options(options)
+        self.washer_view = WasherView(client, configured_options.get("washer_entity_prefix", ""))
         self.restore_status = ('Aucun état mémorisé valide ; démarrage en ARRÊT' if self.requested_mode is None else
                                'Mode restauré : ARRÊT' if self.requested_mode == 'ARRET' else
                                'Mode mémorisé : ' + self.requested_mode + ' — reprise en attente')
@@ -1984,7 +1986,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.0.0-alpha.61",
+            "version": "1.0.0-alpha.62",
             "weather_toggle_token": self.weather_toggle_token,
             "read_only": False,
             "temperature_source": self.temperature_source,
@@ -2295,6 +2297,15 @@ def handler_factory(diag: Diagnostic):
             elif path in ("/boiler", "/boiler.html"):
                 body = BOILER_VIEW.read_bytes()
                 content_type = "text/html; charset=utf-8"
+            elif path == "/api/washer":
+                # No request parameters, control lock, raw HA response or write API.
+                if self.path != path:
+                    self.send_error(400, "Washer endpoint does not accept parameters")
+                    return
+                view = getattr(diag, "washer_view", None)
+                result = view.snapshot() if view is not None else {"status": "disabled"}
+                body = json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8")
+                content_type = "application/json; charset=utf-8"
             elif path == "/api/comfort-energy":
                 now = datetime.now(timezone.utc)
                 with diag.lock:
@@ -2369,7 +2380,7 @@ def handler_factory(diag: Diagnostic):
             elif path == "/theme.js":
                 body = THEME_JS.read_bytes()
                 content_type = "application/javascript; charset=utf-8"
-            elif path in ("/ui.js", "/dashboard.js", "/chart.js", "/output.js", "/power-gauge.js", "/heartbeat_status.js", "/home-boiler.js", "/home-summary.js"):
+            elif path in ("/ui.js", "/dashboard.js", "/chart.js", "/output.js", "/power-gauge.js", "/heartbeat_status.js", "/home-boiler.js", "/home-summary.js", "/washer.js"):
                 body = (MOBILE_INPUTS.parent / path[1:]).read_bytes()
                 content_type = "application/javascript; charset=utf-8"
             elif path == "/history.js":

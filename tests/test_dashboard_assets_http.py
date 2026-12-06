@@ -84,7 +84,7 @@ def ingress_fixture():
                 return
             self.path = self.path[len(PREFIX):]
             # No physical runtime, no network calls, and no POST available.
-            if self.path.partition("?")[0] not in ("/api/status", "/api/energy") and self.path.startswith("/api/"):
+            if self.path.partition("?")[0] not in ("/api/status", "/api/energy", "/api/washer") and self.path.startswith("/api/"):
                 self.send_error(503, "Not available in fixture")
                 return
             super().do_GET()

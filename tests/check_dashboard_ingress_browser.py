@@ -1,5 +1,6 @@
 """Packaged dashboard through the real HTTP handler and read-only synthetic archives."""
 import os
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
@@ -36,6 +37,10 @@ def request(route, base):
 with ingress_fixture() as (base, fixture), sync_playwright() as playwright:
     for width in (360, 390):
         fixture.pv_w, fixture.meter_w, fixture.alarm = 3200, -800, True
+        fixture.washer_view = SimpleNamespace(snapshot=lambda: {
+          'status':'online', 'connected':True, 'operation':'run', 'selected':'laundry_care_washer_program_mix',
+          'active':'Mixte', 'power':True, 'progress':0, 'finish':TODAY+'T15:00:00+00:00',
+        })
         chromium = playwright.chromium.launch(executable_path=os.getenv('SPV_CHROMIUM'),
             args=['--no-sandbox', '--disable-dev-shm-usage', '--single-process', '--no-zygote'])
         try:
@@ -74,6 +79,14 @@ with ingress_fixture() as (base, fixture), sync_playwright() as playwright:
             page.get_by_role('link', name='Pilotage', exact=True).click()
             expect(page).to_have_url(base+'#pilotage')
             expect(page.locator('#home-boiler-temperature')).to_have_text('21 °C')
+            expect(page.locator('#pilotage #washer-status')).to_have_text('En cours')
+            expect(page.locator('#washer-selected')).to_have_text('Mixte')
+            expect(page.locator('#washer-percent')).to_have_text('0 %')
+            expect(page.locator('#lave-linge button')).to_have_count(0)
+            fixture.washer_view.snapshot=lambda:{'status':'offline','connected':False}
+            page.reload(wait_until='domcontentloaded')
+            expect(page.locator('#washer-status')).to_have_text('Déconnecté')
+            expect(page.locator('#washer-details')).to_be_hidden()
             page.get_by_role('link', name='Profil 48 h', exact=True).click()
             expect(page.locator('#profil')).to_have_attribute('open','')
             print(f'HTTP/Chromium {width}px : parcours, état, couleurs, archives, direct et commandes intactes')

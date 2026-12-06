@@ -1,6 +1,6 @@
 name: "Surplus PV"
 slug: "surplus_pv_diagnostic"
-version: "1.0.0-alpha.61"
+version: "1.0.0-alpha.62"
 description: "Gestion du surplus photovoltaïque et du chauffe-eau"
 url: "https://github.com/celienbr/Surplus-PV-HAOS"
 arch:
@@ -26,6 +26,7 @@ backup_exclude:
   - "*/spv-github-pat"
   - "surplus_pv_telemetry/*"
 options:
+  washer_entity_prefix: ""
   telemetry_preview: false
   telemetry_export: false
   telemetry_private_actions_off_verified: false
@@ -80,6 +81,7 @@ options:
   pac_reference_cop: 3.5
   pac_cop_change_per_c: 0.1
 schema:
+  washer_entity_prefix: str
   telemetry_preview: bool
   telemetry_export: bool
   telemetry_private_actions_off_verified: bool

@@ -6,6 +6,7 @@ import urllib.request
 
 from .measurements import parse_ha_number
 from .gplugk import net_grid_power_w
+from .washer import entity_id as washer_entity_id
 
 
 class HomeAssistantClient:
@@ -26,6 +27,20 @@ class HomeAssistantClient:
         })
         with urllib.request.urlopen(request, timeout=4) as response:
             return json.loads(response.read(65536).decode("utf-8"))
+
+    def read_washer_state(self, prefix: str, field: str) -> dict:
+        """Fixed Home Connect entity families. Never use the HA services API."""
+        entity = washer_entity_id(prefix, field)
+        request = urllib.request.Request(self._base_url + "/states/" + entity,
+                                         method="GET", headers={
+            "Authorization": "Bearer " + self._token,
+            "Accept": "application/json",
+        })
+        with urllib.request.urlopen(request, timeout=2) as response:
+            wire = response.read(32769)
+        if len(wire) > 32768:
+            raise ValueError("Washer state exceeds size limit")
+        return json.loads(wire.decode("utf-8"))
 
     def get_weather_forecast(self, entity_id: str, forecast_type: str) -> list:
         """Read weather forecast ONLY via HA's data-returning weather action.
