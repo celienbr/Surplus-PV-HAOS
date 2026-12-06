@@ -9,6 +9,7 @@ from test_dashboard_assets_http import ingress_fixture
 
 TODAY = '2026-12-05'
 OLDER = '2026-12-04'
+SITE_DAY = '2026-12-03'
 
 
 def archive(day, total, *, split):
@@ -29,8 +30,11 @@ def request(route, base):
                                    'production_kwh': 10})
     if url.startswith(base+'api/comfort-energy/archive?'):
         day = parse_qs(urlsplit(url).query)['day'][0]
-        return route.fulfill(json={'day': day,
-                                   'snapshot': archive(day, 2.2, split=False) if day == OLDER else None})
+        day_snapshot = archive(day, 2.2, split=False) if day == OLDER else None
+        if day == SITE_DAY:
+            day_snapshot = archive(day, 2.9, split=False)
+            day_snapshot['data']['site_pv'] = {'seconds':3600, 'self_kwh':1.2, 'export_kwh':.1}
+        return route.fulfill(json={'day': day, 'snapshot': day_snapshot})
     return route.continue_()
 
 
@@ -71,6 +75,12 @@ with ingress_fixture() as (base, fixture), sync_playwright() as playwright:
             expect(page.locator('#pv-home-bar .ce-unknown')).to_have_count(1)
             expect(page.locator('#pv-archive-devices')).to_be_hidden()
             expect(page.locator('#pv-accueil-pv')).to_have_text('3,2 kW')
+            page.get_by_role('button', name='Jour précédent').click()
+            expect(page.locator('#pv-home-total')).to_have_text('2,9 kWh')
+            expect(page.locator('#pv-home-status')).to_contain_text('1,3 kWh sur les périodes couvertes')
+            expect(page.locator('#pv-home-bar .ce-pv-local')).to_have_count(1)
+            expect(page.locator('#pv-home-bar .ce-pv-grid')).to_have_count(1)
+            expect(page.locator('#pv-archive-devices')).to_be_hidden()
             page.get_by_role('button', name='Jour précédent').click()
             expect(page.locator('#pv-home-total')).to_have_text('—')
             expect(page.locator('#pv-home-bar .ce-segment')).to_have_count(0)

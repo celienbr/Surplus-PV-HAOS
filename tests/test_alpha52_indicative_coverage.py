@@ -90,6 +90,52 @@ class IndicativeCoverage(unittest.TestCase):
         self.assertEqual(result['interval_status'], status)
         self.assertNotIn('interval_pv_boiler_kwh', result)
 
+    def test_site_split_survives_unattributable_boiler_and_freeze(self):
+        with history() as store:
+            for seconds in (180, 120, 60):
+                grid_row(store, seconds, 9999)  # deliberately unusable device attribution
+                pv_row(store, seconds)
+            store.db.commit()
+            report = read(store)
+            self.assertEqual(report['indicative_display']['interval_seconds'], 0)
+            self.assertEqual(report['site_pv']['seconds'], 120)
+            self.assertAlmostEqual(report['site_pv']['self_kwh'], 800*120/3600000)
+            self.assertAlmostEqual(report['site_pv']['export_kwh'], 200*120/3600000)
+            self.assertNotIn('site_pv', read(store, topology=False))
+            from haos_diagnostic.app.daily_comfort_goal import DailyEnergySnapshots
+            snapshots = DailyEnergySnapshots(store)
+            snapshots.capture(PIVOT, report)
+            original = snapshots.read(PIVOT.date().isoformat())
+            self.assertEqual(original['data']['site_pv'], report['site_pv'])
+            snapshots.capture(PIVOT+timedelta(minutes=1), {'production_kwh':99,'site_pv':{}})
+            self.assertEqual(original, snapshots.read(PIVOT.date().isoformat()))
+
+    def test_site_split_with_recorded_session_but_missing_command(self):
+        with history() as store:
+            for seconds in (120, 60):
+                grid_row(store, seconds, 0)
+                pv_row(store, seconds)
+            store.db.execute("UPDATE comfort_energy_samples SET requested_w=NULL")
+            store.db.execute("UPDATE measurements SET coverage='ONE_RECENT'")
+            store.db.commit()
+            self.assertEqual(read(store)['site_pv']['seconds'], 60)
+            store.db.execute("UPDATE measurements SET status='POWER_UNKNOWN'")
+            store.db.commit()
+            self.assertNotIn('site_pv', read(store))
+
+    def test_site_split_never_crosses_gap_restart_or_impossible_export(self):
+        with history() as store:
+            for seconds in (430, 240, 210):
+                grid_row(store, seconds, 300)
+                pv_row(store, seconds)
+            store.db.execute("UPDATE comfort_energy_samples SET session='B' WHERE timestamp=?", (stamp(210),))
+            store.db.commit()
+            self.assertNotIn('site_pv', read(store))
+            store.db.execute("UPDATE comfort_energy_samples SET session='A'")
+            store.db.execute("UPDATE measurements SET grid_w=-1100")
+            store.db.commit()
+            self.assertNotIn('site_pv', read(store))
+
     def test_no_topology_missing_source_and_read_error_are_distinct(self):
         self.unavailable(read(None, topology=False), 'TOPOLOGY_UNCONFIRMED')
         self.unavailable(read(None, entity=' '), 'PV_SOURCE_UNCONFIGURED')

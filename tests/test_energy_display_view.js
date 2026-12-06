@@ -112,11 +112,20 @@ async function run() {
   const partialOnly = await render({...partial, indicative_display:{}});
   assert.equal(partialOnly.el('ce-status').textContent,'Bilan partiel');
   assert.match(partialOnly.el('ce-status-detail').textContent,/Sur les périodes couvertes · 5 Wh/);
-  assert.equal(partialOnly.el('pv-home-status').textContent,'Bilan partiel');
+  assert.equal(partialOnly.el('pv-home-status').textContent,'Bilan partiel : la barre couvre 20 Wh seulement');
   assert.match(partialOnly.el('pv-home-status-detail').textContent,/Sur les périodes couvertes · 20 Wh/);
   assert.match(partialOnly.labels('pv-home-legend').join(' '),/Autoconsommée : 15 Wh/);
   assert.match(partialOnly.labels('pv-home-legend').join(' '),/Injectée au réseau : 5 Wh/);
   assert.match(partialOnly.labels('pv-archive-device-legend').join(' '),/Autres usages, non détaillés : 10 Wh/);
+  const site = await render({...partial, site_pv:{seconds:1800,self_kwh:.4,export_kwh:.1}});
+  assert.equal(site.el('pv-home-total').textContent,'0,8 kWh');
+  assert.match(site.el('pv-home-status').textContent,/Estimation PV \/ réseau : 0,5 kWh sur les périodes couvertes/);
+  assert.match(site.labels('pv-home-legend').join(' '),/Autoconsommée : 0,4 kWh/);
+  assert.match(site.labels('pv-home-legend').join(' '),/Injectée au réseau : 0,1 kWh/);
+  assert.match(site.el('pv-archive-device-title').textContent,/périodes couvertes/);
+  const noDevice = await render({production_kwh:2.9,site_pv:{seconds:60,self_kwh:.02,export_kwh:0}});
+  assert.equal(noDevice.el('pv-archive-devices').hidden,true);
+  assert.match(noDevice.labels('pv-home-legend').join(' '),/Injectée au réseau : 0 Wh/);
 }
 
 run().then(() => console.log('Indicative visual fallback: OK')).catch(error => {

@@ -1,3 +1,7 @@
+## Alpha.65 : lecture du bilan photovoltaïque
+
+Le total Solarman et la ventilation estimée couvrent des périodes différentes si les relevés PV/réseau ne permettent pas un bilan complet. La barre indique l’énergie calculée sur les périodes couvertes ; le restant n’est pas extrapolé. Le détail par appareil reste limité aux périodes avec attribution valable. Les snapshots déjà enregistrés ne sont pas recalculés. Le direct conserve ses contrôles de fraîcheur et de synchronisation. Le blueprint lave-linge est identique à celui d’Alpha.64.
+
 # Alpha.64 : fin programmée avec durée automatique
 
 [Guide de mise à jour du script Home Assistant](https://github.com/celienbr/Surplus-PV-HAOS/blob/main/haos_diagnostic/blueprints/LAVE_LINGE_SURPLUS.md). Laisser la durée manuelle vide pour lire « Délai avant la fin ». Réimporter le modèle (et remplacer celui d’Alpha.63 si déjà présent) : la mise à jour de l’extension seule ne met pas à jour le script.

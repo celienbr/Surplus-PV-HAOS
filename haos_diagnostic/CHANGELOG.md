@@ -1,3 +1,9 @@
+# Alpha.65 : bilan photovoltaïque indépendant du boiler
+
+- Estime séparément l’autoconsommation et l’injection sur les périodes PV/réseau exploitables, même si la part du boiler est inconnue (#85).
+- Affiche l’énergie réellement ventilée à côté du total Solarman distinct (#115). Aucun comblement des lacunes ni réécriture des journées figées.
+- Régulation, protections et modèle de script lave-linge inchangés.
+
 # Alpha.64 : durée automatique du programme de lavage
 
 Le script Home Assistant lit la durée avant départ depuis Home Connect, sans écrire de délai chez Bosch. Pour un script Alpha.63 déjà installé, réimporter son modèle.
