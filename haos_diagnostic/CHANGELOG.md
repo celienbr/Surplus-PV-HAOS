@@ -1,3 +1,7 @@
+# Alpha.64 : durée automatique du programme de lavage
+
+Le script Home Assistant lit la durée avant départ depuis Home Connect, sans écrire de délai chez Bosch. Pour un script Alpha.63 déjà installé, réimporter son modèle.
+
 # 1.0.0-alpha.63 : lavage au surplus ou fin programmée
 
 - Blueprint Home Assistant à importer séparément, en simulation par défaut. Le pilotage du boiler et la lecture Home Connect d’Alpha.62 ne changent pas.

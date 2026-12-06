@@ -3,8 +3,9 @@
 ## Choisir un départ
 
 - **Surplus uniquement** : départ après un surplus net suffisant et stable. Aucun départ forcé. L’attente expire après 4 h par défaut.
-- **Fin programmée** : préciser la date et l’heure de fin, la durée du programme avec ses options et la marge. Le script préfère le surplus, puis déclenche le départ même sur le réseau à l’heure limite. Exemple : fin à **18 h**, cycle de **2 h 30**, marge de **15 min** → départ au plus tard vers **15 h 15**, tant que la machine est prête et qu’un départ peut encore viser l’heure voulue. La fin est visée, pas garantie : le programme peut adapter sa durée et la machine ou Home Connect peuvent devenir indisponibles.
-- La durée n’est pas déduite du « Délai avant la fin » : ce réglage Home Connect n’est pas la durée du cycle. Saisir la durée prévue indiquée par le lave-linge, prévoir une marge plus importante si elle varie. Pas de programmation silencieuse le lendemain si l’heure choisie est déjà trop proche.
+- **Fin programmée** : préciser la date et l’heure de fin et la marge ; la durée lue sur Home Connect n’a pas à être saisie. Le script préfère le surplus, puis déclenche le départ même sur le réseau à l’heure limite. Exemple : fin à **18 h**, cycle de **2 h 30**, marge de **15 min** → départ au plus tard vers **15 h 15**, tant que la machine est prête et qu’un départ peut encore viser l’heure voulue. La fin est visée, pas garantie : le programme peut adapter sa durée et la machine ou Home Connect peuvent devenir indisponibles.
+- Pour le Bosch vérifié par le propriétaire, le champ « Délai avant la fin » remonte la durée totale du programme sélectionné **lorsqu’aucun départ différé n’est réglé dans Bosch**. Le script le lit en secondes sans jamais l’écrire. Une valeur nulle, non numérique, hors plage, sans unité s, antérieure à la sélection ou provenant d’un autre appareil est refusée. Pour utiliser une autre durée, la renseigner manuellement : elle prend alors la priorité.
+- La durée automatique est figée à l’armement. Si elle change ou disparaît avant le départ, la demande est annulée. Pas de départ à heure fixe dans Bosch ni de report silencieux au lendemain.
 
 ## Mise en service après mise à jour de Surplus PV
 

@@ -24,6 +24,7 @@ ENTITY_MAP = dict(
     operation='sensor.lave_linge_etat', connected='binary_sensor.lave_linge_connectivite',
     remote_start='binary_sensor.lave_linge_demarrage_a_distance',
     remote_control='binary_sensor.lave_linge_controle_a_distance',
+    programme_duration='number.lave_linge_delai_avant_la_fin',
     grid_import='sensor.gplugk_z_pi', grid_export='sensor.gplugk_z_po',
 )
 START = datetime(2026,12,6,15,12,50,tzinfo=ZoneInfo('Europe/Zurich'))
@@ -41,7 +42,8 @@ def replace_only_delay(actions):
 
 
 async def scenario(name, strategy, expect_at, *, dry=False, finish='2026-12-06 18:00:00',
-                   pv=lambda seconds:'0.5', setup=None, hook=None, start=START, same=True):
+                   pv=lambda seconds:'0.5', setup=None, hook=None, start=START, same=True,
+                   duration=None, duration_unit='s', age_seconds=0, manual=150, duration_same=True):
     ts = start
     calls = []
     with TemporaryDirectory() as tmp:
@@ -58,10 +60,10 @@ async def scenario(name, strategy, expect_at, *, dry=False, finish='2026-12-06 1
         dev, other = (dr.async_get_or_create(config_entry_id=fake.entry_id,
                       identifiers={('home_connect', k)},name=k).id for k in ('washer', 'other'))
         er = entity_registry.async_get(hass)
-        for k in ('selected','operation','connected','remote_start','remote_control'):
+        for k in ('selected','operation','connected','remote_start','remote_control','programme_duration'):
             domain, object_id = ENTITY_MAP[k].split('.')
             ent = er.async_get_or_create(domain, 'home_connect', object_id, suggested_object_id=object_id,
-                device_id=dev if same or k!='remote_start' else other)
+                device_id=other if (k=='remote_start' and not same) or (k=='programme_duration' and not duration_same) else dev)
             assert ent.entity_id == ENTITY_MAP[k]
         b = Blueprint(load_yaml_dict(FILE),expected_domain='script',schema=BLUEPRINT_SCHEMA)
         inst = BlueprintInputs(b, {'use_blueprint': {'path':FILE.name,
@@ -93,6 +95,9 @@ async def scenario(name, strategy, expect_at, *, dry=False, finish='2026-12-06 1
         with patch.object(dt_util,'now',lambda *_:ts):
             for key,val in {'selected':'mix','operation':'ready','connected':'on','remote_start':'on','remote_control':'on'}.items():
                 hass.states.async_set(ENTITY_MAP[key],val,timestamp=ts.timestamp())
+            if duration is not None:
+                hass.states.async_set(ENTITY_MAP['programme_duration'],str(duration),
+                    {'unit_of_measurement':duration_unit},timestamp=ts.timestamp()-age_seconds)
             if setup:
                 setup(hass)
             sample()
@@ -101,9 +106,12 @@ async def scenario(name, strategy, expect_at, *, dry=False, finish='2026-12-06 1
             script = Script(hass,parsed['sequence'],'Offline washer test','script',
                             script_mode='single')
             try:
-                await script.async_run({'strategy':strategy,'finish_at':finish,'cycle_minutes':150,'margin_minutes':15,'dry_run':False,'appliance_id':'wrong'}, context=Context())
+                fields={'strategy':strategy,'finish_at':finish,'margin_minutes':15,'dry_run':False,'appliance_id':'wrong'}
+                if manual is not None:
+                    fields['cycle_minutes']=manual
+                await script.async_run(fields, context=Context())
             except Exception as exc:
-                if name not in {'too late','ambiguous time'} or 'Horaire impossible' not in str(exc):
+                if not (name in {'too late','ambiguous time'} and 'Horaire impossible' in str(exc)) and not (name.startswith('invalid duration') and 'Durée indisponible' in str(exc)):
                     raise
             assert calls == expect_at,(name,calls,expect_at)
             await hass.async_block_till_done()
@@ -125,6 +133,16 @@ async def main():
     await scenario('wrong appliance','deadline',[],same=False)
     await scenario('already running','deadline',[],setup=lambda h:h.states.async_set(ENTITY_MAP['operation'],'run'))
     await scenario('too late','deadline',[],finish='2026-12-06 17:00:00')
+    early=START.replace(hour=13,minute=56,second=50)
+    await scenario('automatic 13560 sec, fallback at 13:59','deadline',[130],manual=None,duration=13560,start=early)
+    await scenario('explicit manual duration takes priority','deadline',[130],duration=13560)
+    await scenario('invalid duration missing','deadline',[],manual=None)
+    await scenario('invalid duration zero','deadline',[],manual=None,duration=0,start=early)
+    await scenario('invalid duration wrong unit','deadline',[],manual=None,duration=226,duration_unit='min',start=early)
+    await scenario('invalid duration stale programme','deadline',[],manual=None,duration=13560,age_seconds=1,start=early)
+    await scenario('invalid duration wrong appliance','deadline',[],manual=None,duration=13560,duration_same=False,start=early)
+    await scenario('duration changed while waiting','deadline',[],manual=None,duration=13560,start=early,
+                   hook=lambda h,t:h.states.async_set(ENTITY_MAP['programme_duration'],'13800',{'unit_of_measurement':'s'},timestamp=early.timestamp()+t) if t==120 else None)
     await scenario('ambiguous time','deadline',[],finish='2026-10-25 02:30:00',
                    start=datetime(2026,10,24,20,0,tzinfo=ZoneInfo('Europe/Zurich')))
 

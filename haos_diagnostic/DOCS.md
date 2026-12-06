@@ -1,3 +1,7 @@
+# Alpha.64 : fin programmée avec durée automatique
+
+[Guide de mise à jour du script Home Assistant](https://github.com/celienbr/Surplus-PV-HAOS/blob/main/haos_diagnostic/blueprints/LAVE_LINGE_SURPLUS.md). Laisser la durée manuelle vide pour lire « Délai avant la fin ». Réimporter le modèle (et remplacer celui d’Alpha.63 si déjà présent) : la mise à jour de l’extension seule ne met pas à jour le script.
+
 # Alpha.63 : lave-linge avec fin programmée
 
 Voir [le guide et le blueprint](https://github.com/celienbr/Surplus-PV-HAOS/tree/main/haos_diagnostic/blueprints). L’extension affiche le suivi ; le scénario de départ est exécuté séparément par Home Assistant. Aucune configuration ni commande installée automatiquement.
