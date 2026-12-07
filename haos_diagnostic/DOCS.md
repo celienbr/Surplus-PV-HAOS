@@ -1,3 +1,7 @@
+## Alpha.66 : lecture de la barre unique
+
+Dans Accueil, « Par jour » donne le bilan daté ; « Maintenant » donne la répartition instantanée, indépendamment du jour choisi. Le compteur Solarman est distinct du total couvert par la barre. La ventilation historique prend les périodes validées par le journal d’attribution lorsqu’elles existent ; les périodes restantes utilisables donnent seulement le site et l’injection. Une même période n’est jamais comptée deux fois. Pas de reprise des archives déjà figées. Pour le boiler, en cas de données partielles, la barre par origine couvre seulement l’énergie attribuable ; la demande estimée peut être supérieure et ne mesure pas l’énergie livrée. Le script lave-linge n’a pas changé.
+
 ## Alpha.65 : lecture du bilan photovoltaïque
 
 Le total Solarman et la ventilation estimée couvrent des périodes différentes si les relevés PV/réseau ne permettent pas un bilan complet. La barre indique l’énergie calculée sur les périodes couvertes ; le restant n’est pas extrapolé. Le détail par appareil reste limité aux périodes avec attribution valable. Les snapshots déjà enregistrés ne sont pas recalculés. Le direct conserve ses contrôles de fraîcheur et de synchronisation. Le blueprint lave-linge est identique à celui d’Alpha.64.

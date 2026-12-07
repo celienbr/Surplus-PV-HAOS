@@ -60,7 +60,6 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   assert.equal(el('pv-home-bar').children[0].className,'ce-segment ce-unknown');
   assert.equal(el('pv-home-bar').children[0].style.width,'100%');
   assert.equal(el('pv-home-legend').children[0].children.at(-1).textContent,' : 2,2 kWh');
-  assert.equal(el('pv-surplus-track').hidden,true);
   live = {...live,energy_snapshot_error:true,energy_snapshot:null};
   await refresh();
   assert.match(total.textContent,/2,2 kWh/);

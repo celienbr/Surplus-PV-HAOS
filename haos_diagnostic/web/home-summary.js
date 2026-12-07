@@ -46,5 +46,19 @@
  }
  const api={view,render};
  if(typeof module!=='undefined')module.exports=api;
- if(root)root.SurplusHomeSummary=api;
+ if(root){
+  root.SurplusHomeSummary=api;
+  const el=id=>root.document?.getElementById(id);
+  const day=el('pv-view-day'), live=el('pv-view-live');
+  const dayPanel=el('pv-view-day-content'), livePanel=el('pv-view-live-content');
+  if(day&&live&&dayPanel&&livePanel){
+   const show=direct=>{
+    dayPanel.hidden=direct;livePanel.hidden=!direct;
+    day.setAttribute('aria-pressed',String(!direct));
+    live.setAttribute('aria-pressed',String(direct));
+   };
+   day.addEventListener('click',()=>show(false));
+   live.addEventListener('click',()=>show(true));
+  }
+ }
 })(typeof window==='undefined'?null:window);

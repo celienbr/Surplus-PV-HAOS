@@ -1,3 +1,9 @@
+# Alpha.66 : une barre photovoltaïque et l’origine de l’énergie du boiler
+
+- Accueil : une seule carte Production photovoltaïque, avec le direct et le bilan par jour. Boiler, autres usages, autoconsommation non attribuée et injection partagent la même barre.
+- Les périodes d’attribution validées sont comptées une seule fois. Sur les autres périodes exploitables, l’autoconsommation reste non attribuée.
+- Boiler : même quand la demande est estimée, les parts solaire et réseau vérifiables restent visibles avec leur couverture. Les anciens bilans ne sont pas modifiés. Pilotage et protections inchangés.
+
 # Alpha.65 : bilan photovoltaïque indépendant du boiler
 
 - Estime séparément l’autoconsommation et l’injection sur les périodes PV/réseau exploitables, même si la part du boiler est inconnue (#85).

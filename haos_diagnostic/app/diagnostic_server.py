@@ -1986,7 +1986,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.0.0-alpha.65",
+            "version": "1.0.0-alpha.66",
             "weather_toggle_token": self.weather_toggle_token,
             "read_only": False,
             "temperature_source": self.temperature_source,
@@ -2180,6 +2180,8 @@ def comfort_bar_data(diag, now, water, options, *, for_snapshot=False):
                 LOG.warning('Historique synchronisé indicatif indisponible')
     if interval_estimate and interval_estimate.get('site_pv'):
         data['site_pv'] = interval_estimate['site_pv']
+    if interval_estimate and interval_estimate.get('unified_pv'):
+        data['unified_pv'] = interval_estimate['unified_pv']
     requested, grid_day = {}, {}
     if diag.history_store:
         try:

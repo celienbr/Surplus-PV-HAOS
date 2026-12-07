@@ -61,9 +61,9 @@ async function run() {
   assert.equal(loose.el('ce-provided-label').textContent,'Demande');
   assert.equal(loose.el('ce-provided-label').children[0].className,'diagnostic-only');
   assert.match(loose.el('ce-provided-label').children[0].textContent,/observée \(partielle\)/);
-  assert.match(loose.labels('ce-legend').join(' '), /Surplus PV estimé/);
-  assert.match(loose.labels('pv-home-legend').join(' '), /Boiler estimé/);
-  assert.match(loose.el('pv-home-note').textContent, /Puissance boiler demandée, non mesurée/);
+  assert.match(loose.labels('ce-legend').join(' '), /Solaire \(PV\) estimé/);
+  assert.match(loose.labels('pv-home-legend').join(' '), /non ventilée/);
+  assert.match(loose.labels('ce-legend').join(' '), /Origine non attribuée/);
   assert.equal(loose.el('balance-diag-accepted').textContent, '0');
   assert.equal(loose.el('balance-diag-rejected').textContent, '12');
 
@@ -71,7 +71,7 @@ async function run() {
     export_shown_kwh:null,requested_observed_kwh:null,
     interval_seconds:0,interval_status:'NO_COMMON_INTERVALS',interval_pv_boiler_kwh:null}});
   assert.equal(unknown.el('pv-home-status').textContent,'Répartition indisponible');
-  assert.match(unknown.el('pv-home-status-detail').textContent,/0 min communes/);
+
   assert.match(unknown.el('pv-home-total').textContent, /5,0 kWh/);
   assert.match(unknown.el('indicative-coverage-detail').textContent, /0 min communes.*Aucune plage cohérente/);
   assert.match(unknown.labels('pv-home-legend').join(' '), /non ventilée/);
@@ -100,34 +100,35 @@ async function run() {
       interval_pv_unknown_kwh:0.77}
   };
   const partialView = await render(partial);
-  assert.match(partialView.el('pv-home-status-detail').textContent,/≈ Répartition indicative/);
+  assert.match(partialView.el('pv-home-status-detail').textContent,/1 min commune/);
   assert.match(partialView.el('ce-status-detail').textContent,/≈ Demande observée/);
   assert.match(partialView.el('ce-provided').textContent,/≈ 60 Wh/);
-  assert.match(partialView.labels('pv-home-legend').join(' '),/Boiler estimé/);
-  assert.match(partialView.el('pv-home-note').textContent,/1,8 min de bilan strict/);
+  assert.match(partialView.labels('pv-home-legend').join(' '),/Vers le boiler : 5 Wh/);
+
   assert.equal(partialView.el('balance-diag-coverage').textContent,'1,8 min');
   assert.equal(partialView.el('balance-diag-accepted').textContent,'11');
 
   // If the day estimate is missing, show the actual tiny covered energy in Wh.
   const partialOnly = await render({...partial, indicative_display:{}});
-  assert.equal(partialOnly.el('ce-status').textContent,'Bilan partiel');
-  assert.match(partialOnly.el('ce-status-detail').textContent,/Sur les périodes couvertes · 5 Wh/);
-  assert.equal(partialOnly.el('pv-home-status').textContent,'Bilan partiel : la barre couvre 20 Wh seulement');
-  assert.match(partialOnly.el('pv-home-status-detail').textContent,/Sur les périodes couvertes · 20 Wh/);
-  assert.match(partialOnly.labels('pv-home-legend').join(' '),/Autoconsommée : 15 Wh/);
-  assert.match(partialOnly.labels('pv-home-legend').join(' '),/Injectée au réseau : 5 Wh/);
-  assert.match(partialOnly.labels('pv-archive-device-legend').join(' '),/Autres usages, non détaillés : 10 Wh/);
+  assert.match(partialOnly.el('ce-status').textContent,/Origine connue sur 5 Wh seulement/);
+  assert.match(partialOnly.labels('ce-legend').join(' '),/Solaire \(PV\) : 5 Wh.*Import réseau : 0 Wh/);
+  const boilerGray = await render({...partial,indicative_display:{requested_observed_kwh:8.4}});
+  assert.match(boilerGray.el('ce-provided').textContent,/8,4 kWh/);
+  assert.match(boilerGray.labels('ce-legend').join(' '),/Solaire \(PV\) : 5 Wh/);
+  assert.match(partialOnly.el('pv-home-status').textContent,/20 Wh sur les périodes couvertes/);
+  assert.match(partialOnly.labels('pv-home-legend').join(' '),/Autres usages attribués : 10 Wh/);
   const site = await render({...partial, site_pv:{seconds:1800,self_kwh:.4,export_kwh:.1}});
   assert.equal(site.el('pv-home-total').textContent,'0,8 kWh');
-  assert.match(site.el('pv-home-status').textContent,/Estimation PV \/ réseau : 0,5 kWh sur les périodes couvertes/);
-  assert.match(site.labels('pv-home-legend').join(' '),/Autoconsommée : 0,4 kWh/);
-  assert.match(site.labels('pv-home-legend').join(' '),/Injectée au réseau : 0,1 kWh/);
-  assert.match(site.el('pv-archive-device-title').textContent,/périodes couvertes/);
-  const noDevice = await render({production_kwh:2.9,site_pv:{seconds:60,self_kwh:.02,export_kwh:0}});
-  assert.equal(noDevice.el('pv-archive-devices').hidden,true);
-  assert.match(noDevice.labels('pv-home-legend').join(' '),/Injectée au réseau : 0 Wh/);
+  assert.match(site.labels('pv-home-legend').join(' '),/Autoconsommation non attribuée : 0,4 kWh/);
+  assert.doesNotMatch(site.labels('pv-home-legend').join(' '),/Vers le boiler/);
+  const unified = await render({...partial, production_kwh:6.6,
+    unified_pv:{seconds:10000, boiler_kwh:1.4, other_kwh:.3, unknown_kwh:4,export_kwh:.7}});
+  assert.match(unified.el('pv-home-status').textContent,/6,4 kWh sur les périodes couvertes/);
+  assert.match(unified.el('pv-home-self').textContent,/5,7 kWh/);
+  assert.equal(unified.el('pv-home-bar').children.length,4);
+  assert.match(unified.labels('pv-home-legend').join(' '),/Vers le boiler : 1,4 kWh.*Autres usages attribués : 0,3 kWh.*Autoconsommation non attribuée : 4,0 kWh.*Injection réseau : 0,7 kWh/);
 }
 
-run().then(() => console.log('Indicative visual fallback: OK')).catch(error => {
+run().then(() => console.log('One PV bar and partial boiler attribution: OK')).catch(error => {
   console.error(error); process.exitCode = 1;
 });

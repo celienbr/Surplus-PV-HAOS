@@ -2,30 +2,24 @@
 
 <section id="accueil" class="pv-accueil" aria-labelledby="pv-accueil-title">
  <h2 id="pv-accueil-title">Où va la production solaire&nbsp;?</h2><section class="panel application-health" id="application-health" aria-labelledby="application-health-heading"><div class="application-health-heading"><h2 id="application-health-heading"><span id="application-heartbeat-icon" class="application-health-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path class="heart-shape" d="M12 20.5C4 14 2 11.1 2 8a5.3 5.3 0 0 1 10-2.4A5.3 5.3 0 0 1 22 8c0 3.1-2.1 6-10 12.5z"></path><path class="heart-ecg" d="M2 12h4l2-3.6 3.2 7.6 2.1-4H22"></path></svg></span> État de l'application</h2><div class="application-global"><strong id="application-health-state" class="application-badge" role="status">Non vérifiable</strong></div></div><p id="application-health-mode" class="diagnostic-only">Diagnostic en attente.</p><p id="application-health-estimate" class="diagnostic-only"></p><p id="application-action" role="alert"></p><details class="diagnostic-only"><summary>Voir les diagnostics</summary><div class="notice"><span class="mode">Surplus PV</span><span>Gestion de l’énergie solaire</span><span id="poll-text" role="status">Connexion…</span><span id="poll-dot" class="statusdot"></span></div><div class="application-alarm-head" aria-hidden="true"><span>ID</span><span>Alarme</span><span>État</span><span>Description</span><span>Horodatage</span></div><div id="application-alarms" class="application-alarms"></div></details></section>
- <div class="pv-accueil-board">
-  <section class="pv-accueil-card pv-accueil-solar" aria-labelledby="pv-accueil-solar-title">
-   <div><h3 id="pv-accueil-solar-title">Production photovoltaïque</h3><strong id="pv-accueil-pv" class="pv-accueil-power">Indisponible</strong><span class="pv-accueil-muted">Maintenant · Solarman</span></div>
-   <div><span class="pv-accueil-muted">Aujourd’hui</span><strong id="pv-accueil-today" class="pv-accueil-value">Indisponible</strong></div>
-  </section>
-  <section class="pv-accueil-card" aria-labelledby="pv-accueil-flow-title">
-   <h3 id="pv-accueil-flow-title">Destination de la production</h3><p class="pv-accueil-muted">Maintenant</p>
-   <div class="pv-accueil-flow"><div><span>Autoconsommée</span><strong id="pv-accueil-local" class="pv-accueil-value">Indisponible</strong></div><div><span>Injectée au réseau</span><strong id="pv-accueil-export" class="pv-accueil-value">Indisponible</strong></div></div>
-   <div id="pv-accueil-track" aria-hidden="true"></div><p id="pv-accueil-share" class="pv-accueil-muted">Répartition indisponible.</p>
-  </section>
-  <section class="pv-accueil-card" aria-labelledby="pv-accueil-devices-title">
-   <h3 id="pv-accueil-devices-title">Répartition sur place</h3><p class="pv-accueil-muted">Part solaire par appareil</p>
-   <p id="pv-accueil-remainder" class="pv-accueil-remainder" hidden><span>Non attribué</span><strong id="pv-accueil-unallocated"></strong></p>
-   <p id="pv-accueil-allocation" class="pv-accueil-muted">Aucune part par appareil vérifiée.</p>
-  </section>
- </div>
  <section class="boiler-home-entry pv-home" aria-labelledby="pv-home-heading">
-  <div class="comfort-energy-title"><h2 id="pv-home-heading">Bilan photovoltaïque par jour</h2><strong id="pv-home-total">—</strong></div>
+  <h2 id="pv-home-heading">Production photovoltaïque</h2>
+  <div class="pv-view-tabs" role="group" aria-label="Période du bilan PV"><button type="button" id="pv-view-day" aria-pressed="true">Par jour</button><button type="button" id="pv-view-live" aria-pressed="false">Maintenant</button></div>
+  <div id="pv-view-live-content" hidden>
+   <div class="comfort-energy-title"><div><strong id="pv-accueil-pv" class="pv-accueil-power">Indisponible</strong><span class="pv-accueil-muted">Maintenant · Solarman</span></div><div><span class="pv-accueil-muted">Aujourd’hui</span><strong id="pv-accueil-today" class="pv-accueil-value">Indisponible</strong></div></div>
+   <div class="pv-accueil-flow"><div><span>Autoconsommation non attribuée</span><strong id="pv-accueil-local" class="pv-accueil-value">Indisponible</strong></div><div><span>Injectée au réseau</span><strong id="pv-accueil-export" class="pv-accueil-value">Indisponible</strong></div></div>
+   <div id="pv-accueil-track" aria-hidden="true"></div><p id="pv-accueil-share" class="pv-accueil-muted">Répartition indisponible.</p>
+  </div>
+  <div id="pv-view-day-content">
+  <div class="comfort-energy-title"><span>Compteur Solarman</span><strong id="pv-home-total">—</strong></div>
   <nav class="energy-snapshot-nav" aria-label="Bilans d’énergie par jour"><button type="button" id="energy-prev" disabled aria-label="Jour précédent">‹</button><label>Jour <input id="energy-day" type="date" disabled></label><button type="button" id="energy-next" disabled aria-label="Jour suivant">›</button><button type="button" id="energy-today" disabled>Aujourd’hui</button></nav><p id="pv-home-day" class="pv-home-day">Aujourd’hui</p>
   <p id="pv-home-status" class="energy-coverage-status" role="status"></p><p id="pv-home-status-detail" class="energy-coverage-status diagnostic-only"></p>
   <div class="pv-surplus-track" id="pv-surplus-track" hidden><span id="pv-surplus"></span></div>
+  <p id="pv-home-self" class="energy-coverage-status"></p>
   <div id="pv-home-bar" class="comfort-energy-bar" aria-label="Production photovoltaïque en kWh"></div>
   <div id="pv-home-legend" class="comfort-energy-legend"></div>
-  <div id="pv-archive-devices" hidden><p id="pv-archive-device-title">Autoconsommation par type d’usage</p><div id="pv-archive-device-bar" class="comfort-energy-bar" aria-label="Autoconsommation en kWh"></div><div id="pv-archive-device-legend" class="comfort-energy-legend"></div></div><p id="pv-home-note" class="diagnostic-only"></p>
+  <p id="pv-home-note" class="diagnostic-only"></p>
+  </div>
 </section>
 </section>
 <div id="detailled-pages"><div id="pilotage">

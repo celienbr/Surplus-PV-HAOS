@@ -344,3 +344,5 @@ html[data-view-mode="normal"] .boiler-page #heat-state{display:none!important}
 .washer-data dd{margin:.15rem 0 0;font-weight:700;overflow-wrap:anywhere}
 #washer-progress{width:100%;margin-top:.55rem;accent-color:var(--accent-ui)}
 .washer-note{margin:.55rem 0 0}
+
+.pv-view-tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin:.75rem 0}.pv-view-tabs button[aria-pressed=true]{border-color:var(--accent-ui);background:var(--panel-soft)}

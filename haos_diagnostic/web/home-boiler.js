@@ -397,7 +397,9 @@
     // strict day is unavailable. A handful of accepted seconds does not
     // represent the daily total; keep that strict partial in diagnostics.
     const rough = !split && valid(indicative.requested_observed_kwh);
-    const partial = strictPartial && !rough;
+    const roughAllocation = rough && matchesTotal(indicative.requested_observed_kwh,
+      indicative.interval_boiler_pv_kwh, indicative.interval_boiler_grid_kwh, indicative.interval_boiler_unknown_kwh);
+    const partial = strictPartial && !roughAllocation;
     const roughPVBoiler = rough && matchesTotal(indicative.requested_observed_kwh,
       indicative.interval_boiler_pv_kwh, indicative.interval_boiler_grid_kwh,
       indicative.interval_boiler_unknown_kwh);
@@ -410,18 +412,19 @@
         detail.textContent = ' observée (partielle)'; provided.append(detail);
       }
     }
-    const parts = split ? [['pv','Surplus PV',data.pv_kwh],['grid','Réseau',data.grid_kwh]] :
-      partial ? [['pv','Surplus PV',data.covered_pv_kwh],['grid','Réseau',data.covered_grid_kwh]] :
-      roughPVBoiler ? [['pv','Surplus PV',indicative.interval_boiler_pv_kwh,' estimé'],
-        ['grid','Réseau',indicative.interval_boiler_grid_kwh,' estimé'],
+    const parts = split ? [['pv','Solaire (PV)',data.pv_kwh],['grid','Import réseau',data.grid_kwh]] :
+      partial ? [['pv','Solaire (PV)',data.covered_pv_kwh],['grid','Import réseau',data.covered_grid_kwh]] :
+      roughPVBoiler ? [['pv','Solaire (PV)',indicative.interval_boiler_pv_kwh,' estimé'],
+        ['grid','Import réseau',indicative.interval_boiler_grid_kwh,' estimé'],
         ['unknown','Origine non attribuée',indicative.interval_boiler_unknown_kwh]] :
       rough ? [['unknown','Demande, origine inconnue',indicative.requested_observed_kwh]] :
-      [['unknown','Déjà fournis',data.provided_kwh], ['pv','Surplus PV',null], ['grid','Réseau',null]];
+      [['unknown','Déjà fournis',data.provided_kwh], ['pv','Surplus PV',null], ['grid','Import réseau',null]];
     if (!partial && !rough && valid(remaining)) parts.push(['rest','À fournir',remaining]);
-    const denominator = rough ? indicative.requested_observed_kwh : partial ? data.covered_provided_kwh :
+    const denominator = partial ? data.covered_provided_kwh : rough ? indicative.requested_observed_kwh :
       dailyReached ? data.provided_kwh : valid(remaining) ? data.reference_kwh : data.provided_kwh;
     draw(el('ce-bar'), el('ce-legend'), parts, denominator);
-    el('ce-status').textContent = split || roughPVBoiler ? '' : partial ? 'Bilan partiel' : 'Répartition indisponible';
+    el('ce-status').textContent = split || roughPVBoiler ? '' : partial ?
+      'Origine connue sur ' + kwh(data.covered_provided_kwh) + ' seulement' : 'Répartition indisponible';
     if (el('ce-status-detail')) el('ce-status-detail').textContent = partial ? 'Sur les périodes couvertes · ' + kwh(data.covered_provided_kwh) :
       rough ? '≈ Demande observée — estimation, non mesurée' : '';
     el('ce-note').textContent = [
@@ -445,77 +448,49 @@
     const total = data.production_kwh;
     el('pv-home-total').textContent = valid(total) ? kwh(total) : '—';
     const complete = split && matchesTotal(total, data.other_pv_kwh, data.pv_kwh, data.injection_kwh);
-    const roughProduction = !complete && valid(total) && valid(indicative.pv_daily_kwh) &&
-      Math.abs(total - indicative.pv_daily_kwh) < 0.001;
-    const partialPV = strictPartial && !roughProduction;
+    const combined = data.unified_pv;
+    const aligned = !complete && valid(combined?.seconds) && combined.seconds > 0 &&
+      [combined.boiler_kwh,combined.other_kwh,combined.unknown_kwh,combined.export_kwh].every(valid);
     const site = data.site_pv;
-    const showSite = !complete && valid(site?.seconds) && site.seconds > 0 &&
+    const showSite = !complete && !aligned && valid(site?.seconds) && site.seconds > 0 &&
       valid(site.self_kwh) && valid(site.export_kwh);
-    const siteTotal = showSite ? site.self_kwh + site.export_kwh : null;
-    // The site and appliance chart denominators cover different periods.
-    // Never subtract an estimate from an older counter or invent the rest.
-    const showSplit = complete || partialPV || (showSite && strictPartial);
-    const roughExport = roughProduction && valid(indicative.export_shown_kwh);
-    const roughSolar = roughProduction && matchesTotal(total, indicative.interval_pv_boiler_kwh,
-      indicative.interval_pv_house_kwh, indicative.interval_pv_injection_kwh,
-      indicative.interval_pv_unknown_kwh);
-    const unallocatedTotal = valid(total) ? total : null;
-    const barTotal = showSite ? siteTotal : partialPV ? data.covered_production_kwh : unallocatedTotal;
-    const solar = complete ? data.pv_kwh : data.covered_pv_kwh;
-    const other = complete ? data.other_pv_kwh : data.covered_other_pv_kwh;
-    const injection = complete ? data.injection_kwh : data.covered_injection_kwh;
-    const bracket = el('pv-surplus-track');
-    if (bracket) bracket.hidden = true;
-    const autoconsumed = showSplit ? solar + other : null;
-    const pvParts = showSite ? [
-      ['pv-local','Autoconsommée',site.self_kwh], ['pv-grid','Injectée au réseau',site.export_kwh]
-    ] : showSplit ? [
-      ['pv-local','Autoconsommée',autoconsumed], ['pv-grid','Injectée au réseau',injection]
-    ] : roughSolar ? [
-      ['house','Autres usages',indicative.interval_pv_house_kwh,' estimés'],
-      ['pv','Boiler',indicative.interval_pv_boiler_kwh,' estimé'],
-      ['pv-grid','Injection',indicative.interval_pv_injection_kwh,' sur périodes communes'],
-      ['unknown','PV non attribué',indicative.interval_pv_unknown_kwh]
-    ] : roughExport ? [
-      ['unknown','PV non attribué',total - indicative.export_shown_kwh],
-      ['pv-grid','Injection',indicative.export_shown_kwh,' observée (partielle)']
-    ] : [['unknown','Production PV non ventilée',unallocatedTotal]];
-    draw(el('pv-home-bar'), el('pv-home-legend'), pvParts, barTotal);
-    const devices = el('pv-archive-devices');
-    if (devices) {
-      // This version only knows the boiler and the lumped remainder. Never infer a new device from an aggregate.
-      devices.hidden = !showSplit || autoconsumed === 0;
-      const title = el('pv-archive-device-title');
-      title.textContent = !complete ? 'Autoconsommation par type d’usage · périodes couvertes' :
-        'Autoconsommation par type d’usage';
-      draw(el('pv-archive-device-bar'), el('pv-archive-device-legend'), showSplit ?
-        [['pv','Vers le boiler',solar],['house','Autres usages, non détaillés',other]] : [], autoconsumed);
+    const oldPartial = !complete && !aligned && !showSite && strictPartial;
+    let partsPV, autoconsumed, barTotal;
+    if (complete || aligned || oldPartial) {
+      const boiler = complete ? data.pv_kwh : aligned ? combined.boiler_kwh : data.covered_pv_kwh;
+      const other = complete ? data.other_pv_kwh : aligned ? combined.other_kwh : data.covered_other_pv_kwh;
+      const injection = complete ? data.injection_kwh : aligned ? combined.export_kwh : data.covered_injection_kwh;
+      const unknown = aligned ? combined.unknown_kwh : 0;
+      autoconsumed = boiler + other + unknown;
+      barTotal = autoconsumed + injection;
+      partsPV = [['pv','Vers le boiler',boiler], ['house','Autres usages attribués',other]];
+      if (unknown > 0) partsPV.push(['pv-local','Autoconsommation non attribuée',unknown]);
+      partsPV.push(['pv-grid','Injection réseau',injection]);
+    } else if (showSite) {
+      autoconsumed = site.self_kwh;
+      barTotal = autoconsumed + site.export_kwh;
+      partsPV = [['pv-local','Autoconsommation non attribuée',autoconsumed],
+                 ['pv-grid','Injection réseau',site.export_kwh]];
+    } else {
+      barTotal = valid(total) ? total : null;
+      partsPV = [['unknown','Production PV non ventilée',barTotal]];
     }
-    const commonDuration = indicativeDuration(indicative.interval_seconds);
+    draw(el('pv-home-bar'),el('pv-home-legend'),partsPV,barTotal);
+    if (el('pv-home-self')) el('pv-home-self').textContent =
+      valid(autoconsumed) ? 'Autoconsommation : ' + kwh(autoconsumed) : '';
     const fallbackAt = data.production_total_context === 'HISTORY' && data.production_through ?
       new Date(data.production_through).toLocaleTimeString('fr-CH',{timeZone:'Europe/Zurich',hour:'2-digit',minute:'2-digit'}) : '';
-    const pvStatus = showSite ? 'Estimation PV / réseau : ' + kwh(siteTotal) + ' sur les périodes couvertes' :
-      complete || roughSolar ? '' : partialPV ? 'Bilan partiel : la barre couvre ' + kwh(barTotal) + ' seulement' :
-      roughExport ? 'Bilan partiel' : 'Répartition indisponible';
-    el('pv-home-bar').setAttribute?.('aria-label', showSite || partialPV ?
-      'Production ventilée sur les périodes couvertes : ' + kwh(barTotal) : 'Production photovoltaïque en kWh');
+    const pvStatus = complete ? '' : (aligned || showSite || oldPartial) ?
+      'Bilan partiel : ' + kwh(barTotal) + ' sur les périodes couvertes' : 'Répartition indisponible';
     el('pv-home-status').textContent = [pvStatus, fallbackAt ? 'PV relevé à ' + fallbackAt : ''].filter(Boolean).join(' · ');
-    if (el('pv-home-status-detail')) el('pv-home-status-detail').textContent = showSite ? indicativeDuration(site.seconds) : partialPV ? 'Sur les périodes couvertes · ' + kwh(barTotal) :
-      complete ? '' : [roughSolar ? '≈ Répartition indicative' : roughExport ? 'Injection observée seulement' : '',commonDuration].filter(Boolean).join(' · ');
+    if (el('pv-home-status-detail')) el('pv-home-status-detail').textContent =
+      indicativeDuration(aligned ? combined.seconds : showSite ? site.seconds : data.balance_covered_seconds) || '';
     el('pv-home-note').textContent = [
       data.archive_message || 'Depuis minuit (Europe/Zurich).', 'Bilan strict : ' + (data.balance_status || 'non disponible.'),
       fallbackAt ? 'Total PV : dernier compteur validé avant le gel, sans extrapolation.' :
         data.production_total_context === 'UNAVAILABLE_AT_FREEZE' ? 'Aucun total PV fiable au moment du gel.' : null,
       'Estimation indicative : ' + indicativeCoverage(data),
-      roughProduction ? 'Le total PV est issu de Solarman ; l’injection ne couvre que les intervalles réseau mesurés.' : null,
-      roughProduction && roughExport ? 'Réseau suivi : ' + Math.floor(indicative.grid_covered_seconds / 60) + ' min sur ' +
-        Math.floor(indicative.elapsed_seconds / 60) + ' min.' : null,
-      roughSolar ? 'Le reste est non attribué. Puissance boiler demandée, non mesurée.' : null,
-      roughProduction && strictPartial && strictMinutes !== null ? 'Les ' + strictMinutes +
-        ' min de bilan strict acceptées restent dans le diagnostic, et ne couvrent pas toute la journée.' : null,
-      roughProduction && !roughExport && !roughSolar ? indicative.export_exceeds_pv ?
-        'Injection cumulée supérieure au PV : répartition laissée inconnue.' :
-        'Injection non quantifiable : ventilation indisponible.' : null,
+      aligned ? 'Les périodes avec attribution validée priment. Hors de ces périodes, le reste autoconsommé n’est pas attribué.' : null,
       valid(data.balance_covered_seconds) ? 'Couverture du bilan strict : ' + Math.floor(data.balance_covered_seconds / 60) + ' min.' : null,
       data.balance_from ? 'Première période dès ' + when(data.balance_from) + '.' : null,
       data.production_through ? 'Compteur Solarman à ' + when(data.production_through) + '.' : null,

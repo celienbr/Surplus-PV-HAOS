@@ -72,7 +72,7 @@ class DailyEnergySnapshots:
             'balance_status', 'balance_from', 'balance_through', 'balance_covered_seconds',
             'covered_provided_kwh', 'covered_pv_kwh', 'covered_grid_kwh',
             'covered_production_kwh', 'covered_other_pv_kwh', 'covered_injection_kwh',
-            'indicative_display', 'site_pv',
+            'indicative_display', 'site_pv', 'unified_pv',
         }
         payload = {key: value for key, value in data.items() if key in keep}
         payload.update(daily_goal_reached=True, remaining_kwh=0)
