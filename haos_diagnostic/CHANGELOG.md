@@ -1,3 +1,9 @@
+# Alpha.68.2 : énergie du boiler et préparation ARM64
+
+- #118 · Cumul indépendant sur mesure dédiée ou DAC acquitté, couverture explicite et part solaire commune à Accueil et Pilotage.
+- Bilans figés au relevé de confort. Les observations temporaires sont enregistrées par lots et conservées 72 heures autour du fonctionnement courant.
+- Candidate ARM64 en attente de décision de distribution.
+
 # Alpha.67 : index réseau pour les bilans et fin programmée du lave-linge
 
 - Accueil (#116) : un bilan par index gPlugK peut couvrir des trous de puissance si la mesure de production et les index sont exploitables sur la même période. Les parts connues sont conservées sur la couverture commune ; aucune énergie non mesurée n’est inventée. La barre précédente reste disponible en secours. Les instantanés déjà figés ne sont pas recalculés.

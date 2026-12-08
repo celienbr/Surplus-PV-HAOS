@@ -55,15 +55,11 @@ async function run() {
   const loose = await render({production_kwh:5,balance_status:'Couverture incomplète',
     balance_covered_seconds:0,balance_diagnostics_since_start:{BALANCE_INCONSISTENT:12},
     indicative_display:indicative});
-  assert.equal(loose.el('ce-status').textContent, '');
+  assert.equal(loose.el('ce-status').textContent, 'Répartition indisponible');
   assert.match(loose.el('ce-status-detail').textContent, /Demande observée/);
-  assert.match(loose.el('ce-provided').textContent, /≈/);
-  assert.equal(loose.el('ce-provided-label').textContent,'Demande');
-  assert.equal(loose.el('ce-provided-label').children[0].className,'diagnostic-only');
-  assert.match(loose.el('ce-provided-label').children[0].textContent,/observée \(partielle\)/);
-  assert.match(loose.labels('ce-legend').join(' '), /Solaire \(PV\) estimé/);
+  assert.equal(loose.el('ce-provided').textContent, '—');
+  assert.match(loose.labels('ce-legend').join(' '), /Solaire \(PV\) : —/);
   assert.match(loose.labels('pv-home-legend').join(' '), /non ventilée/);
-  assert.match(loose.labels('ce-legend').join(' '), /Origine non attribuée/);
   assert.equal(loose.el('balance-diag-accepted').textContent, '0');
   assert.equal(loose.el('balance-diag-rejected').textContent, '12');
 
@@ -81,7 +77,8 @@ async function run() {
     other_pv_kwh:3,injection_kwh:1,indicative_display:indicative});
   assert.equal(strict.el('ce-status').textContent,'');
   assert.equal(strict.el('pv-home-status').textContent,'');
-  assert.equal(strict.el('ce-provided-label').textContent,'Déjà fournis');
+  assert.equal(strict.el('ce-provided-label').textContent,'Énergie sur périodes couvertes');
+  assert.match(strict.labels('ce-legend').join(' '),/Import réseau attribué : 0 Wh.*Origine non attribuée : 1,0 kWh/);
   assert.doesNotMatch(strict.labels('pv-home-legend').join(' '), /hypothétique/);
 
   // 30.11.2026: 11 accepted intervals / 1.8 min, but 0.8 kWh PV day.
@@ -101,8 +98,8 @@ async function run() {
   };
   const partialView = await render(partial);
   assert.match(partialView.el('pv-home-status-detail').textContent,/1 min commune/);
-  assert.match(partialView.el('ce-status-detail').textContent,/≈ Demande observée/);
-  assert.match(partialView.el('ce-provided').textContent,/≈ 60 Wh/);
+  assert.match(partialView.el('ce-status-detail').textContent,/Demande observée/);
+  assert.match(partialView.el('ce-provided').textContent,/^5 Wh$/);
   assert.match(partialView.labels('pv-home-legend').join(' '),/Vers le boiler : 5 Wh/);
 
   assert.equal(partialView.el('balance-diag-coverage').textContent,'1,8 min');
@@ -110,10 +107,10 @@ async function run() {
 
   // If the day estimate is missing, show the actual tiny covered energy in Wh.
   const partialOnly = await render({...partial, indicative_display:{}});
-  assert.match(partialOnly.el('ce-status').textContent,/Origine connue sur 5 Wh seulement/);
-  assert.match(partialOnly.labels('ce-legend').join(' '),/Solaire \(PV\) : 5 Wh.*Import réseau : 0 Wh/);
+  assert.match(partialOnly.el('ce-status').textContent,/Bilan partiel/);
+  assert.match(partialOnly.labels('ce-legend').join(' '),/Solaire \(PV\) : 5 Wh.*Import réseau attribué : 0 Wh/);
   const boilerGray = await render({...partial,indicative_display:{requested_observed_kwh:8.4}});
-  assert.match(boilerGray.el('ce-provided').textContent,/8,4 kWh/);
+  assert.equal(boilerGray.el('ce-provided').textContent,'5 Wh');
   assert.match(boilerGray.labels('ce-legend').join(' '),/Solaire \(PV\) : 5 Wh/);
   assert.match(partialOnly.el('pv-home-status').textContent,/20 Wh sur les périodes couvertes/);
   assert.match(partialOnly.labels('pv-home-legend').join(' '),/Autres usages attribués : 10 Wh/);
@@ -127,6 +124,20 @@ async function run() {
   assert.match(unified.el('pv-home-self').textContent,/5,7 kWh/);
   assert.equal(unified.el('pv-home-bar').children.length,4);
   assert.match(unified.labels('pv-home-legend').join(' '),/Vers le boiler : 1,4 kWh.*Autres usages attribués : 0,3 kWh.*Autoconsommation non attribuée : 4,0 kWh.*Injection réseau : 0,7 kWh/);
+  const reproduced = await render({
+    ...partial, covered_provided_kwh:1, covered_pv_kwh:.9, covered_grid_kwh:.1,
+    covered_production_kwh:1.6, covered_other_pv_kwh:.3, covered_injection_kwh:.4,
+    balance_source:'Commande DAC confirmée et étalonnée (estimation)',
+    balance_through:'2026-12-08T11:00:00+00:00',
+    indicative_display:{...indicative,interval_boiler_pv_kwh:1.9},
+    unified_pv:{seconds:10000, attributed_seconds:108,
+      attribution_through:'2026-12-08T11:00:00+00:00',
+      boiler_kwh:.9,other_kwh:.3,unknown_kwh:3.6,export_kwh:.4}
+  });
+  assert.match(reproduced.labels('pv-home-legend').join(' '),/Vers le boiler : 0,9 kWh/);
+  assert.match(reproduced.labels('ce-legend').join(' '),/Solaire \(PV\) : 0,9 kWh/);
+  assert.match(reproduced.labels('ce-legend').join(' '),/Origine non attribuée : 0,1 kWh|Origine non attribuée : 100 Wh/);
+  assert.match(reproduced.el('ce-provided-label').textContent,/estimée \(DAC\)/);
   const counted = {seconds:28805,through:'2026-12-08T07:00:05+00:00',boiler_kwh:1,
     other_kwh:.5,unknown_kwh:1.5,export_kwh:1,import_kwh:2,production_kwh:4};
   const indexView = await render({production_kwh:4,counter_pv:counted});
@@ -135,10 +146,31 @@ async function run() {
   assert.match(indexView.el('pv-home-self').textContent,/3,0 kWh/);
   assert.match(indexView.el('pv-home-note').textContent,/Import réseau sur la même période : 2,0 kWh/);
   assert.doesNotMatch(indexView.labels('pv-home-legend').join(' '),/import/i);
+  const noAttribution = await render({production_kwh:4,counter_pv:{...counted,
+    boiler_kwh:0,other_kwh:0,unknown_kwh:3,attribution_available:false}});
+  assert.match(noAttribution.labels('pv-home-legend').join(' '),/Vers le boiler : —/);
+  assert.match(noAttribution.labels('ce-legend').join(' '),/Solaire \(PV\) : —/);
   const fallback = await render({production_kwh:4,counter_pv:{...counted,seconds:60},
     site_pv:{seconds:120,self_kwh:.4,export_kwh:.1}});
   assert.doesNotMatch(fallback.el('pv-home-status').textContent,/Index réseau/);
   assert.match(fallback.labels('pv-home-legend').join(' '),/Autoconsommation non attribuée/);
+
+  const independent = await render({ ...partial, covered_pv_kwh:1.9, production_kwh:4,
+    boiler_total:{kwh:2.4,seconds:1200,elapsed_seconds:2400,status:'BACKUP_CONFIRMED',
+      source_seconds:{estimated:1200},through:'2026-12-08T11:05:00+00:00'},
+    boiler_attribution:{seconds:600,total_kwh:1,boiler_kwh:.9,grid_kwh:0,unknown_kwh:.1,
+      other_kwh:.3,export_kwh:.2,through:'2026-12-08T11:00:00+00:00'} });
+  assert.match(independent.el('ce-provided').textContent,/2,4 kWh/);
+  assert.match(independent.el('ce-note').textContent,/1200 s sur 2400 s/);
+  assert.match(independent.el('ce-status-detail').textContent,/Appoint acquitté/);
+  assert.match(independent.labels('ce-legend').join(' '),/Solaire \(PV\) : 0,9 kWh/);
+  assert.match(independent.labels('pv-home-legend').join(' '),/Vers le boiler : 0,9 kWh/);
+  assert.equal(independent.el('ce-bar').children[0].style.width,'90%');
+  const zero = await render({ ...partial, boiler_total:{kwh:0,seconds:10,status:'ZERO_CONFIRMED'},
+    boiler_attribution:null });
+  assert.equal(zero.el('ce-provided').textContent,'0 Wh');
+  assert.match(zero.labels('pv-home-legend').join(' '),/Vers le boiler : —/);
+  assert.match(zero.labels('ce-legend').join(' '),/Solaire \(PV\) : —/);
 
 }
 

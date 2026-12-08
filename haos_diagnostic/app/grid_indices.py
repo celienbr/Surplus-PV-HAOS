@@ -184,19 +184,24 @@ def daily_counter_bars(store, now, options):
             # Keep only amounts that agree with the site balance; do not scale
             # them and do not add overlapping integrated intervals.
             other = boiler = strict_export = 0.
+            attributed_seconds, attribution_through = 0., None
             if 'daily_energy_balance_v1' in tables:
                 strict = db.execute("""SELECT end_at,start_at,other_pv,solar_boiler,injection
                     FROM daily_energy_balance_v1 WHERE end_at>? AND end_at<=? ORDER BY end_at""",
                     (start.isoformat(),end.isoformat()))
-                for _,_,(o,b,e) in strict_windows(strict,start,end):
+                for left,right,(o,b,e) in strict_windows(strict,start,end):
+                    attributed_seconds += (right-left).total_seconds()
+                    attribution_through = right.isoformat()
                     other += o
                     boiler += b
                     strict_export += e
             if other+boiler > local or strict_export > injection + .002:
                 other = boiler = 0.
+                attributed_seconds, attribution_through = 0., None
             imported_kwh = (counter_delta(imported,start,end)
                             if _valid_window(imported,start,end) else None)
             return dict(seconds=(end-start).total_seconds(), through=end.isoformat(),
-                        boiler_kwh=boiler, other_kwh=other, unknown_kwh=max(0.,local-boiler-other),
+                        attribution_available=attributed_seconds > 0, attributed_seconds=attributed_seconds,
+                        attribution_through=attribution_through, boiler_kwh=boiler, other_kwh=other, unknown_kwh=max(0.,local-boiler-other),
                         export_kwh=injection, import_kwh=imported_kwh, production_kwh=production)
     return None

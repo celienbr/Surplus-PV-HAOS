@@ -33,6 +33,7 @@ from .energy_dashboard import EnergyDashboard, live_grid
 from .comfort_energy import ZONE, daily_requested_estimate, daily_partial_requested_energy
 from .display_estimates import indicative_display
 from .interval_display_energy import daily_interval_estimate
+from .boiler_energy import BoilerEnergy, Reading, dac_reading, meter_reading
 from .pv_actual import PVAcquisition, read_observation
 from .grid_indices import daily_counter_bars, enabled as grid_indices_enabled, observation as index_observation, SENSORS as GRID_INDICES
 from .energy_balance import DailyEnergyBalance, synchronized_sample
@@ -435,11 +436,16 @@ class Diagnostic:
         self.energy_balance = None
         self.daily_comfort_goal = None
         self.energy_snapshots = None
+        self.boiler_energy = None
         if history_store is not None:
             try:
                 self.energy_snapshots = DailyEnergySnapshots(history_store)
             except (sqlite3.Error, OSError):
                 LOG.exception('Archives des bargraphes indisponibles')
+            try:
+                self.boiler_energy = BoilerEnergy(history_store)
+            except (sqlite3.Error, OSError):
+                LOG.exception('Historique indépendant du boiler indisponible')
         if history_store is not None and self.options['pv_actual_power_entity']:
             try:
                 self.energy_balance = DailyEnergyBalance(history_store)
@@ -1990,7 +1996,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.0.0-alpha.66",
+            "version": "1.0.0-alpha.68.2",
             "weather_toggle_token": self.weather_toggle_token,
             "read_only": False,
             "temperature_source": self.temperature_source,
@@ -2116,28 +2122,108 @@ class Diagnostic:
             except (OSError, ValueError, sqlite3.Error):
                 LOG.warning('Index réseau non archivés')
 
+    def observe_boiler_energy(self):
+        energy = self.boiler_energy
+        if energy is None:
+            return
+        entity = self.options['boiler_actual_power_entity']
+        reading, meter_status = None, 'UNCONFIGURED'
+        if entity:
+            try:
+                state = self.client.get_state(entity) if self.client is not None else None
+            except (OSError, RuntimeError, TypeError, ValueError):
+                state = None
+            observed = datetime.now(timezone.utc)
+            meter = read_observation('power', entity, state, observed,
+                                     self.options['pv_actual_max_age_seconds'])
+            reading = meter_reading(meter, observed)
+            meter_status = meter['status'] if reading or meter['status'] != 'OK' else 'INCOMPATIBLE'
+        if reading is None:
+            if not self.lock.acquire(blocking=False):
+                reading = Reading(datetime.now(timezone.utc), 'OUTPUT_BUSY')
+            else:
+                try:
+                    if self.resume_pending and not self.dac_fault_latched:
+                        reading = Reading(datetime.now(timezone.utc), 'DAC_RECOVERY_PENDING')
+                    else:
+                        reading = dac_reading(
+                            self.output, self.options['max_age_seconds'],
+                            fault=self.dac_fault_latched,
+                            backup=self.latest.get('control_state') == 'COMFORT_BACKUP')
+                finally:
+                    self.lock.release()
+        energy.observe(reading, datetime.now(timezone.utc), meter_status)
+
+    def boiler_energy_loop(self, stop: Event):
+        failed = False
+        try:
+            while not stop.is_set():
+                try:
+                    self.observe_boiler_energy()
+                except Exception:
+                    energy = self.boiler_energy
+                    if energy is not None:
+                        energy.previous = None
+                        now = datetime.now(timezone.utc)
+                        try:
+                            energy.observe(Reading(now, 'ACQUISITION_FAILED'), now, 'UNKNOWN')
+                        except (OSError, sqlite3.Error):
+                            pass
+                    if not failed:
+                        LOG.exception('Acquisition du diagnostic boiler indisponible')
+                    failed = True
+                else:
+                    failed = False
+                stop.wait(2)
+        finally:
+            if self.boiler_energy is not None:
+                try:
+                    self.boiler_energy.flush(datetime.now(timezone.utc))
+                except (OSError, sqlite3.Error):
+                    LOG.exception('Dernier lot du diagnostic boiler non enregistré')
+
+    def energy_archive_loop(self, stop: Event):
+        while not stop.is_set():
+            try:
+                self.capture_daily_energy()
+            except Exception:
+                LOG.exception('Capture du bilan figé indisponible')
+            stop.wait(2)
+
     def capture_daily_energy(self, now=None):
         snapshots = self.energy_snapshots
         if snapshots is None:
             return
         now = now or datetime.now(timezone.utc)
-        with self.lock:
-            with self.output.lock:
-                temperature = self.output.temperature
-                if not valid_boiler_temperature(temperature, now, self.output.max_age):
+        pending = getattr(self, '_pending_energy_capture', None)
+        if pending is None:
+            if not self.lock.acquire(blocking=False):
+                return
+            try:
+                if not self.output.lock.acquire(blocking=False):
                     return
-                if temperature.measured_at.astimezone(ZONE).date() != now.astimezone(ZONE).date():
-                    return
-                water = temperature.value
-            options = dict(self.options)
-        if water < options['weather_min_c']:
-            return
-        try:
-            day = now.astimezone(ZONE).date().isoformat()
-            if snapshots.read(day) is None:
-                snapshots.capture(now, comfort_bar_data(self, now, water, options, for_snapshot=True))
-        except (ValueError, OSError, sqlite3.Error):
-            LOG.exception('Enregistrement du bilan figé impossible')
+                try:
+                    temperature = self.output.temperature
+                    max_age = self.output.max_age
+                finally:
+                    self.output.lock.release()
+                options = dict(self.options)
+            finally:
+                self.lock.release()
+            if not valid_boiler_temperature(temperature, now, max_age):
+                return
+            if temperature.measured_at.astimezone(ZONE).date() != now.astimezone(ZONE).date():
+                return
+            water = temperature.value
+            if water < options['weather_min_c']:
+                return
+            pending = min(now, temperature.measured_at), water, options
+            self._pending_energy_capture = pending
+        cutoff, water, options = pending
+        day = cutoff.astimezone(ZONE).date().isoformat()
+        if snapshots.read(day) is None:
+            snapshots.capture(cutoff, comfort_bar_data(self, cutoff, water, options, for_snapshot=True))
+        self._pending_energy_capture = None
 
     def loop(self, stop: Event) -> None:
         while not stop.is_set():
@@ -2194,6 +2280,16 @@ def comfort_bar_data(diag, now, water, options, *, for_snapshot=False):
     # Visual fallback only: partial observation of commands and
     # export, not part of the strict acceptance/goal/controller.
     topology_verified = options.get('pv_self_consumption_topology_verified', False)
+    if hasattr(diag, 'boiler_energy'):
+        data['boiler_total'], data['boiler_attribution'] = {'status': 'HISTORY_READ_ERROR'}, None
+    boiler_energy = getattr(diag, 'boiler_energy', None)
+    if boiler_energy is not None:
+        try:
+            data['boiler_total'], data['boiler_attribution'] = boiler_energy.daily(
+                now, attribute=topology_verified)
+        except Exception:
+            data['boiler_total'], data['boiler_attribution'] = {'status': 'HISTORY_READ_ERROR'}, None
+            LOG.warning('Historique indépendant du boiler illisible')
     pv_entity = options.get('pv_actual_power_entity')
     interval_estimate = None
     if topology_verified:
@@ -2238,8 +2334,8 @@ def comfort_bar_data(diag, now, water, options, *, for_snapshot=False):
     # An earlier meter reading is not a denominator for allocations through now.
     if last_pv is not None:
         data['production_kwh'], data['production_through'] = last_pv['value'], last_pv['at']
-    data['reference_kwh'] = (data['provided_kwh'] + need
-        if data['provided_kwh'] is not None and need is not None else None)
+    provided = data['boiler_total'].get('kwh') if 'boiler_total' in data else data['provided_kwh']
+    data['reference_kwh'] = provided + need if provided is not None and need is not None else None
     return data
 
 
@@ -2660,10 +2756,15 @@ def main():
     def pv_loop():
         while not stop.is_set():
             diag.poll_pv_once()
-            diag.capture_daily_energy()
             stop.wait(diag.options['pv_actual_sample_seconds'])
     pv_worker = Thread(target=pv_loop, daemon=True)
     pv_worker.start()
+    boiler_worker = Thread(target=diag.boiler_energy_loop, args=(stop,),
+                           daemon=True, name='spv-boiler-energy')
+    archive_worker = Thread(target=diag.energy_archive_loop, args=(stop,),
+                            daemon=True, name='spv-energy-archives')
+    boiler_worker.start()
+    archive_worker.start()
     if grid_indices_enabled(diag.options) and client is not None:
         def grid_index_loop():
             while not stop.is_set():
@@ -2697,7 +2798,10 @@ def main():
         worker.join(timeout=5)
         profile_worker.join(timeout=5)
         pv_worker.join(timeout=15)
-        if store is not None and not worker.is_alive() and diag.stop_record_worker():
+        boiler_worker.join(timeout=5)
+        archive_worker.join(timeout=5)
+        if (store is not None and not worker.is_alive() and not archive_worker.is_alive()
+                and diag.stop_record_worker()):
             store.close()
         elif store is not None:
             LOG.error('Control or telemetry worker still blocked at shutdown; database left open')

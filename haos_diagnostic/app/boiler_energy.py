@@ -1,0 +1,354 @@
+"""Independent boiler accounting from diagnostic observations only."""
+from collections import Counter, deque
+from contextlib import closing
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+import json
+import logging
+from math import isclose, isfinite
+import sqlite3
+from threading import Lock
+from time import monotonic_ns
+
+from .comfort_energy import MAX_GAP, ZONE
+from .history_store import parse_time
+
+UTC = timezone.utc
+WS_PER_KWH = 3_600_000
+DAC_GAP = 6
+FLUSH_INTERVAL = timedelta(seconds=30)
+RETENTION = timedelta(hours=72)
+PRUNE_INTERVAL = timedelta(hours=1)
+PENDING_LIMIT = 120
+LOG = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Reading:
+    at: datetime
+    status: str
+    source: str = ''
+    watts: float = 0
+    identity: tuple = ()
+    tick: int = 0
+    writes: int = 0
+    started: int = 0
+    ack: int = 0
+    ttl: float = 0
+
+
+def dac_reading(output, max_age, *, fault=False, backup=False):
+    """Copy existing evidence without waiting for a control write."""
+    if not output.lock.acquire(blocking=False):
+        return Reading(datetime.now(UTC), 'OUTPUT_BUSY')
+    try:
+        at, tick = datetime.now(UTC), monotonic_ns()
+        i2c = output.last_i2c or {}
+        command = output.energy_command
+        curve = output.power_curve
+        mode, revision = output.mode, output.revision
+        writes = output.i2c_writes
+        enabled, suspended = output.enabled, output.auto_suspended
+        requested = output.requested_ma
+        error = output.error
+        dac = output.dac.snapshot()
+    finally:
+        output.lock.release()
+
+    if fault or error or i2c.get('result') in ('ERROR', 'NACK'):
+        return Reading(at, 'DAC_FAILED')
+    if not command or i2c.get('result') != 'ACK':
+        return Reading(at, 'ACK_ABSENT')
+    started, ack = i2c['start_ns'], i2c['end_ns']
+    if not 0 <= started <= ack <= tick:
+        return Reading(at, 'INCOMPATIBLE')
+    if (tick - ack) / 1e9 > max_age:
+        return Reading(at, 'ACK_EXPIRED')
+    current = command[0]
+    if dac['driver'] != 'gp8600' or current != requested or current != dac['last_acknowledged_ma']:
+        return Reading(at, 'INCOMPATIBLE')
+    # A successful explicit zero write (including fallback) is separate
+    # from a driver initialization or a mere request of zero watts.
+    if current == 0:
+        watts, status = 0., 'ZERO_CONFIRMED'
+    else:
+        if mode not in ('AUTO_REEL', 'MANUEL_REEL') or not enabled or suspended or not dac['ready']:
+            return Reading(at, 'MODE_BOUNDARY')
+        if curve is None or not curve.validated:
+            return Reading(at, 'CALIBRATION_UNAVAILABLE')
+        watts = curve.power_for_current(current)
+        if watts is None:
+            return Reading(at, 'INCOMPATIBLE')
+        status = 'ZERO_CONFIRMED' if watts == 0 else 'BACKUP_CONFIRMED' if backup else 'DAC_CONFIRMED'
+    identity = mode, revision, curve.points if curve and curve.validated else None
+    return Reading(at, status, 'estimated', watts, identity, tick, writes, started, ack, max_age)
+
+
+def meter_reading(item, now):
+    if item.get('status') != 'OK':
+        return None
+    at = parse_time(item['at'])
+    if not at <= now <= parse_time(item['valid_until']):
+        return None
+    watts = item['value']
+    return Reading(at, 'ZERO_CONFIRMED' if watts == 0 else 'METER_CONFIRMED',
+                   'measured', watts, (item['entity_id'], item['original_unit']),
+                   ttl=(parse_time(item['valid_until']) - at).total_seconds())
+
+
+def segments(old, new):
+    """Return supported pieces and a continuity status for this pair."""
+    if old is None:
+        return [], 'SESSION_START'
+    if not old.source or not new.source:
+        return [], 'EVIDENCE_MISSING'
+    if old.source != new.source:
+        return [], 'SOURCE_BOUNDARY'
+    if old.identity != new.identity:
+        return [], 'MODE_OR_CALIBRATION_BOUNDARY' if new.source == 'estimated' else 'INCOMPATIBLE'
+    width = (new.at - old.at).total_seconds()
+    if new.source == 'measured':
+        if width == 0 and old.watts == new.watts:
+            return [], 'WAITING_METER_REPORT'
+        if width <= 0:
+            return [], 'INCOMPATIBLE'
+        if width > min(MAX_GAP, old.ttl):
+            return [], 'GAP'
+        return [(old.at, new.at, old.watts, new.watts)], 'COVERED'
+
+    ticks = (new.tick - old.tick) / 1e9
+    if not 0 < ticks <= DAC_GAP or not 0 < width or abs(width - ticks) > 0.05:
+        return [], 'GAP_OR_CLOCK_CHANGE'
+    old_expiry = old.at + timedelta(seconds=(old.ack - old.tick) / 1e9 + old.ttl)
+    if new.writes == old.writes:
+        if new.ack != old.ack or new.watts != old.watts:
+            return [], 'INCOMPATIBLE'
+        end = min(new.at, old_expiry)
+        return ([(old.at, end, old.watts, old.watts)] if old.at < end else [],
+                'COVERED' if end == new.at else 'ACK_COVERAGE_LIMIT')
+    if new.writes < old.writes or not old.tick <= new.started <= new.ack <= new.tick:
+        return [], 'INCOMPATIBLE'
+
+    def wall(tick):
+        return new.at - timedelta(seconds=(new.tick - tick) / 1e9)
+
+    result = []
+    if new.writes == old.writes + 1:
+        stop = min(wall(new.started), old_expiry)
+        if old.at < stop:
+            result.append((old.at, stop, old.watts, old.watts))
+    if wall(new.ack) < new.at:
+        result.append((max(old.at, wall(new.ack)), new.at, new.watts, new.watts))
+    return result, 'WRITE_BOUNDARY' if new.writes == old.writes + 1 else 'INTERMEDIATE_WRITES_UNKNOWN'
+
+
+def power_at(left, right, pair, when):
+    return pair[0] + (pair[1] - pair[0]) * ((when - left) / (right - left))
+
+
+class BoilerEnergy:
+    """Batch transient intervals into a sidecar, separate from frozen archives."""
+
+    def __init__(self, store):
+        self.history_path = store.path.absolute()
+        self.path = self.history_path.with_name(self.history_path.name + '.boiler-energy-v1.sqlite3')
+        self.previous = None
+        self.last_observed = None
+        self.meter_not_before = None
+        self.last_event = None
+        self.last_event_date = None
+        self.pending = deque(maxlen=PENDING_LIMIT)
+        self.pending_lock = Lock()
+        self.flush_due = self.prune_due = None
+        self.initialized = False
+
+    @staticmethod
+    def initialize(db):
+        db.execute('PRAGMA journal_mode=WAL')
+        db.execute("""CREATE TABLE IF NOT EXISTS boiler_energy_segments_v1(
+            start_at TEXT PRIMARY KEY, end_at TEXT NOT NULL,
+            start_w REAL NOT NULL, end_w REAL NOT NULL, source TEXT NOT NULL,
+            observed_at TEXT NOT NULL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS boiler_energy_events_v1(
+            observed_at TEXT PRIMARY KEY, status TEXT NOT NULL, continuity TEXT NOT NULL,
+            meter_status TEXT NOT NULL)""")
+
+    def observe(self, reading, observed, meter_status):
+        if self.last_observed is not None and observed <= self.last_observed:
+            self.previous = None
+            return
+        if reading.source != 'measured':
+            self.meter_not_before = observed
+        elif self.meter_not_before is not None and reading.at <= self.meter_not_before:
+            reading = Reading(observed, 'METER_REPORT_BEFORE_BOUNDARY')
+        pieces, continuity = segments(self.previous, reading)
+        self.previous = None if continuity == 'INCOMPATIBLE' else reading
+        self.last_observed = observed
+        event = reading.status, continuity, meter_status
+        day = observed.astimezone(ZONE).date()
+        stamp = observed.isoformat()
+        event_row = (stamp, *event) if (event, day) != (self.last_event, self.last_event_date) else None
+        rows = [(left.isoformat(), right.isoformat(), a, b, reading.source, stamp)
+                for left, right, a, b in pieces if left < right]
+        if rows or event_row:
+            with self.pending_lock:
+                self.pending.append((rows, event_row))
+            self.last_event, self.last_event_date = event, day
+
+        if self.flush_due is None or observed >= self.flush_due:
+            self.flush_due = observed + FLUSH_INTERVAL
+            try:
+                self.flush(observed)
+            except (OSError, sqlite3.Error):
+                self.previous = None
+                self.last_event = None
+                raise
+
+    def flush(self, now):
+        """Only the diagnostic writer calls this; readers also see queued samples."""
+        with self.pending_lock:
+            pending = tuple(self.pending)
+        prune = self.prune_due is None or now >= self.prune_due
+        if not pending and not prune:
+            return
+        with closing(sqlite3.connect(self.path, timeout=1)) as db, db:
+            if not self.initialized:
+                self.initialize(db)
+            db.executemany('INSERT OR IGNORE INTO boiler_energy_events_v1 VALUES (?,?,?,?)',
+                           (event for _, event in pending if event is not None))
+            db.executemany('INSERT OR IGNORE INTO boiler_energy_segments_v1 VALUES (?,?,?,?,?,?)',
+                           (row for rows, _ in pending for row in rows))
+            if prune:
+                cutoff = (now - RETENTION).isoformat()
+                db.execute('DELETE FROM boiler_energy_segments_v1 WHERE start_at < ? AND end_at < ?',
+                           (cutoff, cutoff))
+                db.execute('DELETE FROM boiler_energy_events_v1 WHERE observed_at < ?', (cutoff,))
+        self.initialized = True
+        if prune:
+            self.prune_due = now + PRUNE_INTERVAL
+        with self.pending_lock:
+            self.pending.clear()
+
+    def daily(self, now, *, attribute):
+        now = now.astimezone(UTC)
+        start = now.astimezone(ZONE).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
+        bounds = start.isoformat(), now.isoformat()
+        low = (start - timedelta(seconds=MAX_GAP)).isoformat()
+        # Copy the queue before opening the read transaction: a concurrent commit
+        # may yield duplicates, which the primary-key merge below removes.
+        with self.pending_lock:
+            pending = tuple(self.pending)
+        rows, event = [], None
+        if self.path.is_file():
+            with closing(sqlite3.connect(self.path.as_uri() + '?mode=ro', uri=True, timeout=2)) as db:
+                db.execute('BEGIN')
+                rows = db.execute("""SELECT start_at,end_at,start_w,end_w,source
+                    FROM boiler_energy_segments_v1 WHERE start_at>=? AND end_at>?
+                        AND end_at<=? AND observed_at<=? ORDER BY start_at""",
+                                  (low, *bounds, bounds[1])).fetchall()
+                event = db.execute("""SELECT observed_at,status,continuity,meter_status
+                    FROM boiler_energy_events_v1 WHERE observed_at BETWEEN ? AND ?
+                    ORDER BY observed_at DESC LIMIT 1""", bounds).fetchone()
+        by_start = {row[0]: row for row in rows}
+        for queued, status in pending:
+            for begin, end, a, b, source, stamp in queued:
+                if begin >= low and bounds[0] < end <= bounds[1] and stamp <= bounds[1]:
+                    by_start.setdefault(begin, (begin, end, a, b, source))
+            if status and bounds[0] <= status[0] <= bounds[1] and (event is None or status[0] > event[0]):
+                event = status
+        rows = [by_start[key] for key in sorted(by_start)]
+        qualified = []
+        if attribute:
+            try:
+                qualified = self.qualified_windows(bounds)
+            except (sqlite3.Error, OSError):
+                LOG.warning('Bilan qualifié du boiler illisible')
+        windows = []
+        cursor = start
+        seconds = Counter()
+        ws = 0.
+        for begin, end, a, b, source in rows:
+            left, right = parse_time(begin), parse_time(end)
+            clip = max(cursor, left)
+            if clip >= right:
+                continue
+            first = power_at(left, right, (a, b), clip)
+            width = (right - clip).total_seconds()
+            seconds[source] += width
+            ws += (first + b) * width / 2
+            windows.append((clip, right, first, b, source))
+            cursor = right
+        duration = sum(seconds.values())
+        result = dict(kwh=ws / WS_PER_KWH if duration else None, seconds=duration,
+                      source_seconds=dict(seconds), elapsed_seconds=(now-start).total_seconds(),
+                      period_start=start.isoformat(), cutoff=now.isoformat(),
+                      through=cursor.isoformat() if duration else None,
+                      status=event[1] if event else 'ABSENT',
+                      observed_at=event[0] if event else None,
+                      continuity=event[2] if event else 'ABSENT',
+                      meter_status=event[3] if event else None)
+        try:
+            share = attribution(windows, qualified)
+        except (ValueError, TypeError, OverflowError):
+            LOG.warning('Données du bilan qualifié incompatibles')
+            share = None
+        return result, share
+
+    def qualified_windows(self, bounds):
+        with closing(sqlite3.connect(self.history_path.as_uri() + '?mode=ro',
+                                     uri=True, timeout=2)) as history:
+            exists = history.execute("""SELECT 1 FROM sqlite_master
+                WHERE name='daily_energy_balance_v1' AND type='table'""").fetchone()
+            if not exists:
+                return []
+            return history.execute("""SELECT start_at,end_at,other_pv,solar_boiler,
+                grid_boiler,injection,source FROM daily_energy_balance_v1
+                WHERE end_at>? AND end_at<=? ORDER BY end_at""", bounds).fetchall()
+
+
+def attribution(windows, qualified):
+    """Reuse qualified allocations only where they match the independent series."""
+    seconds = total = solar = grid = other = export = 0.
+    through = cursor = None
+    index = 0
+    for begin, end, *values, source in qualified:
+        left, right = parse_time(begin), parse_time(end)
+        if right <= left or (right - left).total_seconds() > MAX_GAP:
+            continue
+        try:
+            pairs = [json.loads(value) for value in values]
+            if any(len(pair) != 2 or not all(isfinite(x) and x >= 0 for x in pair) for pair in pairs):
+                continue
+        except (TypeError, ValueError, OverflowError):
+            continue
+        while index < len(windows) and windows[index][1] <= left:
+            index += 1
+        for window_index in range(index, len(windows)):
+            lo, hi, a, b, method = windows[window_index]
+            if lo >= right:
+                break
+            start, end = max(lo, left, cursor or lo), min(hi, right)
+            if start >= end or source.split('_', 1)[0] != method:
+                continue
+            accum = []
+            for when in (start, end):
+                parts = [power_at(left, right, pair, when) for pair in pairs]
+                house, sun, rest, injection = parts
+                watt = power_at(lo, hi, (a, b), when)
+                if not isclose(watt, sun + rest, rel_tol=1e-9, abs_tol=1e-6):
+                    break
+                accum.append((watt, sun, max(0., watt - sun - house), house, injection))
+            if len(accum) != 2:
+                continue
+            width = (end - start).total_seconds()
+            t, s, g, o, x = [(v + w) * width / (2 * WS_PER_KWH) for v, w in zip(*accum)]
+            seconds += width
+            total += t
+            solar += s
+            grid += g
+            other += o
+            export += x
+            through = cursor = end
+    return dict(seconds=seconds, through=through.isoformat() if through else None,
+                boiler_kwh=solar, grid_kwh=grid, other_kwh=other, export_kwh=export,
+                total_kwh=total, unknown_kwh=max(0., total - solar - grid)) if seconds else None

@@ -150,6 +150,8 @@ def estimate(grid_rows, pv_rows, start, now, attributed=()):
     if site['seconds'] > 0:
         result['site_pv'] = site
     if attributed and unified['seconds'] > 0:
+        unified['attributed_seconds'] = sum((right-left).total_seconds() for left,right,_ in attributed)
+        unified['attribution_through'] = attributed[-1][1].isoformat()
         result['unified_pv'] = unified
     return result
 
