@@ -60,6 +60,8 @@ with ingress_fixture() as (base, fixture), sync_playwright() as playwright:
             expect(page.locator('#pv-accueil-pv')).to_have_text('3,2 kW')
             expect(page.locator('#pv-accueil-export')).to_have_text('800 W')
             expect(page.locator('#accueil #application-health-state')).to_have_text('ALARME')
+            expect(page.locator('#accueil #application-version')).to_have_text('Version fixture')
+            expect(page.locator('#accueil #application-version')).to_be_visible()
             expect(page.locator('#detailled-pages #application-health')).to_have_count(0)
             expect(page.locator('#pilotage #energy-day')).to_have_count(0)
             expect(page.locator('#pilotage #pv-home-bar')).to_have_count(0)

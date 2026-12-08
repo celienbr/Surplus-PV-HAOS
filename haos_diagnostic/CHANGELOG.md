@@ -1,3 +1,8 @@
+# Alpha.69 : numéro compatible et visible dans Accueil
+
+- #119 : numéro ordonné après Alpha.67 par AwesomeVersion. Le numéro installé est affiché dans Accueil, y compris en mode normal.
+- #118 : même calcul, même stockage et mêmes protections qu’Alpha.68.2.
+
 # Alpha.68.2 : énergie du boiler et préparation ARM64
 
 - #118 · Cumul indépendant sur mesure dédiée ou DAC acquitté, couverture explicite et part solaire commune à Accueil et Pilotage.

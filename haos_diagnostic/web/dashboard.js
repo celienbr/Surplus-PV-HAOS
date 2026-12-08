@@ -51,6 +51,7 @@ function renderFineSettings(options,status){
   'Horodatage de mesure compteur indisponible.');
 }
 function render(p){
+ text("application-version", typeof p.version === "string" && p.version.trim() ? "Version " + p.version : "Version indisponible");
  currentData=p;
  renderApplicationHealth(p);
  const o=p.options||{},w=p.weather||{},s=p.sensors||{},prof=p.profile||{};
@@ -290,7 +291,7 @@ async function update(){
  try{const response=await fetch("./api/status",{cache:"no-store",signal:AbortSignal.timeout(12000)});
  if(!response.ok)throw Error('HTTP '+response.status);render(await response.json());
  document.body.classList.remove('disconnected');
- }catch(error){document.body.classList.add('disconnected');text('poll-text','Connexion perdue · valeurs précédentes périmées');
+ }catch(error){document.body.classList.add('disconnected');text('application-version','Version non vérifiable · hors connexion');text('poll-text','Connexion perdue · valeurs précédentes périmées');
  renderApplicationHealth({application_health:{state:'NON_VERIFIABLE',alarms:(currentData?.application_health?.alarms||[]).map(a=>({...a,state:'NON_VERIFIABLE'}))}});
  text('application-health-mode','Connexion perdue · état actuel non confirmé.');
  window.SurplusHomeBoiler?.offline();text('home-boiler-mode','État inconnu · connexion perdue');
