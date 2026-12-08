@@ -10,6 +10,7 @@ from test_dashboard_assets_http import ingress_fixture
 TODAY = '2026-12-05'
 OLDER = '2026-12-04'
 SITE_DAY = '2026-12-03'
+INDEX_DAY = '2026-12-02'
 
 
 def archive(day, total, *, split):
@@ -35,6 +36,10 @@ def request(route, base):
             day_snapshot = archive(day, 2.9, split=False)
             day_snapshot['data']['unified_pv'] = {
                 'seconds':3600,'boiler_kwh':.4,'other_kwh':.2,'unknown_kwh':.6,'export_kwh':.1}
+        if day == INDEX_DAY:
+            day_snapshot = archive(day,4.,split=False)
+            day_snapshot['data']['counter_pv'] = dict(seconds=28805, through=day+'T07:00:05+00:00',
+                boiler_kwh=1.,other_kwh=.5,unknown_kwh=1.5,export_kwh=1.,import_kwh=2.,production_kwh=4.)
         return route.fulfill(json={'day': day, 'snapshot': day_snapshot})
     return route.continue_()
 
@@ -44,12 +49,12 @@ with ingress_fixture() as (base, fixture), sync_playwright() as playwright:
         fixture.pv_w, fixture.meter_w, fixture.alarm = 3200, -800, True
         fixture.washer_view = SimpleNamespace(snapshot=lambda: {
           'status':'online', 'connected':True, 'operation':'run', 'selected':'laundry_care_washer_program_mix',
-          'active':'Mixte', 'power':True, 'progress':0, 'finish':TODAY+'T15:00:00+00:00',
+          'active':'Mixte', 'power':True, 'progress':0, 'finish':TODAY+'T15:00:00+00:00', 'reported_duration_s':13560,
         })
         chromium = playwright.chromium.launch(executable_path=os.getenv('SPV_CHROMIUM'),
             args=['--no-sandbox', '--disable-dev-shm-usage', '--single-process', '--no-zygote'])
         try:
-            page = chromium.new_page(viewport={'width': width, 'height': 800})
+            page = chromium.new_page(viewport={'width': width, 'height': 800}, timezone_id='Europe/Zurich')
             page.route('**/*', lambda route: request(route, base))
             page.goto(base, wait_until='domcontentloaded')
             expect(page.locator('#pv-accueil-pv')).to_have_text('3,2 kW')
@@ -88,6 +93,14 @@ with ingress_fixture() as (base, fixture), sync_playwright() as playwright:
             expect(page.locator('#pv-home-bar')).to_be_visible()
             expect(page.locator('#pv-home-total')).to_have_text('2,9 kWh')
             page.get_by_role('button', name='Jour précédent').click()
+            expect(page.locator('#pv-home-total')).to_have_text('4,0 kWh')
+            expect(page.locator('#pv-home-status')).to_contain_text('Index réseau')
+            expect(page.locator('#pv-home-status')).to_contain_text('08:00:05')
+            expect(page.locator('#pv-home-self')).to_contain_text('3,0 kWh')
+            expect(page.locator('#pv-home-bar .ce-segment')).to_have_count(4)
+            expect(page.locator('#pv-home-legend')).not_to_contain_text('Import')
+            expect(page.locator('#pv-home-note')).to_be_hidden()
+            page.get_by_role('button', name='Jour précédent').click()
             expect(page.locator('#pv-home-total')).to_have_text('—')
             expect(page.locator('#pv-home-bar .ce-segment')).to_have_count(0)
             page.get_by_role('button', name='Aujourd’hui', exact=True).click()
@@ -97,7 +110,20 @@ with ingress_fixture() as (base, fixture), sync_playwright() as playwright:
             expect(page.locator('#home-boiler-temperature')).to_have_text('21 °C')
             expect(page.locator('#pilotage #washer-status')).to_have_text('En cours')
             expect(page.locator('#washer-selected')).to_have_text('Mixte')
+            expect(page.locator('#washer-duration')).to_contain_text('3 h 46 min')
+            expect(page.locator('#washer-duration')).to_contain_text('à vérifier')
+            expect(page.locator('#washer-details')).to_be_hidden()
+            expect(page.locator('#washer-duration-source')).to_be_hidden()
+            page.clock.set_fixed_time("2026-12-05T12:00:00+01:00")
+            page.locator('#washer-target').fill('2026-12-05T18:00')
+            expect(page.locator('#washer-deadline')).to_have_text('—')
+            page.locator('#washer-minutes').fill('226')
+            expect(page.locator('#washer-deadline')).to_contain_text('13:59')
+            expect(page.locator('#washer-plan-note')).to_contain_text('appoint réseau')
+            page.locator('#view-picker').select_option(label='Diagnostic')
+            expect(page.locator('#washer-duration-source')).to_be_visible()
             expect(page.locator('#washer-percent')).to_have_text('0 %')
+            page.locator('#view-picker').select_option(label='Normal')
             expect(page.locator('#lave-linge button')).to_have_count(0)
             fixture.washer_view.snapshot=lambda:{'status':'offline','connected':False}
             page.reload(wait_until='domcontentloaded')

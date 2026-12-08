@@ -127,6 +127,19 @@ async function run() {
   assert.match(unified.el('pv-home-self').textContent,/5,7 kWh/);
   assert.equal(unified.el('pv-home-bar').children.length,4);
   assert.match(unified.labels('pv-home-legend').join(' '),/Vers le boiler : 1,4 kWh.*Autres usages attribués : 0,3 kWh.*Autoconsommation non attribuée : 4,0 kWh.*Injection réseau : 0,7 kWh/);
+  const counted = {seconds:28805,through:'2026-12-08T07:00:05+00:00',boiler_kwh:1,
+    other_kwh:.5,unknown_kwh:1.5,export_kwh:1,import_kwh:2,production_kwh:4};
+  const indexView = await render({production_kwh:4,counter_pv:counted});
+  assert.match(indexView.el('pv-home-status').textContent,/Index réseau.*08:00:05/);
+  assert.equal(indexView.el('pv-home-bar').children.length,4);
+  assert.match(indexView.el('pv-home-self').textContent,/3,0 kWh/);
+  assert.match(indexView.el('pv-home-note').textContent,/Import réseau sur la même période : 2,0 kWh/);
+  assert.doesNotMatch(indexView.labels('pv-home-legend').join(' '),/import/i);
+  const fallback = await render({production_kwh:4,counter_pv:{...counted,seconds:60},
+    site_pv:{seconds:120,self_kwh:.4,export_kwh:.1}});
+  assert.doesNotMatch(fallback.el('pv-home-status').textContent,/Index réseau/);
+  assert.match(fallback.labels('pv-home-legend').join(' '),/Autoconsommation non attribuée/);
+
 }
 
 run().then(() => console.log('One PV bar and partial boiler attribution: OK')).catch(error => {

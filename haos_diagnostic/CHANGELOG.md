@@ -1,3 +1,10 @@
+# Alpha.67 : index réseau pour les bilans et fin programmée du lave-linge
+
+- Accueil (#116) : un bilan par index gPlugK peut couvrir des trous de puissance si la mesure de production et les index sont exploitables sur la même période. Les parts connues sont conservées sur la couverture commune ; aucune énergie non mesurée n’est inventée. La barre précédente reste disponible en secours. Les instantanés déjà figés ne sont pas recalculés.
+- Pilotage (#117) : programme sélectionné, durée, état et aperçu compact de la fin de lavage. Le blueprint actualisé applique une seule stratégie : priorité au surplus puis départ à l’heure limite avec appoint possible.
+- Pour le départ réel, réimporter le modèle et lancer explicitement le script dans Home Assistant. La durée doit être confirmée (#114), même si la carte affiche une indication de Home Connect ; aucun délai Bosch n’est écrit.
+- Version expérimentale ARM64. Ni commande du boiler, ni protections, ni régulation modifiées.
+
 # Alpha.66 : une barre photovoltaïque et l’origine de l’énergie du boiler
 
 - Accueil : une seule carte Production photovoltaïque, avec le direct et le bilan par jour. Boiler, autres usages, autoconsommation non attribuée et injection partagent la même barre.

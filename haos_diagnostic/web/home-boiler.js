@@ -448,7 +448,12 @@
     const total = data.production_kwh;
     el('pv-home-total').textContent = valid(total) ? kwh(total) : '—';
     const complete = split && matchesTotal(total, data.other_pv_kwh, data.pv_kwh, data.injection_kwh);
-    const combined = data.unified_pv;
+    const index = data.counter_pv;
+    const byIndex = !complete && valid(index?.seconds) && index.seconds > 0 &&
+      typeof index.through === 'string' && Number.isFinite(Date.parse(index.through)) &&
+      [index.boiler_kwh,index.other_kwh,index.unknown_kwh,index.export_kwh].every(valid) &&
+      [data.unified_pv?.seconds,data.site_pv?.seconds].every(n => !valid(n) || n <= index.seconds);
+    const combined = byIndex ? index : data.unified_pv;
     const aligned = !complete && valid(combined?.seconds) && combined.seconds > 0 &&
       [combined.boiler_kwh,combined.other_kwh,combined.unknown_kwh,combined.export_kwh].every(valid);
     const site = data.site_pv;
@@ -480,7 +485,10 @@
       valid(autoconsumed) ? 'Autoconsommation : ' + kwh(autoconsumed) : '';
     const fallbackAt = data.production_total_context === 'HISTORY' && data.production_through ?
       new Date(data.production_through).toLocaleTimeString('fr-CH',{timeZone:'Europe/Zurich',hour:'2-digit',minute:'2-digit'}) : '';
-    const pvStatus = complete ? '' : (aligned || showSite || oldPartial) ?
+    const indexThrough = byIndex ? new Date(index.through).toLocaleTimeString('fr-CH',
+      {timeZone:'Europe/Zurich',hour:'2-digit',minute:'2-digit',second:'2-digit'}) : '';
+    const pvStatus = complete ? '' : byIndex ? 'Index réseau · jusqu’à ' + indexThrough :
+      (aligned || showSite || oldPartial) ?
       'Bilan partiel : ' + kwh(barTotal) + ' sur les périodes couvertes' : 'Répartition indisponible';
     el('pv-home-status').textContent = [pvStatus, fallbackAt ? 'PV relevé à ' + fallbackAt : ''].filter(Boolean).join(' · ');
     if (el('pv-home-status-detail')) el('pv-home-status-detail').textContent =
@@ -490,7 +498,10 @@
       fallbackAt ? 'Total PV : dernier compteur validé avant le gel, sans extrapolation.' :
         data.production_total_context === 'UNAVAILABLE_AT_FREEZE' ? 'Aucun total PV fiable au moment du gel.' : null,
       'Estimation indicative : ' + indicativeCoverage(data),
-      aligned ? 'Les périodes avec attribution validée priment. Hors de ces périodes, le reste autoconsommé n’est pas attribué.' : null,
+      byIndex ? 'Production Solarman et injection alignées depuis minuit. ' +
+        (valid(index.import_kwh) ? 'Import réseau sur la même période : ' + kwh(index.import_kwh) + '. ' : '') +
+        'Seules les parts attribuées et compatibles sont reprises ; le reste demeure non attribué.' :
+        aligned ? 'Les périodes avec attribution validée priment. Hors de ces périodes, le reste autoconsommé n’est pas attribué.' : null,
       valid(data.balance_covered_seconds) ? 'Couverture du bilan strict : ' + Math.floor(data.balance_covered_seconds / 60) + ' min.' : null,
       data.balance_from ? 'Première période dès ' + when(data.balance_from) + '.' : null,
       data.production_through ? 'Compteur Solarman à ' + when(data.production_through) + '.' : null,

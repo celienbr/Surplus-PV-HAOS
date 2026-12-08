@@ -14,6 +14,7 @@ FIELDS = {
     'active': ('select', 'programme_actif'),
     'progress': ('sensor', 'progression_du_programme'),
     'finish': ('sensor', 'heure_de_fin_de_programme'),
+    'reported_duration_s': ('number', 'delai_avant_la_fin'),
 }
 
 
@@ -44,6 +45,16 @@ def field_value(field, answer):
         if not isinstance(attributes, dict) or attributes.get('unit_of_measurement') != '%':
             return None
         return percent if math.isfinite(percent) and 0 <= percent <= 100 else None
+    if field == 'reported_duration_s':
+        attributes = answer.get('attributes')
+        if not isinstance(attributes, dict) or attributes.get('unit_of_measurement') != 's':
+            return None
+        try:
+            seconds = float(value)
+        except ValueError:
+            return None
+        # A reported value is not evidence of its association to the selected program.
+        return math.ceil(seconds) if math.isfinite(seconds) and 1 <= seconds <= 43200 else None
     if field == 'finish':
         try:
             date = datetime.fromisoformat(value.replace('Z', '+00:00'))
@@ -90,7 +101,7 @@ class WasherView:
             else:
                 result = {'status': 'online', **raw}
                 if raw['power'] is False:
-                    result.update(active=None, progress=None, finish=None)
+                    result.update(active=None, progress=None, finish=None, reported_duration_s=None)
             self.cached = result
             self.expires = monotonic() + 12
             return result

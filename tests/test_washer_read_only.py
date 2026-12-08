@@ -23,6 +23,7 @@ class WasherReadOnlyTest(unittest.TestCase):
             'select.lave_linge_programme_selectionne': 'Mixte',
             'select.lave_linge_programme_actif': 'Mixte',
             'sensor.lave_linge_progression_du_programme': '50',
+            'number.lave_linge_delai_avant_la_fin': '13560',
             'sensor.lave_linge_heure_de_fin_de_programme': '2026-12-06T13:10:00+00:00',
         }
         def urlopen(req, timeout):
@@ -32,7 +33,7 @@ class WasherReadOnlyTest(unittest.TestCase):
             key = req.full_url.rsplit('/', 1)[1]
             calls.append(key)
             return io.BytesIO(json.dumps({'state':fields[key],
-                'attributes':{'unit_of_measurement':'%', 'secret':'not-for-ingress'}}).encode())
+                'attributes':{'unit_of_measurement':'s' if key.startswith('number.') else '%', 'secret':'not-for-ingress'}}).encode())
         with patch('urllib.request.urlopen', side_effect=urlopen):
             view = WasherView(HomeAssistantClient('test-token'), 'lave_linge')
             snap = view.snapshot()
@@ -40,6 +41,7 @@ class WasherReadOnlyTest(unittest.TestCase):
             self.assertEqual(set(calls), set(fields))
             self.assertEqual(len(calls), len(fields))
             self.assertEqual(snap['progress'], 50)
+            self.assertEqual(snap['reported_duration_s'], 13560)
             self.assertEqual(snap['active'], 'Mixte')
             self.assertNotIn('secret', str(snap))
             self.assertNotIn('test-token', str(snap))
@@ -60,6 +62,16 @@ class WasherReadOnlyTest(unittest.TestCase):
         self.assertEqual(field_value('progress',{'state':'0','attributes':{'unit_of_measurement':'%'}}),0)
         self.assertIsNone(field_value('finish',{'state':'2026-01-01T10:00:00'}))
         self.assertIsNone(field_value('selected',{'state':'unknown'}))
+
+    def test_reported_duration_is_not_verified_duration(self):
+        def reported(value, unit='s'):
+            return field_value('reported_duration_s',
+                {'state':value,'attributes':{'unit_of_measurement':unit}})
+        self.assertEqual(reported('13560'), 13560)
+        for value in ('unknown', 'NaN', 'Infinity', '0', '-1', '43201'):
+            self.assertIsNone(reported(value))
+        self.assertIsNone(reported('226', 'min'))
+        self.assertIsNone(reported('13560', None))
 
     def test_power_off_suppresses_carryover(self):
         states = {'connected':'on','power':'off','active':'Mixte','operation':'inactive','progress':'25','finish':'2026-12-06T13:10:00Z'}

@@ -1,6 +1,6 @@
 blueprint:
   name: "Surplus PV · Lave-linge : départ solaire"
-  description: "Un seul départ sur demande. Surplus seul, ou priorité au surplus avec départ réseau à l’heure limite pour viser une fin programmée."
+  description: "Fin programmée : priorité au surplus, puis départ à l’heure limite si nécessaire. Une demande explicite, avec une durée confirmée."
   domain: script
   homeassistant:
     min_version: "2026.12.0"
@@ -35,13 +35,6 @@ blueprint:
       selector:
         entity:
           filter: {integration: home_connect, domain: binary_sensor}
-    programme_duration:
-      name: Délai avant la fin (durée avant démarrage)
-      description: "Quand aucun délai Bosch n’est réglé, utiliser le champ du programme sélectionné. Laisser vide pour utiliser la durée manuelle."
-      default: number.lave_linge_delai_avant_la_fin
-      selector:
-        entity:
-          filter: {integration: home_connect, domain: number}
     grid_import:
       name: Puissance importée gPlugK Pi (kW)
       selector:
@@ -63,34 +56,22 @@ blueprint:
       default: 5
       selector:
         number: {min: 1, max: 30, step: 1, unit_of_measurement: min, mode: box}
-    expiry_minutes:
-      name: Expiration de la demande (minutes)
-      default: 240
-      selector:
-        number: {min: 10, max: 480, step: 5, unit_of_measurement: min, mode: box}
     simulate:
       name: Mode essai, sans démarrage réel
       default: true
       selector:
         boolean: {}
 fields:
-  strategy:
-    name: Mode de départ
-    required: true
-    default: solar_only
-    selector:
-      select:
-        options:
-          - {label: "Surplus uniquement", value: solar_only}
-          - {label: "Fin programmée (réseau autorisé si nécessaire)", value: deadline}
   finish_at:
     name: Fin souhaitée (date et heure locales)
-    description: Obligatoire en mode Fin programmée.
+    description: "Surplus prioritaire ; à l’heure limite, le réseau peut prendre le relais."
+    required: true
     selector:
       datetime: {}
   cycle_minutes:
-    name: Durée prévue du programme (minutes)
-    description: "Facultatif : renseigner pour remplacer la durée remontée par Home Connect, ou si celle-ci est indisponible."
+    name: Durée confirmée du programme (minutes)
+    description: "Vérifie cette durée dans Home Connect, sans programmer de délai Bosch. Exemple : 3 h 46 = 226 min."
+    required: true
     selector:
       number: {min: 1, max: 720, step: 1, unit_of_measurement: min, mode: box}
   margin_minutes:
@@ -108,16 +89,13 @@ sequence:
       connectivity_id: !input connected
       remote_start_id: !input remote_start
       remote_control_id: !input remote_control
-      duration_id: !input programme_duration
       pi_id: !input grid_import
       po_id: !input grid_export
       threshold_w: !input threshold
       dwell_minutes: !input stable_minutes
-      max_minutes: !input expiry_minutes
       dry_run: !input simulate
   - variables:
       prepared_program: "{{ states(selected_id) }}"
-      deadline_mode: "{{ (strategy | default('solar_only')) == 'deadline' }}"
       armed_at: "{{ as_timestamp(now()) }}"
       finish_ts: >-
         {% set d = as_datetime(finish_at | default(''), none) %}
@@ -125,44 +103,29 @@ sequence:
           {% set local = d.replace(tzinfo=now().tzinfo) %}
           {{ as_timestamp(local, 0) if local.replace(fold=0).utcoffset() == local.replace(fold=1).utcoffset() else 0 }}
         {% else %}{{ as_timestamp(d, 0) if d is not none else 0 }}{% endif %}
-      manual_given: "{{ cycle_minutes is defined and cycle_minutes is not none and cycle_minutes != '' }}"
-      manual_minutes: "{{ cycle_minutes | default(0) | int(0) }}"
-      auto_seconds: &fresh_washer_duration >-
-        {% set a = states[duration_id] if duration_id else none %}
-        {% set b = states[selected_id] %}
-        {% set reported = as_timestamp(a.last_reported | default(none), none) %}
-        {% set selected = as_timestamp(b.last_changed | default(none), none) %}
-        {% set value = (states(duration_id) | float(none)) if duration_id else none %}
-        {{ (value | round(0, 'ceil') | int) if
-           duration_id.startswith('number.') and device_id(duration_id) == appliance_id
-           and state_attr(duration_id, 'unit_of_measurement') == 's'
-           and reported is not none and selected is not none
-           and selected <= reported <= as_timestamp(now())
-           and value is not none and 1 <= value <= 43200 else 0 }}
+      manual_minutes: "{{ cycle_minutes | default(0) | float(0) }}"
       margin: "{{ margin_minutes | default(15) | int(0) }}"
       stable_since: 0
   - variables:
-      cycle_seconds: "{{ 60 * (manual_minutes | int(0)) if manual_given else (auto_seconds | int(0)) }}"
-      duration_source: "{{ 'manual' if manual_given else 'home_connect' }}"
+      cycle_seconds: "{{ 60 * (manual_minutes | int(0)) }}"
   - variables:
       hard_start: "{{ (finish_ts | float(0)) - (cycle_seconds | int(0)) }}"
       start_by: "{{ (hard_start | float(0)) - 60 * (margin | int(0)) }}"
-      expires_at: "{{ (armed_at | float(0)) + 60 * (max_minutes | int(240)) }}"
   - if:
       - condition: template
-        value_template: "{{ deadline_mode and not (1 <= (cycle_seconds | int(0)) <= 43200) }}"
+        value_template: "{{ not (1 <= (manual_minutes | float(0)) <= 720 and (manual_minutes | float(0)) == (manual_minutes | int(0))) }}"
     then:
-      - stop: "Durée indisponible ou invalide : sélectionne le programme, attends la mise à jour de « Délai avant la fin » ou renseigne la durée manuellement."
+      - stop: "Durée indisponible ou invalide : confirme la durée du programme en minutes entières."
         error: true
   - if:
       - condition: template
         value_template: >-
-          {{ (strategy | default('solar_only')) not in ['solar_only', 'deadline']
-             or (deadline_mode and not (1 <= (margin | int(0)) <= 60
+          {{ (strategy | default('deadline')) != 'deadline'
+             or not (1 <= (margin | int(0)) <= 60
                  and (armed_at | float(0)) < (start_by | float(0))
-                 and 0 < (finish_ts | float(0)) - (armed_at | float(0)) <= 86400)) }}
+                 and 0 < (finish_ts | float(0)) - (armed_at | float(0)) <= 86400) }}
     then:
-      - stop: "Horaire impossible ou incomplet : choisis une fin dans les 24 h, avec assez de temps pour le cycle et la marge."
+      - stop: "Fin programmée obligatoire ; horaire impossible ou incomplet si la fin dépasse 24 h ou s’il manque du temps pour le cycle et la marge."
         error: true
   - alias: Vérifier les entités et la préparation du programme
     condition: template
@@ -182,7 +145,7 @@ sequence:
   - repeat:
       while:
         - condition: template
-          value_template: "{{ as_timestamp(now()) <= (hard_start | float(0)) if deadline_mode else as_timestamp(now()) < (expires_at | float(0)) }}"
+          value_template: "{{ as_timestamp(now()) <= (hard_start | float(0)) }}"
       sequence:
         - alias: Annuler si l’appareil n’est plus prêt ou si le programme change
           if:
@@ -193,17 +156,6 @@ sequence:
                    and is_state(remote_start_id, 'on') and is_state(remote_control_id, 'on')) }}
           then:
             - stop: "Demande annulée : programme modifié ou appareil non prêt."
-        - if:
-            - condition: template
-              value_template: "{{ deadline_mode and duration_source == 'home_connect' }}"
-          then:
-            - variables:
-                current_auto_seconds: *fresh_washer_duration
-            - if:
-                - condition: template
-                  value_template: "{{ (current_auto_seconds | int(0)) != (cycle_seconds | int(0)) }}"
-              then:
-                - stop: "Durée du programme modifiée ou indisponible : demande annulée. Vérifie le programme et autorise un nouveau départ."
         - variables:
             checked_at: "{{ as_timestamp(now()) }}"
             surplus_ok: &surplus_ok >-
@@ -223,7 +175,7 @@ sequence:
         - variables:
             stable_since: "{{ ((stable_since | float(0)) or checked_at) if surplus_ok else 0 }}"
         - variables:
-            grid_due: "{{ deadline_mode and (checked_at | float(0)) >= (start_by | float(0)) }}"
+            grid_due: "{{ (checked_at | float(0)) >= (start_by | float(0)) }}"
             solar_ready: >-
               {{ surplus_ok and (stable_since | float(0)) > 0
                  and ((checked_at | float(0)) - (stable_since | float(0))) >= (dwell_minutes | int(5))*60 }}
@@ -234,15 +186,14 @@ sequence:
             - alias: Dernier contrôle avant l’unique appel Home Connect
               condition: template
               value_template: >-
-                {{ ((as_timestamp(now()) <= (hard_start | float(0))) if deadline_mode
-                    else (as_timestamp(now()) < (expires_at | float(0))))
+                {{ as_timestamp(now()) <= (hard_start | float(0))
                    and states(selected_id) == prepared_program
                    and is_state(operation_id, 'ready') and is_state(connectivity_id, 'on')
                    and is_state(remote_start_id, 'on') and is_state(remote_control_id, 'on') }}
             - condition: or
               conditions:
                 - condition: template
-                  value_template: "{{ deadline_mode and as_timestamp(now()) >= (start_by | float(0)) }}"
+                  value_template: "{{ as_timestamp(now()) >= (start_by | float(0)) }}"
                 - condition: template
                   value_template: *surplus_ok
             - if:
@@ -250,17 +201,6 @@ sequence:
                   value_template: "{{ dry_run is not sameas false }}"
               then:
                 - stop: "{{ 'Simulation : départ à l’heure limite (réseau autorisé), aucune commande.' if grid_due else 'Simulation : départ au surplus, aucune commande.' }}"
-            - if:
-                - condition: template
-                  value_template: "{{ deadline_mode and duration_source == 'home_connect' }}"
-              then:
-                - variables:
-                    final_auto_seconds: *fresh_washer_duration
-                - if:
-                    - condition: template
-                      value_template: "{{ (final_auto_seconds | int(0)) != (cycle_seconds | int(0)) }}"
-                  then:
-                    - stop: "Durée modifiée avant le départ : aucun démarrage."
             - action: home_connect.start_selected_program
               data:
                 device_id: "{{ appliance_id }}"

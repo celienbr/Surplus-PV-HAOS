@@ -43,7 +43,7 @@ def replace_only_delay(actions):
 
 async def scenario(name, strategy, expect_at, *, dry=False, finish='2026-12-06 18:00:00',
                    pv=lambda seconds:'0.5', setup=None, hook=None, start=START, same=True,
-                   duration=None, duration_unit='s', age_seconds=0, manual=150, duration_same=True):
+                   duration=None, manual=150, legacy_inputs=False, expected_error=None):
     ts = start
     calls = []
     with TemporaryDirectory() as tmp:
@@ -63,11 +63,14 @@ async def scenario(name, strategy, expect_at, *, dry=False, finish='2026-12-06 1
         for k in ('selected','operation','connected','remote_start','remote_control','programme_duration'):
             domain, object_id = ENTITY_MAP[k].split('.')
             ent = er.async_get_or_create(domain, 'home_connect', object_id, suggested_object_id=object_id,
-                device_id=other if (k=='remote_start' and not same) or (k=='programme_duration' and not duration_same) else dev)
+                device_id=other if k=='remote_start' and not same else dev)
             assert ent.entity_id == ENTITY_MAP[k]
         b = Blueprint(load_yaml_dict(FILE),expected_domain='script',schema=BLUEPRINT_SCHEMA)
+        definitions={k:v for k,v in ENTITY_MAP.items() if k!='programme_duration'}
+        if legacy_inputs:
+            definitions.update(programme_duration=ENTITY_MAP['programme_duration'],expiry_minutes=10)
         inst = BlueprintInputs(b, {'use_blueprint': {'path':FILE.name,
-            'input':{**ENTITY_MAP,'appliance':dev,'stable_minutes':1,'expiry_minutes':10,'simulate':dry}}})
+            'input':{**definitions,'appliance':dev,'stable_minutes':1,'simulate':dry}}})
         inst.validate()
         conf = inst.async_substitute()
         replace_only_delay(conf['sequence'])
@@ -97,7 +100,7 @@ async def scenario(name, strategy, expect_at, *, dry=False, finish='2026-12-06 1
                 hass.states.async_set(ENTITY_MAP[key],val,timestamp=ts.timestamp())
             if duration is not None:
                 hass.states.async_set(ENTITY_MAP['programme_duration'],str(duration),
-                    {'unit_of_measurement':duration_unit},timestamp=ts.timestamp()-age_seconds)
+                    {'unit_of_measurement':'s'},timestamp=ts.timestamp())
             if setup:
                 setup(hass)
             sample()
@@ -106,12 +109,14 @@ async def scenario(name, strategy, expect_at, *, dry=False, finish='2026-12-06 1
             script = Script(hass,parsed['sequence'],'Offline washer test','script',
                             script_mode='single')
             try:
-                fields={'strategy':strategy,'finish_at':finish,'margin_minutes':15,'dry_run':False,'appliance_id':'wrong'}
+                fields={'finish_at':finish,'margin_minutes':15,'dry_run':False,'appliance_id':'wrong'}
+                if strategy is not None:
+                    fields['strategy']=strategy
                 if manual is not None:
                     fields['cycle_minutes']=manual
                 await script.async_run(fields, context=Context())
             except Exception as exc:
-                if not (name in {'too late','ambiguous time'} and 'Horaire impossible' in str(exc)) and not (name.startswith('invalid duration') and 'Durée indisponible' in str(exc)):
+                if expected_error is None or expected_error not in str(exc):
                     raise
             assert calls == expect_at,(name,calls,expect_at)
             await hass.async_block_till_done()
@@ -119,32 +124,31 @@ async def scenario(name, strategy, expect_at, *, dry=False, finish='2026-12-06 1
 
 
 async def main():
-    await scenario('stable surplus','solar_only',[60],pv=lambda _:'2.7')
-    await scenario('surplus before deadline','deadline',[60],pv=lambda _:'2.7')
-    await scenario('grid fallback at 15:15','deadline',[130])
-    await scenario('meter unavailable at cutoff','deadline',[130],pv=lambda _:'unavailable')
-    await scenario('dry run at cutoff','deadline',[],dry=True)
-    await scenario('dry run on surplus','solar_only',[],dry=True,pv=lambda _:'2.7')
-    await scenario('solar only never falls back','solar_only',[])
-    await scenario('stale gPlugK prevents solar start','solar_only',[],pv=lambda t:'2.7' if t==0 else None)
-    await scenario('stability resets after gap','solar_only',[100],pv=lambda t:'2.7' if t!=30 else 'unavailable')
-    await scenario('revoked remote authorization','deadline',[],hook=lambda h,t:h.states.async_set(ENTITY_MAP['remote_start'],'off') if t==120 else None)
-    await scenario('selected programme changed','deadline',[],hook=lambda h,t:h.states.async_set(ENTITY_MAP['selected'],'wool') if t==120 else None)
-    await scenario('wrong appliance','deadline',[],same=False)
-    await scenario('already running','deadline',[],setup=lambda h:h.states.async_set(ENTITY_MAP['operation'],'run'))
-    await scenario('too late','deadline',[],finish='2026-12-06 17:00:00')
+    await scenario('surplus before deadline',None,[60],pv=lambda _:'2.7')
+    await scenario('grid fallback at 15:15',None,[130])
+    await scenario('meter unavailable at cutoff',None,[130],pv=lambda _:'unavailable')
+    await scenario('dry run at cutoff',None,[],dry=True)
+    await scenario('dry run on surplus',None,[],dry=True,pv=lambda _:'2.7')
+    await scenario('legacy solar-only refuses grid authorization','solar_only',[],pv=lambda _:'2.7',
+                   expected_error='Fin programmée obligatoire')
+    await scenario('legacy deadline continues', 'deadline', [130], legacy_inputs=True)
+    await scenario('stale meter prevents solar start but not grid fallback',None,[130],pv=lambda t:'2.7' if t==0 else None)
+    await scenario('stability resets after gap',None,[100],pv=lambda t:'2.7' if t!=30 else 'unavailable')
+    await scenario('revoked remote authorization',None,[],hook=lambda h,t:h.states.async_set(ENTITY_MAP['remote_start'],'off') if t==120 else None)
+    await scenario('selected programme changed',None,[],hook=lambda h,t:h.states.async_set(ENTITY_MAP['selected'],'wool') if t==120 else None)
+    await scenario('wrong appliance',None,[],same=False)
+    await scenario('already running',None,[],setup=lambda h:h.states.async_set(ENTITY_MAP['operation'],'run'))
+    await scenario('too late',None,[],finish='2026-12-06 17:00:00',expected_error='Fin programmée obligatoire')
+    await scenario('missing date cannot arm',None,[],finish='',expected_error='Fin programmée obligatoire')
     early=START.replace(hour=13,minute=56,second=50)
-    await scenario('automatic 13560 sec, fallback at 13:59','deadline',[130],manual=None,duration=13560,start=early)
-    await scenario('explicit manual duration takes priority','deadline',[130],duration=13560)
-    await scenario('invalid duration missing','deadline',[],manual=None)
-    await scenario('invalid duration zero','deadline',[],manual=None,duration=0,start=early)
-    await scenario('invalid duration wrong unit','deadline',[],manual=None,duration=226,duration_unit='min',start=early)
-    await scenario('invalid duration stale programme','deadline',[],manual=None,duration=13560,age_seconds=1,start=early)
-    await scenario('invalid duration wrong appliance','deadline',[],manual=None,duration=13560,duration_same=False,start=early)
-    await scenario('duration changed while waiting','deadline',[],manual=None,duration=13560,start=early,
-                   hook=lambda h,t:h.states.async_set(ENTITY_MAP['programme_duration'],'13800',{'unit_of_measurement':'s'},timestamp=early.timestamp()+t) if t==120 else None)
-    await scenario('ambiguous time','deadline',[],finish='2026-10-25 02:30:00',
-                   start=datetime(2026,10,24,20,0,tzinfo=ZoneInfo('Europe/Zurich')))
+    await scenario('manual 226 min, fallback at 13:59',None,[130],manual=226,duration=12000,start=early)
+    await scenario('a fresh number is not a confirmed duration',None,[],manual=None,duration=13560,start=early,
+                   expected_error='Durée indisponible')
+    await scenario('fractional duration rejected',None,[],manual=150.4,expected_error='Durée indisponible')
+    await scenario('zero duration rejected',None,[],manual=0,expected_error='Durée indisponible')
+    await scenario('ambiguous time',None,[],finish='2026-10-25 02:30:00',
+                   start=datetime(2026,10,24,20,0,tzinfo=ZoneInfo('Europe/Zurich')),
+                   expected_error='Fin programmée obligatoire')
 
 
 if __name__=='__main__':

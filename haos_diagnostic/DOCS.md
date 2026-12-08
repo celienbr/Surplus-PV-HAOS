@@ -1,3 +1,11 @@
+## Alpha.67 : index cumulés gPlugK et fin de lavage
+
+Le bilan daté peut utiliser `sensor.gplugk_z_eo` (injection) et, pour le diagnostic, `sensor.gplugk_z_ei` (import). Il faut les entités Pi/Po gPlugK par défaut, un compteur journalier de production Solarman, et une topologie PV déjà confirmée. `gplugk_energy_index_unit: auto` (par défaut) ne reconnaît que les unités HA Wh/kWh. Si HA n’indique aucune unité, n’utiliser la valeur `Wh` ou `kWh` qu’après vérification de l’unité réelle auprès du compteur. Ne rien changer en cas de doute : l’estimation par puissances reste la solution de secours. Les index ne modifient ni la régulation ni la ventilation par appareil lorsque l’origine est inconnue.
+
+Le calcul nécessite un index valide à minuit (ou des valeurs égales qui l’encadrent) et une fin de période commune, avant ou à l’heure de gel. Les bilans déjà figés gardent leur contenu. L’import réseau au compteur du site ne représente pas l’import propre au boiler.
+
+La carte lave-linge est un aperçu en lecture seule. Pour autoriser un départ réel, réimporter le [blueprint et suivre son guide](https://github.com/celienbr/Surplus-PV-HAOS/tree/main/haos_diagnostic/blueprints), choisir une fin et confirmer la durée dans le script Home Assistant. Tester d’abord en Mode essai. La mise à jour de l’extension seule ne remplace pas le script ni ne lance de lavage. Aucun délai Bosch n’est utilisé.
+
 ## Alpha.66 : lecture de la barre unique
 
 Dans Accueil, « Par jour » donne le bilan daté ; « Maintenant » donne la répartition instantanée, indépendamment du jour choisi. Le compteur Solarman est distinct du total couvert par la barre. La ventilation historique prend les périodes validées par le journal d’attribution lorsqu’elles existent ; les périodes restantes utilisables donnent seulement le site et l’injection. Une même période n’est jamais comptée deux fois. Pas de reprise des archives déjà figées. Pour le boiler, en cas de données partielles, la barre par origine couvre seulement l’énergie attribuable ; la demande estimée peut être supérieure et ne mesure pas l’énergie livrée. Le script lave-linge n’a pas changé.

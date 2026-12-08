@@ -25,9 +25,20 @@
 <div id="detailled-pages"><div id="pilotage">
 <section class="boiler-home-entry" aria-label="Boiler : puissance et commande manuelle"><div class="boiler-home-heading"><div><strong>Boiler</strong><span id="home-boiler-mode">Mode en attente…</span></div><strong id="home-boiler-temperature">— °C</strong><span id="home-boiler-comfort">Confort : chargement…</span></div><div class="home-boiler-gauge"><div class="home-boiler-gauge-head"><label for="home-boiler-power" id="home-boiler-power-label">Puissance demandée</label><output id="home-boiler-power-value" for="home-boiler-power">—</output></div><input id="home-boiler-power" type="range" min="0" max="100" step="1" value="0" disabled aria-describedby="home-boiler-power-hint" style="--home-level:0%"><div class="home-boiler-gauge-scale" aria-hidden="true"><span>0 %</span><span>25</span><span>50</span><span>75</span><span>100 %</span></div><p id="home-boiler-power-hint" class="home-boiler-power-hint">Lecture de la commande…</p><p id="home-boiler-command-result" role="status" aria-live="polite"></p></div><section class="comfort-energy" aria-label="Énergie de confort"><p id="energy-snapshot-status" class="energy-coverage-status" role="status"></p><div class="comfort-energy-title"><strong>Énergie de confort</strong><span class="diagnostic-only">Estimations</span></div><div class="comfort-energy-summary"><div><strong id="ce-remaining">—</strong><span id="ce-remaining-label">à fournir</span></div><div>Objectif <b id="ce-reference">—</b><br><span id="ce-provided-label">Déjà fournis</span> <b id="ce-provided">—</b></div></div><p id="ce-status" class="energy-coverage-status" role="status"></p><p id="ce-status-detail" class="energy-coverage-status diagnostic-only"></p><div id="ce-bar" class="comfort-energy-bar" aria-label="Énergie estimée en kWh"></div><div id="ce-legend" class="comfort-energy-legend"></div><p id="ce-note" class="diagnostic-only">Chargement des estimations…</p></section></section>
 <section class="boiler-home-entry washer-card" id="lave-linge" aria-labelledby="washer-title" hidden>
- <div class="washer-heading"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="2.5" width="16" height="19" rx="2"/><path d="M4 7h16m-13-2h1m2 0h1"/><circle cx="12" cy="14" r="4.2"/><path d="M8 14q2.3-2 4 0t4 0"/></svg><div><h3 id="washer-title">Lave-linge</h3><span>Home Connect · lecture seule</span></div><strong id="washer-status" role="status">En attente…</strong></div>
- <dl class="washer-data" id="washer-details" hidden>
-   <div><dt>Programme sélectionné</dt><dd id="washer-selected">—</dd></div>
+ <div class="washer-heading"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="2.5" width="16" height="19" rx="2"/><path d="M4 7h16m-13-2h1m2 0h1"/><circle cx="12" cy="14" r="4.2"/><path d="M8 14q2.3-2 4 0t4 0"/></svg><div><h3 id="washer-title">Lave-linge</h3><span class="diagnostic-only">Home Connect · aperçu seulement</span></div><strong id="washer-status" role="status">En attente…</strong></div>
+ <div id="washer-plan" hidden>
+   <p class="washer-note">Programme sélectionné : <strong id="washer-selected">—</strong> · <span id="washer-duration">Durée indisponible</span></p>
+   <p class="washer-note diagnostic-only" id="washer-duration-source"></p>
+   <div class="washer-setup">
+     <label>Fin souhaitée <input id="washer-target" type="datetime-local"></label>
+     <label>Durée confirmée (min) <input id="washer-minutes" type="number" min="1" max="720" step="1" inputmode="numeric"></label>
+   </div>
+   <p class="washer-note">Dernier départ estimé : <output id="washer-deadline">—</output></p>
+   <p class="washer-note" id="washer-plan-note" role="status"></p>
+   <p class="washer-note">Aperçu uniquement. Armer dans le script « Lave-linge : départ solaire » de Home Assistant.</p>
+   <p class="washer-note diagnostic-only">Départ limite = fin souhaitée − durée confirmée − 15 min (marge par défaut). Heure locale de cet écran ; utiliser le même fuseau et la même marge dans Home Assistant.</p>
+ </div>
+ <dl class="washer-data diagnostic-only" id="washer-details" hidden>
    <div><dt>Programme actif</dt><dd id="washer-active">—</dd></div>
    <div><dt>Alimentation</dt><dd id="washer-power">—</dd></div>
    <div><dt>Progression</dt><dd id="washer-percent">—</dd></div>
@@ -35,7 +46,7 @@
  </dl>
  <progress id="washer-progress" aria-label="Progression du programme" max="100" hidden></progress>
  <p id="washer-note" class="washer-note" hidden></p>
- <p class="washer-note">Pour programmer la fin ou attendre le surplus, utilise le script « Lave-linge : départ solaire » dans Home Assistant.</p>
+
 </section>
 
 

@@ -34,6 +34,7 @@ from .comfort_energy import ZONE, daily_requested_estimate, daily_partial_reques
 from .display_estimates import indicative_display
 from .interval_display_energy import daily_interval_estimate
 from .pv_actual import PVAcquisition, read_observation
+from .grid_indices import daily_counter_bars, enabled as grid_indices_enabled, observation as index_observation, SENSORS as GRID_INDICES
 from .energy_balance import DailyEnergyBalance, synchronized_sample
 from .daily_comfort_goal import DailyComfortGoal, DailyEnergySnapshots
 from .gp8600 import make_dac, number
@@ -235,6 +236,9 @@ def parse_options(source: dict) -> dict:
                 not all(c.isalnum() or c in '._' for c in entity))):
             raise ValueError('Invalid PV sensor ID: ' + key)
         options[key] = entity
+    options['gplugk_energy_index_unit'] = source.get('gplugk_energy_index_unit', 'auto')
+    if options['gplugk_energy_index_unit'] not in ('auto', 'Wh', 'kWh'):
+        raise ValueError('Invalid gPlugK index unit')
     options['pv_actual_max_age_seconds']=int(source.get('pv_actual_max_age_seconds',120))
     options['pv_actual_sample_seconds']=int(source.get('pv_actual_sample_seconds',60))
     options['pv_self_consumption_topology_verified']=source.get('pv_self_consumption_topology_verified',False)
@@ -2090,6 +2094,28 @@ class Diagnostic:
         except (sqlite3.Error, OSError, ValueError):
             LOG.exception('Objectif quotidien de confort indisponible')
 
+    def poll_grid_indices(self):
+        """The optional display worker must not delay power or comfort sampling."""
+        history = self.pv_actual.history
+        if self.client is None or history is None or not history.exists or not grid_indices_enabled(self.options):
+            return
+        observed = []
+        for kind, entity in GRID_INDICES.items():
+            try:
+                state = self.client.get_state(entity)
+                item = index_observation(kind, state, datetime.now(timezone.utc),
+                                         self.options['gplugk_energy_index_unit'],
+                                         min(180, self.options['pv_actual_max_age_seconds']))
+                if item is not None:
+                    observed.append(item)
+            except (OSError, ValueError, RuntimeError, TypeError):
+                continue
+        if observed:
+            try:
+                history.record(observed)
+            except (OSError, ValueError, sqlite3.Error):
+                LOG.warning('Index réseau non archivés')
+
     def capture_daily_energy(self, now=None):
         snapshots = self.energy_snapshots
         if snapshots is None:
@@ -2178,6 +2204,13 @@ def comfort_bar_data(diag, now, water, options, *, for_snapshot=False):
                 interval_estimate = daily_interval_estimate(diag.history_store, now, pv_entity)
             except (sqlite3.Error, OSError, ValueError, TypeError, KeyError):
                 LOG.warning('Historique synchronisé indicatif indisponible')
+    if diag.history_store and grid_indices_enabled(options):
+        try:
+            counters = daily_counter_bars(diag.history_store, now, options)
+            if counters is not None:
+                data['counter_pv'] = counters
+        except (sqlite3.Error, OSError, ValueError, TypeError, KeyError):
+            LOG.warning('Bilan par index réseau indisponible')
     if interval_estimate and interval_estimate.get('site_pv'):
         data['site_pv'] = interval_estimate['site_pv']
     if interval_estimate and interval_estimate.get('unified_pv'):
@@ -2631,6 +2664,12 @@ def main():
             stop.wait(diag.options['pv_actual_sample_seconds'])
     pv_worker = Thread(target=pv_loop, daemon=True)
     pv_worker.start()
+    if grid_indices_enabled(diag.options) and client is not None:
+        def grid_index_loop():
+            while not stop.is_set():
+                diag.poll_grid_indices()
+                stop.wait(diag.options['pv_actual_sample_seconds'])
+        Thread(target=grid_index_loop, daemon=True, name='spv-grid-indices').start()
     # The watchdog autostart setting also applies to ARRET / no saved mode.
     # Physical-mode restoration starts it separately after its zero checks.
     diag.autostart_idle_heartbeat()

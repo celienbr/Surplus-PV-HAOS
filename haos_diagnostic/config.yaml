@@ -1,6 +1,6 @@
 name: "Surplus PV"
 slug: "surplus_pv_diagnostic"
-version: "1.0.0-alpha.66"
+version: "1.0.0-alpha.67"
 description: "Gestion du surplus photovoltaïque et du chauffe-eau"
 url: "https://github.com/celienbr/Surplus-PV-HAOS"
 arch:
@@ -27,6 +27,7 @@ backup_exclude:
   - "surplus_pv_telemetry/*"
 options:
   washer_entity_prefix: ""
+  gplugk_energy_index_unit: auto
   telemetry_preview: false
   telemetry_export: false
   telemetry_private_actions_off_verified: false
@@ -82,6 +83,7 @@ options:
   pac_cop_change_per_c: 0.1
 schema:
   washer_entity_prefix: str
+  gplugk_energy_index_unit: "list(auto|Wh|kWh)"
   telemetry_preview: bool
   telemetry_export: bool
   telemetry_private_actions_off_verified: bool
