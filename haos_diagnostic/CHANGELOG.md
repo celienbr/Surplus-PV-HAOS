@@ -1,3 +1,8 @@
+# 1.0.0-alpha.70 — bilans et périmètres
+
+- Distingue les périodes qualifiées du total indépendant et du bilan PV du site.
+- Préserve les archives existantes et les données non attribuées.
+
 # Alpha.69 : numéro compatible et visible dans Accueil
 
 - #119 : numéro ordonné après Alpha.67 par AwesomeVersion. Le numéro installé est affiché dans Accueil, y compris en mode normal.

@@ -166,6 +166,28 @@ async function run() {
   assert.match(independent.labels('ce-legend').join(' '),/Solaire \(PV\) : 0,9 kWh/);
   assert.match(independent.labels('pv-home-legend').join(' '),/Vers le boiler : 0,9 kWh/);
   assert.equal(independent.el('ce-bar').children[0].style.width,'90%');
+  const terrain = {production_kwh:1.1,production_through:'2026-12-09T14:50:00Z',
+    boiler_total:{kwh:6.7,seconds:10000,elapsed_seconds:57000,status:'ACK_EXPIRED',
+      source_seconds:{estimated:10000},through:'2026-12-09T14:41:35Z'},
+    boiler_attribution:{subset_of_boiler_total:true,seconds:540,total_kwh:.014,boiler_kwh:.014,
+      grid_kwh:0,unknown_kwh:0,other_kwh:.030,export_kwh:.018,through:'2026-12-09T14:41:35Z'}};
+  const field = await render(terrain);
+  assert.equal(field.el('pv-home-total').textContent,'1,1 kWh');
+  assert.match(field.el('pv-home-status').textContent,/Bilan partiel : 62 Wh/);
+  assert.match(field.labels('ce-legend').join(' '),/Origine non attribuée : 6,7 kWh/);
+  assert.match(field.el('ce-status').textContent,/import attribué uniquement sur cette période/);
+  assert.ok(Math.abs(parseFloat(field.el('ce-bar').children[0].style.width) - .014/6.7*100) < 1e-9);
+  const network = await render({...terrain,boiler_attribution:{...terrain.boiler_attribution,
+    total_kwh:.214,grid_kwh:.2}});
+  assert.match(network.labels('ce-legend').join(' '),/Import réseau attribué : 0,2 kWh/);
+  const countedIndependent = await render({...terrain,counter_pv:{seconds:10000,production_kwh:1.1,export_kwh:.4}});
+  assert.match(countedIndependent.el('pv-home-status').textContent,/Index réseau.*distinct/);
+  assert.match(countedIndependent.labels('pv-home-legend').join(' '),/Autoconsommation non attribuée : 0,7 kWh/);
+  assert.doesNotMatch(countedIndependent.labels('pv-home-legend').join(' '),/Vers le boiler : 14 Wh/);
+  const oldIndependent = await render({...terrain,boiler_attribution:{...terrain.boiler_attribution,
+    subset_of_boiler_total:undefined}});
+  assert.match(oldIndependent.el('ce-status').textContent,/Périmètre distinct/);
+  assert.equal(oldIndependent.el('ce-bar').children[0].style.width,'100%');
   const zero = await render({ ...partial, boiler_total:{kwh:0,seconds:10,status:'ZERO_CONFIRMED'},
     boiler_attribution:null });
   assert.equal(zero.el('ce-provided').textContent,'0 Wh');

@@ -349,6 +349,6 @@ def attribution(windows, qualified):
             other += o
             export += x
             through = cursor = end
-    return dict(seconds=seconds, through=through.isoformat() if through else None,
+    return dict(subset_of_boiler_total=True, seconds=seconds, through=through.isoformat() if through else None,
                 boiler_kwh=solar, grid_kwh=grid, other_kwh=other, export_kwh=export,
                 total_kwh=total, unknown_kwh=max(0., total - solar - grid)) if seconds else None

@@ -133,6 +133,22 @@ with ingress_fixture() as (base, fixture), sync_playwright() as playwright:
             expect(page.locator('#washer-details')).to_be_hidden()
             page.get_by_role('link', name='Profil 48 h', exact=True).click()
             expect(page.locator('#profil')).to_have_attribute('open','')
+            # Real dashboard over the same Ingress handler, with the field values.
+            terrain = {'production_kwh':1.1, 'production_through':'2026-12-09T14:50:00Z',
+                'boiler_total':{'kwh':6.7,'seconds':10000,'elapsed_seconds':57000,
+                    'status':'ACK_EXPIRED','source_seconds':{'estimated':10000},
+                    'through':'2026-12-09T14:41:35Z'},
+                'boiler_attribution':{'subset_of_boiler_total':True,'seconds':540,
+                    'total_kwh':.014,'boiler_kwh':.014,'grid_kwh':0,'unknown_kwh':0,
+                    'other_kwh':.030,'export_kwh':.018,'through':'2026-12-09T14:41:35Z'}}
+            page.route(base+'api/comfort-energy', lambda route: route.fulfill(json={
+                'local_day':TODAY,'energy_snapshot':{'day':TODAY,'captured_at':TODAY+'T15:48:00Z','data':terrain}}))
+            page.goto(base, wait_until='domcontentloaded')
+            expect(page.locator('#pv-home-total')).to_have_text('1,1 kWh')
+            expect(page.locator('#pv-home-status')).to_contain_text('Bilan partiel : 62 Wh')
+            expect(page.locator('#ce-provided')).to_contain_text('6,7 kWh')
+            expect(page.locator('#ce-status')).to_contain_text('import attribué uniquement sur cette période')
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
             print(f'HTTP/Chromium {width}px : parcours, état, couleurs, archives, direct et commandes intactes')
         finally:
             chromium.close()

@@ -402,13 +402,23 @@
     el('ce-provided-label').textContent = estimated ?
       (total.source_seconds?.measured > 0 ? 'Énergie intégrée · mesure et estimation DAC' : 'Énergie estimée (DAC)') :
       'Énergie intégrée · mesure dédiée';
+    // Only current ledgers explicitly prove that the attributed windows are
+    // included in the independent total. Older snapshots remain separate.
+    const included = allocation?.subset_of_boiler_total === true &&
+      [total.kwh, total.seconds, allocation.total_kwh, allocation.seconds,
+       solar, allocation.grid_kwh, allocation.unknown_kwh].every(v => valid(v) && v >= 0) &&
+      allocation.seconds <= total.seconds + 1e-6 &&
+      Math.abs(solar + allocation.grid_kwh + allocation.unknown_kwh - allocation.total_kwh) < 1e-6 &&
+      allocation.total_kwh <= total.kwh + 1e-6;
+    const unknown = included ? Math.max(0, total.kwh - solar - allocation.grid_kwh) : allocation?.unknown_kwh;
     draw(el('ce-bar'), el('ce-legend'), [
       ['pv','Solaire (PV)',solar], ['grid','Import réseau attribué',allocation?.grid_kwh],
-      ['unknown','Origine non attribuée',allocation?.unknown_kwh]
-    ], allocation?.total_kwh);
+      ['unknown','Origine non attribuée',unknown]
+    ], included ? total.kwh : allocation?.total_kwh);
     if (el('ce-status')) el('ce-status').textContent = allocation ?
-      'Origine sur ' + indicativeDuration(allocation.seconds) + ' · jusqu’à ' + when(allocation.through) :
-      'Répartition indisponible';
+      (included ? 'Origine qualifiée sur ' : 'Périmètre distinct : origine sur ') +
+      indicativeDuration(allocation.seconds) + ' · jusqu’à ' + when(allocation.through) +
+      ' · import attribué uniquement sur cette période' : 'Répartition indisponible';
     if (el('ce-status-detail')) el('ce-status-detail').textContent = [
       totalStatus[total.status], continuityStatus[total.continuity],
       total.meter_status && !['OK','UNCONFIGURED'].includes(total.meter_status) ?
@@ -425,14 +435,20 @@
     el('pv-home-total').textContent = valid(production) ? kwh(production) : '—';
     const site = data.site_pv;
     const index = data.counter_pv;
-    const byIndex = !allocation && valid(index?.production_kwh) && valid(index?.export_kwh) &&
+    const byIndex = valid(index?.production_kwh) && valid(index?.export_kwh) &&
       index.export_kwh <= index.production_kwh && valid(index.seconds) && index.seconds > 0 &&
-      (!valid(site?.seconds) || site.seconds <= index.seconds);
-    const self = allocation ? solar + allocation.other_kwh :
-      byIndex ? index.production_kwh - index.export_kwh : site?.self_kwh;
-    const exported = allocation ? allocation.export_kwh : byIndex ? index.export_kwh : site?.export_kwh;
-    const covered = allocation || byIndex || site;
-    const parts = allocation ? [
+      (!valid(site?.seconds) || site.seconds <= index.seconds) &&
+      (!valid(allocation?.seconds) || allocation.seconds <= index.seconds);
+    const validSite = valid(site?.seconds) && site.seconds > 0 &&
+      valid(site.self_kwh) && valid(site.export_kwh) &&
+      (!valid(allocation?.seconds) || allocation.seconds <= site.seconds);
+    // An independent allocation does not establish inclusion in either site
+    // series. Keep it separate instead of subtracting incomparable windows.
+    const self = byIndex ? index.production_kwh - index.export_kwh :
+      validSite ? site.self_kwh : allocation ? solar + allocation.other_kwh : null;
+    const exported = byIndex ? index.export_kwh : validSite ? site.export_kwh : allocation?.export_kwh;
+    const covered = byIndex ? index : validSite ? site : allocation;
+    const parts = !byIndex && !validSite && allocation ? [
       ['pv','Vers le boiler',solar], ['house','Autres usages attribués',allocation.other_kwh],
       ['pv-grid','Injection réseau',exported]
     ] : [
@@ -441,9 +457,11 @@
     ];
     draw(el('pv-home-bar'), el('pv-home-legend'), parts, valid(self) && valid(exported) ? self + exported : null);
     if (el('pv-home-self')) el('pv-home-self').textContent =
-      valid(self) ? 'Autoconsommation : ' + kwh(self) : '';
-    el('pv-home-status').textContent = allocation ? 'Origine jusqu’à ' + when(allocation.through) :
-      byIndex ? 'Index réseau · répartition du boiler indisponible' : 'Répartition du boiler indisponible';
+      valid(self) ? 'Autoconsommation sur la période affichée : ' + kwh(self) : '';
+    el('pv-home-status').textContent = byIndex ? 'Index réseau jusqu’à ' + when(index.through) + ' · périmètre distinct de l’origine boiler' :
+      validSite ? 'Série partielle : ' + kwh(self + exported) + ' · périmètre distinct de l’origine boiler' : allocation ?
+      'Bilan partiel : ' + kwh(self + exported) + ' sur les périodes qualifiées · jusqu’à ' + when(allocation.through) :
+      'Répartition indisponible';
     if (el('pv-home-status-detail')) el('pv-home-status-detail').textContent =
       indicativeDuration(covered?.seconds) || '';
     el('pv-home-note').textContent = data.production_through ?
