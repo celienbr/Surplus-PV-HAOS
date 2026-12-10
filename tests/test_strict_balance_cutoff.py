@@ -32,12 +32,12 @@ class StrictCutoff(TestCase):
         return self.midnight + timedelta(seconds=second)
 
     def record(self, second, received, watts=1800, *, grid_seen=None, meter_seen=None,
-               process=None, unknown=None, queued=True, estimate_seen=None, boiler_w=0):
+               process=None, unknown=None, queued=True, estimate_seen=None, boiler_w=0, import_w=0):
         at = self.time(second)
         channel = dict(kw=0, health='FRESH', reported_at=at.isoformat())
-        grid = dict(status='OK', meter_w=0, measurement_coverage='TWO_RECENT',
+        grid = dict(status='OK', meter_w=import_w, measurement_coverage='TWO_RECENT',
                     updated_at=self.time(second if grid_seen is None else grid_seen).isoformat(),
-                    meter_age_s=0, balance_grid_epoch=1, sensors={'pi': channel, 'po': channel})
+                    meter_age_s=0, balance_grid_epoch=1, sensors={'pi': dict(channel, kw=import_w/1000), 'po': channel})
         sensor = dict(at=at.isoformat(), valid_until=self.time(second+60).isoformat(), status='OK')
         pv = dict(sensor, value=watts, observed_at=self.time(received).isoformat())
         meter = dict(sensor, value=boiler_w, observed_at=self.time(second if meter_seen is None else meter_seen).isoformat())
@@ -64,6 +64,28 @@ class StrictCutoff(TestCase):
     def frozen(self, second):
         return comfort_bar_data(self.diag, self.midnight + timedelta(seconds=second), None,
                                 self.options, for_snapshot=True)
+
+    def test_import_before_freeze_after_last_reported_coverage(self):
+        # Seconds since local midnight in December (Europe/Zurich).
+        before, freeze = 14*3600, 16*3600 + 13*60
+        self.diag.boiler_energy = BoilerEnergy(self.store)
+        for start, qualified in ((before, True), (before+120, False), (freeze+60, True)):
+            for second in (start, start+10):
+                at = self.time(second)
+                self.record(second, second, watts=0, import_w=600, boiler_w=600,
+                            unknown=None if qualified else 'meter')
+                self.diag.boiler_energy.observe(Reading(at, 'METER_CONFIRMED', 'measured', 600,
+                                                        ('sensor.boiler', 'W'), ttl=60), at, 'OK')
+        for cutoff, duration in ((freeze, 10), (freeze+70, 20)):
+            result = self.frozen(cutoff)
+            share = result['boiler_attribution']
+            self.assertEqual(share['seconds'], duration)
+            self.assertAlmostEqual(share['grid_kwh'], duration*600/3600000)
+            self.assertEqual(share['boiler_kwh'], 0)
+            self.assertGreater(result['boiler_total']['kwh'], share['total_kwh'])
+        self.assertEqual(self.frozen(freeze)['boiler_attribution']['through'], self.time(before+10).isoformat())
+        self.options = dict(self.options, pv_self_consumption_topology_verified=False)
+        self.assertIsNone(self.frozen(freeze)['boiler_attribution'])
 
     def test_known_zero_at_exact_cutoff(self):
         self.record(0, 1, 0)

@@ -176,7 +176,22 @@
       indicativeReason[estimate.interval_status] || 'État de couverture non disponible.', splitNote]
       .filter(Boolean).join(' · ');
   };
-  let balanceDiagnosticCopy = null;
+  let liveDiagnostic = null;
+  const liveCopyButton = el('balance-diag-copy');
+  if (liveCopyButton) {
+    liveCopyButton.disabled = true;
+    liveCopyButton.addEventListener('click', () =>
+      copyDiagnostic(liveDiagnostic, 'Diagnostic en direct copié.'));
+  }
+  function liveDate(value) {
+    return typeof value === 'string' &&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(value) &&
+      Number.isFinite(Date.parse(value)) ? value : null;
+  }
+  function liveReason(value) {
+    return typeof value === 'string' && (value === 'INTERVAL_ACCEPTED' || Object.hasOwn(rejectLabels, value))
+      ? value : null;
+  }
   function renderBalanceDiagnostic(data) {
     if (!el('balance-diagnostic')) return;
     if (el('indicative-coverage-detail'))
@@ -184,6 +199,16 @@
     const snapshot = data.balance_diagnostic || {};
     const inputs = snapshot.inputs || {};
     const counts = data.balance_diagnostics_since_start || {};
+    liveDiagnostic = {
+      checked_at:liveDate(inputs.checked_at), balance_from:liveDate(data.balance_from),
+      balance_through:liveDate(data.balance_through),
+      last_event_at:liveDate(snapshot.last_event?.at), last_event_reason:liveReason(snapshot.last_event?.reason),
+      last_rejection_at:liveDate(snapshot.last_rejection?.at),
+      last_rejection_reason:liveReason(snapshot.last_rejection?.reason),
+      counts:Object.fromEntries(Object.entries(counts).filter(([reason, count]) =>
+        liveReason(reason) && Number.isSafeInteger(count) && count >= 0))
+    };
+    if (liveCopyButton) liveCopyButton.disabled = false;
     const totals = Object.entries(counts).filter(([key, count]) =>
       key !== 'INTERVAL_ACCEPTED' && Number.isSafeInteger(count) && count > 0)
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
@@ -325,27 +350,44 @@
       li.textContent = 'Aucun refus enregistré.';
       reasons.append(li);
     }
-    balanceDiagnosticCopy = {
-      checked_at:inputs.checked_at || null, balance_status:data.balance_status || null,
-      balance_covered_seconds:data.balance_covered_seconds ?? null,
-      balance_from:data.balance_from || null, balance_through:data.balance_through || null,
-      counts:counts, diagnostic:snapshot
-    };
-    el('balance-diag-copy').disabled = false;
   }
-  const balanceCopyButton = el('balance-diag-copy');
-  if (balanceCopyButton) {
-    balanceCopyButton.disabled = true;
-    balanceCopyButton.addEventListener('click', async () => {
-      const feedback = el('balance-diag-copy-result');
-      if (!balanceDiagnosticCopy) return;
-      try {
-        await navigator.clipboard.writeText(JSON.stringify(balanceDiagnosticCopy, null, 2));
-        feedback.textContent = 'Diagnostic copié. Aucun jeton de commande inclus.';
-      } catch (_) {
-        feedback.textContent = 'Copie refusée par le navigateur ; utiliser une capture du panneau.';
-      }
-    });
+  async function copyDiagnostic(report, success) {
+    if (!report) return;
+    const feedback = el('balance-diag-copy-result');
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(report, null, 2));
+      feedback.textContent = success;
+    } catch (_) {
+      feedback.textContent = 'Copie refusée par le navigateur ; utiliser une capture du panneau.';
+    }
+  }
+  function frozenDiagnostic(snapshot) {
+    if (!snapshot) return null;
+    const {data} = snapshot;
+    const amount = value => Number.isFinite(value) && value >= 0 ? value : null;
+    const time = value => typeof value === 'string' &&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? value : null;
+    const estimate = data.indicative_display || {};
+    const share = data.boiler_attribution || {};
+    return {
+      day: typeof snapshot.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(snapshot.day) ? snapshot.day : null,
+      captured_at:time(snapshot.captured_at), production_kwh:amount(data.production_kwh),
+      production_through:time(data.production_through),
+      interval_status:typeof estimate.interval_status === 'string' && Object.hasOwn(indicativeReason, estimate.interval_status) ? estimate.interval_status : null,
+      interval_seconds:amount(estimate.interval_seconds),
+      site_seconds:amount(data.site_pv?.seconds), site_self_kwh:amount(data.site_pv?.self_kwh),
+      site_export_kwh:amount(data.site_pv?.export_kwh),
+      boiler_total_kwh:amount(data.boiler_total?.kwh), boiler_pv_kwh:amount(share.boiler_kwh),
+      boiler_grid_kwh:amount(share.grid_kwh), boiler_qualified_seconds:amount(share.seconds),
+      boiler_qualified_through:time(share.through)
+    };
+  }
+  let displayedSnapshot = null;
+  const frozenCopyButton = el('balance-diag-copy-frozen');
+  if (frozenCopyButton) {
+    frozenCopyButton.disabled = true;
+    frozenCopyButton.addEventListener('click', () =>
+      copyDiagnostic(frozenDiagnostic(displayedSnapshot), 'Bilan figé du ' + displayedSnapshot?.day + ' copié.'));
   }
   const fits = segment => segment.classList.toggle('has-room',
     segment.clientWidth >= segment.firstChild.getBoundingClientRect().width + 8);
@@ -412,7 +454,7 @@
       allocation.total_kwh <= total.kwh + 1e-6;
     const unknown = included ? Math.max(0, total.kwh - solar - allocation.grid_kwh) : allocation?.unknown_kwh;
     draw(el('ce-bar'), el('ce-legend'), [
-      ['pv','Solaire (PV)',solar], ['grid','Import réseau attribué',allocation?.grid_kwh],
+      ['pv','Solaire (PV)',solar], ['grid','Import réseau attribué sur périodes qualifiées',allocation?.grid_kwh],
       ['unknown','Origine non attribuée',unknown]
     ], included ? total.kwh : allocation?.total_kwh);
     if (el('ce-status')) el('ce-status').textContent = allocation ?
@@ -448,11 +490,17 @@
       validSite ? site.self_kwh : allocation ? solar + allocation.other_kwh : null;
     const exported = byIndex ? index.export_kwh : validSite ? site.export_kwh : allocation?.export_kwh;
     const covered = byIndex ? index : validSite ? site : allocation;
+    const separate = el('pv-boiler-separate');
+    if (separate && (byIndex || validSite) && valid(solar)) {
+      separate.hidden = false;
+      separate.textContent = 'Vers le boiler · hors de la barre : ' + kwh(solar) +
+        ' · ' + indicativeDuration(allocation.seconds) + ' · jusqu’à ' + when(allocation.through);
+    }
     const parts = !byIndex && !validSite && allocation ? [
       ['pv','Vers le boiler',solar], ['house','Autres usages attribués',allocation.other_kwh],
       ['pv-grid','Injection réseau',exported]
     ] : [
-      ['pv','Vers le boiler',null], ['pv-local','Autoconsommation non attribuée',self],
+      ...((byIndex || validSite) && valid(solar) ? [] : [['pv','Vers le boiler',null]]), ['pv-local','Autoconsommation non attribuée',self],
       ['pv-grid','Injection réseau',exported]
     ];
     draw(el('pv-home-bar'), el('pv-home-legend'), parts, valid(self) && valid(exported) ? self + exported : null);
@@ -469,6 +517,8 @@
   }
 
   function render(data) {
+    const separate = el('pv-boiler-separate');
+    if (separate) { separate.hidden = true; separate.textContent = ''; }
     const dailyReached = data.daily_goal_reached === true;
     const remaining = dailyReached ? 0 : data.remaining_kwh;
     const indicative = data.indicative_display || {};
@@ -594,7 +644,9 @@
   let confirmedSnapshot = null;
   const dayInput = el('energy-day'), previous = el('energy-prev'), next = el('energy-next'),
     todayButton = el('energy-today'), stamp = el('energy-snapshot-status'), pvDay = el('pv-home-day');
-  const show = (data, message = '') => {
+  const show = (data, message = '', snapshot = null) => {
+    displayedSnapshot = snapshot;
+    if (frozenCopyButton) frozenCopyButton.disabled = !snapshot;
     if (stamp) stamp.textContent = message;
     if (pvDay) pvDay.textContent = message || 'Aujourd’hui · cumul en cours';
     render(message ? {...data, archive_message:message} : data);
@@ -613,7 +665,7 @@
   function showLive() {
     const warning = live?.energy_snapshot_error ? 'Lecture du bilan figé temporairement indisponible' : '';
     if (confirmedSnapshot) {
-      show(confirmedSnapshot.data, [snapshotLabel(confirmedSnapshot), warning].filter(Boolean).join(' · '));
+      show(confirmedSnapshot.data, [snapshotLabel(confirmedSnapshot), warning].filter(Boolean).join(' · '), confirmedSnapshot);
     } else {
       show(warning ? {} : live || {}, warning);
     }
@@ -630,8 +682,8 @@
       if (!response.ok) throw Error();
       const result = await response.json();
       if (version !== request) return;
-      if (result.day !== day) throw Error();
-      if (result.snapshot) show(result.snapshot.data, snapshotLabel(result.snapshot));
+      if (result.day !== day || (result.snapshot && result.snapshot.day !== day)) throw Error();
+      if (result.snapshot) show(result.snapshot.data, snapshotLabel(result.snapshot), result.snapshot);
       else show({}, 'Aucun bilan enregistré pour le ' + day);
     } catch (_) {
       if (version === request) show({}, 'Bilan indisponible pour le ' + day);

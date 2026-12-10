@@ -315,8 +315,8 @@ proche de 100 % n'est **pas** une mesure indépendante du boiler. Aucun
 réglage de la courbe DAC, du CELDUC, de la rampe ou du bilan n'est adapté
 automatiquement ; aucun test électrique n'a été effectué par l'agent.
 
-Après quelques variations naturelles de la commande, copier le diagnostic
-sans jeton ou fournir une capture du nouveau bloc. Si le diagnostic reste
+Après quelques variations naturelles de la commande, consulter le diagnostic
+en direct à l’écran. Si le diagnostic reste
 « en attente », cela signifie seulement que les conditions conservatrices
 ne sont pas réunies : ne pas provoquer artificiellement une variation
 de puissance pour obtenir un résultat. Sauvegarder `/data` avant mise à jour ;
@@ -353,9 +353,9 @@ intervalles acceptés et refusés, écart d'horodatage des rapports PV/Pi/Po
 (limite historique bornée à 30 s ; contrôle direct Alpha.39 à 15 s), états et dates des sources, motif dominant et
 motifs détaillés de rejet. Les compteurs de refus redémarrent à zéro quand
 l'application redémarre, mais les périodes valides restent dans SQLite.
-Après quelques minutes, utiliser « Copier le diagnostic (sans jeton) » et
-transmettre seulement ce résultat pour vérifier la correction de #85.
-Une capture d'écran du panneau est possible si le navigateur refuse la copie.
+En Alpha.72, « Copier le diagnostic en direct » exporte les horodatages de contrôle et de couverture, les motifs reconnus et leurs compteurs numériques. « Copier le bilan figé affiché »
+exporte le jour sélectionné, son heure de gel, ses valeurs et ses durées de couverture.
+Le bouton est disponible lorsqu’un bilan figé est affiché.
 Ne pas envoyer le résultat intégral de `/api/status`, qui peut contenir un
 jeton de commande. Le bouton de copie de ce panneau n'en contient pas.
 
@@ -388,7 +388,7 @@ boiler. La provenance indique l'estimation et, si applicable, `ONE_RECENT`.
 **À vérifier sur le Pi après mise à jour :** laisser le système produire
 quelques intervalles successifs, vérifier que « Intervalles acceptés » augmente,
 que « Couverture du jour » progresse, puis que la répartition s'affiche avec
-une provenance et des valeurs plausibles. Copier le diagnostic sans jeton.
+une provenance et des valeurs plausibles. Consulter les motifs dans le panneau Diagnostic.
 Si la couverture reste à zéro, relever les motifs de rejet et ne pas désactiver
 les gardes. Sans constat terrain, #85 reste ouvert.
 

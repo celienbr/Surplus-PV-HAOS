@@ -1,3 +1,9 @@
+# 1.0.0-alpha.72 — origine du boiler et copie du bilan figé
+
+- Accueil affiche séparément le solaire du boiler lorsque la barre utilise une autre série. Confort précise la portée de l’import réseau attribué.
+- Le bouton de copie du diagnostic en direct conserve uniquement les dates, motifs reconnus et compteurs.
+- La copie du bilan figé affiche les valeurs et la couverture du jour sélectionné. La note technique Pi/Po figure en mode Diagnostic.
+
 # 1.0.0-alpha.71 — bilan figé et affichage MANUEL
 
 - Le bilan de confort n’intègre que les données reçues au plus tard au moment du gel, même si une donnée tardive porte un horodatage antérieur. Les archives déjà figées restent inchangées.

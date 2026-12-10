@@ -92,14 +92,24 @@ async function run() {
   assert.match(el('balance-diag-diff-ratio').textContent, /86,3 %/);
   assert.match(el('balance-diag-diff-warning').textContent, /recalibration automatique/);
   assert.equal(el('balance-diag-reasons').children.length, 2);
+  const markup = fs.readFileSync(path.join(__dirname, '../haos_diagnostic/web/inputs.html'), 'utf8');
+  for (const id of ['balance-diag-copy','balance-diag-copy-frozen'])
+    assert.ok(markup.includes('id="' + id + '"'));
+  const stamp = fixture.balance_diagnostic.inputs.checked_at;
+  context.window.SurplusComfortEnergy.render({...fixture, balance_from:'https://private.invalid',
+    balance_diagnostics_since_start:{CLOCK_SKEW:8, INTERVAL_ACCEPTED:0, 'sensor.private':1,
+      GRID_INCONSISTENT:-1, DAC_ERROR:'secret', PV_STALE:1.5},
+    balance_diagnostic:{...fixture.balance_diagnostic, token:'private-token',
+      last_event:{at:stamp, reason:'https://private.invalid'}}});
   await el('balance-diag-copy').events.click();
-  const report = JSON.parse(copied);
-  assert.equal(report.counts.CLOCK_SKEW, 8);
-  assert.equal(report.diagnostic.inputs.boiler.source, 'estimated_dac');
-  assert.equal(report.diagnostic.last_balance_inconsistent.powers.other_w, -200);
-  assert.equal(report.diagnostic.differential.last_comparison.residual_w, -55);
-  assert.doesNotMatch(copied, /token/i);
-  assert.match(el('balance-diag-copy-result').textContent, /copié/);
+  assert.deepEqual(JSON.parse(copied), {checked_at:stamp, balance_from:null, balance_through:null,
+    last_event_at:stamp,last_event_reason:null,last_rejection_at:stamp,last_rejection_reason:'CLOCK_SKEW',
+    counts:{CLOCK_SKEW:8,INTERVAL_ACCEPTED:0}});
+  copied = null;
+  assert.equal(el('balance-diag-copy-frozen').disabled, true);
+  await el('balance-diag-copy-frozen').events.click();
+  assert.equal(copied, null, 'le bouton figé ne reprend jamais le direct');
+
 }
 
 run().then(() => console.log('Diagnostic UI: OK')).catch(error => {

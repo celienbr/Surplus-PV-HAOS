@@ -171,6 +171,17 @@ async function run() {
       source_seconds:{estimated:10000},through:'2026-12-09T14:41:35Z'},
     boiler_attribution:{subset_of_boiler_total:true,seconds:540,total_kwh:.014,boiler_kwh:.014,
       grid_kwh:0,unknown_kwh:0,other_kwh:.030,export_kwh:.018,through:'2026-12-09T14:41:35Z'}};
+  const incident = await render({...terrain, production_kwh:3.7,
+    site_pv:{seconds:8000,self_kwh:3.3,export_kwh:.4},
+    boiler_total:{...terrain.boiler_total,kwh:8.4},
+    boiler_attribution:{...terrain.boiler_attribution,seconds:4320,total_kwh:.6,boiler_kwh:.6,
+      through:'2026-01-20T12:30:00+01:00'}});
+  assert.match(incident.labels('ce-legend').join(' '),/Solaire \(PV\) : 0,6 kWh/);
+  assert.match(incident.labels('ce-legend').join(' '),/réseau.*périodes qualifiées.*0 Wh.*7,8 kWh/i);
+  assert.match(incident.el('pv-boiler-separate').textContent,/hors de la barre.*0,6 kWh.*72 min/i);
+  assert.match(incident.labels('pv-home-legend').join(' '),/3,3 kWh.*0,4 kWh/);
+  assert.equal(incident.el('pv-home-total').textContent,'3,7 kWh');
+  assert.equal(incident.el('pv-home-bar').children.length,2);
   const field = await render(terrain);
   assert.equal(field.el('pv-home-total').textContent,'1,1 kWh');
   assert.match(field.el('pv-home-status').textContent,/Bilan partiel : 62 Wh/);
@@ -179,7 +190,7 @@ async function run() {
   assert.ok(Math.abs(parseFloat(field.el('ce-bar').children[0].style.width) - .014/6.7*100) < 1e-9);
   const network = await render({...terrain,boiler_attribution:{...terrain.boiler_attribution,
     total_kwh:.214,grid_kwh:.2}});
-  assert.match(network.labels('ce-legend').join(' '),/Import réseau attribué : 0,2 kWh/);
+  assert.match(network.labels('ce-legend').join(' '),/Import réseau attribué sur périodes qualifiées : 0,2 kWh/);
   const countedIndependent = await render({...terrain,counter_pv:{seconds:10000,production_kwh:1.1,export_kwh:.4}});
   assert.match(countedIndependent.el('pv-home-status').textContent,/Index réseau.*distinct/);
   assert.match(countedIndependent.labels('pv-home-legend').join(' '),/Autoconsommation non attribuée : 0,7 kWh/);

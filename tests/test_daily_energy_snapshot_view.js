@@ -20,7 +20,8 @@ const el = id => {
   return nodes.get(id);
 };
 const day = '2026-12-03', yesterday = '2026-12-02';
-let refresh;
+let refresh, copied;
+const archiveFixture = process.argv.includes('--archive-copy') ? JSON.parse(fs.readFileSync(0,'utf8')) : null;
 const older = {day:yesterday, captured_at:'2026-12-02T13:00:00+00:00',
   data:{daily_goal_reached:true, production_kwh:3, provided_kwh:1.5}};
 const current = {day, captured_at:'2026-12-03T13:00:00+00:00',
@@ -32,10 +33,12 @@ const context = {
   document:{getElementById:el,createElement:()=>new Element(),
     createTextNode:textContent=>({textContent})},
   ResizeObserver: class {observe() {} unobserve() {}},
+  navigator:{clipboard:{async writeText(value) {copied = JSON.parse(value);}}},
   AbortSignal:{timeout() {}},
   fetch: async url => ({ok:true,json:async()=>{
     if (!url.includes('/archive?')) return live;
     const d = url.split('day=')[1];
+    if (archiveFixture && d === archiveFixture.day) return archiveFixture;
     return {day:d,snapshot:d === yesterday ? older : null};
   }}),
   setInterval: fn=>{refresh=fn;}, window:{}, console
@@ -44,6 +47,38 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../haos_diagnostic/web/h
 const tick = () => new Promise(resolve => setImmediate(resolve));
 (async () => {
   await tick();
+  if (archiveFixture) {
+    const markup = fs.readFileSync(path.join(__dirname, '../haos_diagnostic/web/inputs.html'), 'utf8');
+    const button = el(markup.includes('id="balance-diag-copy-frozen"') ?
+      'balance-diag-copy-frozen' : 'balance-diag-copy');
+    if (button === el('balance-diag-copy-frozen')) assert.equal(button.disabled, true);
+    live = {...live, energy_snapshot_error:false, energy_snapshot:current};
+    await refresh();
+    await button.handlers.click();
+    assert.equal(copied.day, current.day);
+    assert.equal(copied.production_kwh, 2.2);
+    archiveFixture.snapshot.data.token = 'secret-canary';
+    archiveFixture.snapshot.data.entity_id = 'sensor.private';
+    archiveFixture.snapshot.data.indicative_display.credentials = 'nested-canary';
+    el('energy-prev').handlers.click();
+    assert.equal(button.disabled, true, 'archive en lecture');
+    await tick();
+    live = {...live, production_kwh:99, balance_covered_seconds:999};
+    await refresh();
+    assert.equal(button.disabled, false);
+    await button.handlers.click();
+    const {day, captured_at, data} = archiveFixture.snapshot;
+    assert.deepEqual(copied, {day,captured_at,production_kwh:data.production_kwh,
+      production_through:data.production_through,interval_status:data.indicative_display.interval_status,
+      interval_seconds:data.indicative_display.interval_seconds,site_seconds:data.site_pv?.seconds ?? null,
+      site_self_kwh:data.site_pv?.self_kwh ?? null,site_export_kwh:data.site_pv?.export_kwh ?? null,
+      boiler_total_kwh:null,boiler_pv_kwh:null,boiler_grid_kwh:null,boiler_qualified_seconds:null,
+      boiler_qualified_through:null});
+    el('energy-prev').handlers.click();
+    await tick();
+    assert.equal(button.disabled, true, 'archive absente');
+    return;
+  }
   const provided = el('ce-provided');
   assert.equal(el('ce-provided-label').textContent,'Énergie sur périodes couvertes');
   const total = el('pv-home-total'), status = el('energy-snapshot-status');
