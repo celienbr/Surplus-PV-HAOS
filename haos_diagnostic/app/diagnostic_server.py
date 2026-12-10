@@ -899,8 +899,6 @@ class Diagnostic:
                         historical_reason = 'DAC_FAULT_LATCHED'
                     elif self.resume_pending:
                         historical_reason = 'DAC_RECOVERY_PENDING'
-                    elif self.latest['control_state'] == 'COMFORT_BACKUP':
-                        historical_reason = 'DAC_COMFORT_BACKUP_NOT_ATTRIBUTABLE'
                     else:
                         heartbeat = self.heartbeat.snapshot()
                         if heartbeat['state'] != 'NORMAL' or heartbeat['driver'] != 'GPIO_REEL':
@@ -1997,7 +1995,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.0.0-alpha.72",
+            "version": "1.0.0-alpha.73",
             "weather_toggle_token": self.weather_toggle_token,
             "read_only": False,
             "temperature_source": self.temperature_source,
@@ -2052,8 +2050,6 @@ class Diagnostic:
                     dac_reason = 'DAC_FAULT_LATCHED'
                 elif self.resume_pending:
                     dac_reason = 'DAC_RECOVERY_PENDING'
-                elif grid_snapshot['control_state'] == 'COMFORT_BACKUP':
-                    dac_reason = 'DAC_COMFORT_BACKUP_NOT_ATTRIBUTABLE'
                 else:
                     heartbeat = self.heartbeat.snapshot()
                     if heartbeat['state'] != 'NORMAL' or heartbeat['driver'] != 'GPIO_REEL':

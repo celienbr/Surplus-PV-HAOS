@@ -1,3 +1,9 @@
+# 1.0.0-alpha.73 — attribution de l’appoint du boiler (#118)
+
+- Le bilan Confort applique en appoint les mêmes contrôles d’attribution que pour les autres modes : estimation issue d’une consigne DAC acquittée et cohérente, relevés PV/réseau synchronisés et cohérents et topologie vérifiée. Un éventuel compteur dédié reste prioritaire.
+- En l’absence de données qualifiées, l’origine reste inconnue. Une donnée reçue après le gel ne modifie pas le bilan. Les archives antérieures ne sont pas recalculées.
+- Aucun changement des commandes de chauffe, de la régulation, du heartbeat ou des protections.
+
 # 1.0.0-alpha.72 — origine du boiler et copie du bilan figé
 
 - Accueil affiche séparément le solaire du boiler lorsque la barre utilise une autre série. Confort précise la portée de l’import réseau attribué.
