@@ -911,7 +911,8 @@ class Diagnostic:
                     self.energy_balance.record_grid_event(
                         {**self.latest, 'sensors': dict(self.sensor_diagnostics),
                          'balance_grid_epoch': self.balance_grid_epoch},
-                        historical_command, historical_reason)
+                        historical_command, historical_reason,
+                        command_observed_at=now if injected_clock else datetime.now(timezone.utc))
                 except Exception:
                     # The optional energy ledger can never inhibit control.
                     LOG.exception('Capture historique du bilan PV indisponible')
@@ -1996,7 +1997,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.0.0-alpha.70",
+            "version": "1.0.0-alpha.71",
             "weather_toggle_token": self.weather_toggle_token,
             "read_only": False,
             "temperature_source": self.temperature_source,
@@ -2075,7 +2076,7 @@ class Diagnostic:
                     self.energy_balance.reject(dac_reason if reason == 'DAC_ESTIMATE_UNAVAILABLE'
                                                and dac_reason else reason)
                 sample = synchronized_sample(observations['power'], grid_snapshot, meter,
-                                             command, self.options, now, reject,
+                                             command, self.options, now, reject, command_observed_at=now,
                                              on_qualified_powers=(
                                                  self.energy_balance.observe_differential_point))
                 self.energy_balance.observe(sample)
@@ -2250,22 +2251,33 @@ def comfort_bar_data(diag, now, water, options, *, for_snapshot=False):
             data.update(daily_requested_estimate(diag.history_store, now))
         except (sqlite3.Error, OSError, ValueError):
             LOG.warning('Cumul estimé du boiler indisponible')
+    known_by = now if for_snapshot else None
     if diag.energy_balance:
         try:
-            data.update(diag.energy_balance.daily(now))
+            data.update(diag.energy_balance.daily(now, known_by=known_by))
         except (sqlite3.Error, OSError, ValueError):
             data['balance_status'] = 'Historique du bilan indisponible'
     last_pv = None
     if data.get('production_kwh') is None:
         today = diag.pv_actual.snapshot(now)['today']
-        if (today['status'] == 'OK' and
+        status = today['status']
+        if for_snapshot:
+            # A delayed capture can see a newer cache entry, even when its
+            # HA report predates the cutoff. Use only evidence available then.
+            try:
+                if parse_time(today.get('observed_at')) > now:
+                    status = 'NOT_YET_OBSERVED'
+            except ValueError:
+                if status == 'OK':
+                    status = 'OBSERVATION_TIME_UNKNOWN'
+        if (status == 'OK' and
                 parse_time(today['at']).astimezone(ZONE).date() == now.astimezone(ZONE).date() and
                 (not for_snapshot or parse_time(today['at']) <= now)):
             data['production_kwh'] = today['value']
             data['production_through'] = today['at']
         elif for_snapshot:
             history = getattr(diag.pv_actual, 'history', None)
-            if history is not None and today['status'] not in ('ANOMALY','CONFLICT'):
+            if history is not None and status not in ('ANOMALY','CONFLICT'):
                 try:
                     last_pv = history.validated_day_counter_before(
                         options.get('pv_actual_energy_today_entity'), now)
@@ -2286,7 +2298,7 @@ def comfort_bar_data(diag, now, water, options, *, for_snapshot=False):
     if boiler_energy is not None:
         try:
             data['boiler_total'], data['boiler_attribution'] = boiler_energy.daily(
-                now, attribute=topology_verified)
+                now, attribute=topology_verified, known_by=known_by)
         except Exception:
             data['boiler_total'], data['boiler_attribution'] = {'status': 'HISTORY_READ_ERROR'}, None
             LOG.warning('Historique indépendant du boiler illisible')
@@ -2297,12 +2309,12 @@ def comfort_bar_data(diag, now, water, options, *, for_snapshot=False):
             interval_estimate = {'seconds': 0., 'status': 'PV_SOURCE_UNCONFIGURED'}
         elif diag.history_store:
             try:
-                interval_estimate = daily_interval_estimate(diag.history_store, now, pv_entity)
+                interval_estimate = daily_interval_estimate(diag.history_store, now, pv_entity, known_by=known_by)
             except (sqlite3.Error, OSError, ValueError, TypeError, KeyError):
                 LOG.warning('Historique synchronisé indicatif indisponible')
     if diag.history_store and grid_indices_enabled(options):
         try:
-            counters = daily_counter_bars(diag.history_store, now, options)
+            counters = daily_counter_bars(diag.history_store, now, options, known_by=known_by)
             if counters is not None:
                 data['counter_pv'] = counters
         except (sqlite3.Error, OSError, ValueError, TypeError, KeyError):

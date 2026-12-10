@@ -1,0 +1,352 @@
+{
+  "version": "1.0.0-alpha.71",
+  "public_main_commit": "ff966739916d3164fa2a3f6585c30fe5e8674e07",
+  "public_archive_sha256": "b0e5405535d430eac8f90e3e83bfc93e0bfefb24ba71dca4c7914f36fe7e7a72",
+  "source_commit": "04b4256ec4c37cbbf5757718f24b3b3685e97988",
+  "source_tree": "6c1efb9aaaf01130a93cf85a60ccabeb15861a4c",
+  "source_branch": "release/1.0.0-alpha.71",
+  "archive": "SurplusPV-HAOS-1.0.0-alpha.71.zip",
+  "archive_sha256": "6b4e5f02dcb9e3c1925fd18811c5ebab59e47e839e88803defe86f0272fae248",
+  "file_count": 65,
+  "architecture": "aarch64",
+  "slug": "surplus_pv_diagnostic",
+  "physical_validation": false,
+  "modified": [
+    "haos_diagnostic/CHANGELOG.md",
+    "haos_diagnostic/Dockerfile",
+    "haos_diagnostic/app/boiler_energy.py",
+    "haos_diagnostic/app/diagnostic_server.py",
+    "haos_diagnostic/app/energy_balance.py",
+    "haos_diagnostic/app/grid_indices.py",
+    "haos_diagnostic/app/interval_display_energy.py",
+    "haos_diagnostic/config.yaml",
+    "haos_diagnostic/web/output.js"
+  ],
+  "files": {
+    "README.md": {
+      "sha256": "0880d630b76be723cb760c0c2e893dc233e68dd7c9db470fffea7145b74cc07b",
+      "mode": "0644",
+      "git_blob": "80a88d30f3f3615f5106cb74acdcf7f07ab73055"
+    },
+    "haos_diagnostic/CHANGELOG.md": {
+      "sha256": "68ec3dabeffd5d9e9718f4a356439820b1a3f52a850d0262a3605fe9c08e6625",
+      "mode": "0644",
+      "git_blob": "fa0163ed4a3a066d91b26f8893bbdd53b5bcdbc2"
+    },
+    "haos_diagnostic/DOCS.md": {
+      "sha256": "cf3ad0e79ded453537e033f158e7ff7cff66f211c0a9af3db75ce9eb1b9a1ff7",
+      "mode": "0644",
+      "git_blob": "70433889c0693ad774595a1574e30268f69ab3c2"
+    },
+    "haos_diagnostic/Dockerfile": {
+      "sha256": "84a71d8af1fcc3d89349a0df331efb249beac12b512fd081377ef2459e8ebbbd",
+      "mode": "0644",
+      "git_blob": "22e5e6ab8591b20543dacfac5b034ec9feab87c7"
+    },
+    "haos_diagnostic/README.md": {
+      "sha256": "7be92dd0a6af806574f46170f75bdc2267bd6767f32986836bb695ba15bc0b64",
+      "mode": "0644",
+      "git_blob": "024c89118f115e61a06715f0d0775f7a0b651d35"
+    },
+    "haos_diagnostic/app/__init__.py": {
+      "sha256": "cdba76b098723203e7a2c1c8583905862417895aff4d4ebeacaf72c2d188911b",
+      "mode": "0644",
+      "git_blob": "b64201f33d6d93b7c78d75ea2cf35eced1cf36df"
+    },
+    "haos_diagnostic/app/adaptive_temperature.py": {
+      "sha256": "4b9388cb7957b748c97dca15c636a6017d3e2f19cd4fc30e07f268efcb0ac8f8",
+      "mode": "0644",
+      "git_blob": "4451717e8722a3ede5217b56ccc5355ce396ffac"
+    },
+    "haos_diagnostic/app/alarms.py": {
+      "sha256": "877e961e20d79a6c006fa20e27745ee422c94b97d072032db0e02eff5b3b4522",
+      "mode": "0644",
+      "git_blob": "b10b42121e1647439358587c8eceb928fe16226c"
+    },
+    "haos_diagnostic/app/async_ha.py": {
+      "sha256": "ca6fc5ccfb354e1f53fa322e942f6b9c6631e7bfddfdf49364b3f068e3587f3f",
+      "mode": "0644",
+      "git_blob": "5fce492d6a89a7a6b7d494b4740aa4237f27fecb"
+    },
+    "haos_diagnostic/app/auto_target.py": {
+      "sha256": "843f283117af15cd97f8cb923787ee60b5e6773cd693a19ff2b3ced7288293f6",
+      "mode": "0644",
+      "git_blob": "09cd875490aca787300a0975368ec0b8ee838217"
+    },
+    "haos_diagnostic/app/boiler_energy.py": {
+      "sha256": "5591f6ee0c3406580d14168568b73b374fbc2b5c40822fe1e94fbd8b49fa5583",
+      "mode": "0644",
+      "git_blob": "8d66090580c9a99af86a9034421d5633d5831f46"
+    },
+    "haos_diagnostic/app/boiler_temperature.py": {
+      "sha256": "b048b9cdb2efdccbdc8d51006aa5c1bdd588b38a9760630ed81c84d908e0d0b1",
+      "mode": "0644",
+      "git_blob": "c1e80a012f78544714664cf2b79f62c8f3bf3bf4"
+    },
+    "haos_diagnostic/app/comfort_energy.py": {
+      "sha256": "01742c8880ce375f7cccc912f7d883c436bc6d1fd14aac33fa1eaa2bc6621d9c",
+      "mode": "0644",
+      "git_blob": "bb5e4018b8268966cb672682a06571d4c6712849"
+    },
+    "haos_diagnostic/app/comfort_planner.py": {
+      "sha256": "10f4a7a18a779d831a5f5bbc91902ec9c0e33f07ddd086556efe4eba6b8bdbdd",
+      "mode": "0644",
+      "git_blob": "d1547dd42b6084641ae39568e22faa9ddf181a87"
+    },
+    "haos_diagnostic/app/controller.py": {
+      "sha256": "52fd34d870159cb13a8663cc0a134282e5b33745d3fd91b2727bfe14ab31e04e",
+      "mode": "0644",
+      "git_blob": "c838c1b286d1111abeb8eaf97c57b600bfb66b7b"
+    },
+    "haos_diagnostic/app/dac_calibration.py": {
+      "sha256": "5cee8a591b8765d14664efa10d83958a21d12e86e9fc24a7983084663a2890d8",
+      "mode": "0644",
+      "git_blob": "eef146f64707a61af9382fa2658eb3ff105c1938"
+    },
+    "haos_diagnostic/app/daily_comfort_goal.py": {
+      "sha256": "a528d12b5eb4cbf70982c7f9ed71873016b562c7d58dab95ab59ab0742217a81",
+      "mode": "0644",
+      "git_blob": "bdf43b1e6fa355fbf0c8837e4058bde8c0aca270"
+    },
+    "haos_diagnostic/app/diagnostic_server.py": {
+      "sha256": "b72c0c0b8e176064d03ea52cc9457c42c9014df257effbcb78e06688ea7f20a8",
+      "mode": "0644",
+      "git_blob": "af0cc7e0d8da04c4e579e645f2d0ac81e6f33f44"
+    },
+    "haos_diagnostic/app/display_estimates.py": {
+      "sha256": "bf6bc3a8486504a80a240ea1dea8b6c5c889abd1168e773d56ae94a77860704e",
+      "mode": "0644",
+      "git_blob": "c21650b25264a635ee73a477f09b1ec9bbfe075c"
+    },
+    "haos_diagnostic/app/energy_balance.py": {
+      "sha256": "3ad2bea1532cf57f9e3645c7f0b95cdeb3ff0908c45a2c2d9cd015a2013fcea8",
+      "mode": "0644",
+      "git_blob": "1dd9241d082ea625d9f7189ed071173e2291620a"
+    },
+    "haos_diagnostic/app/energy_dashboard.py": {
+      "sha256": "2c63bbe48e54783cca150da1c6ab83d1a5bfbd364f0b72c69c35a5dca025b05e",
+      "mode": "0644",
+      "git_blob": "50ee98728bc264ff59a294bd1c0d3a323e5fee26"
+    },
+    "haos_diagnostic/app/energy_differential.py": {
+      "sha256": "32f666461c5b756464a86ee3705e87b36d5b5b810ffdc16cf90b897f32f2f338",
+      "mode": "0644",
+      "git_blob": "eb80ec82e514e450ee279a2b535c76374f94b0da"
+    },
+    "haos_diagnostic/app/forecast_adapter.py": {
+      "sha256": "adba8d537e50ae276f1aa4cd04c6b8243484cbc117a2c323ac2754b0518c02fd",
+      "mode": "0644",
+      "git_blob": "354d637345f096d10446dfe2398e70f8d4c89f97"
+    },
+    "haos_diagnostic/app/gp8600.py": {
+      "sha256": "f675e96cdb166b80c7aa67fac43b63958aa743139456969012f4abf25f235942",
+      "mode": "0644",
+      "git_blob": "fbb4e69571520deb47abdeaac0325ec3cec5a79c"
+    },
+    "haos_diagnostic/app/gpio_v2.py": {
+      "sha256": "d3bb5b9ba2f844d00d54644ea9ed22e57039607ad6da915b748ce90953b41615",
+      "mode": "0644",
+      "git_blob": "fbe07564f867587fe6aac3e8a449d217237afe7e"
+    },
+    "haos_diagnostic/app/gplugk.py": {
+      "sha256": "f90fe7fd13a59467506fbda352909b5f2dfb3f4a7c526bb772d8303d801284c5",
+      "mode": "0644",
+      "git_blob": "0518042834facb511a3899d5b38929d325271880"
+    },
+    "haos_diagnostic/app/grid_indices.py": {
+      "sha256": "bf4e5c482342a5e1c0817050a1f2692e0db20ceffdb21629546df940c9e50531",
+      "mode": "0644",
+      "git_blob": "67b77d37ec9b5017f6ee2b1572645ef4da731abb"
+    },
+    "haos_diagnostic/app/ha_client.py": {
+      "sha256": "ee81b1b4bd885736b620b530b72a1ec70c33db46dbaff4ab9da4bd9b695b08ca",
+      "mode": "0644",
+      "git_blob": "e4787a57c101733649c5950598fd048ceb945b42"
+    },
+    "haos_diagnostic/app/heartbeat.py": {
+      "sha256": "856daffc8c1ced0637a05040a04997332854cbf8af5487c55f9f4864883858b6",
+      "mode": "0644",
+      "git_blob": "2df2d90e1adc6baf2b4f57aded69fa911fce79e7"
+    },
+    "haos_diagnostic/app/history_store.py": {
+      "sha256": "7d31e7c8788d29f215d8624cbf9d2b33132b097644b5deb8f4b24cd619b441dd",
+      "mode": "0644",
+      "git_blob": "83bf6be141134988dd49520e92837895fd0e00d9"
+    },
+    "haos_diagnostic/app/interval_display_energy.py": {
+      "sha256": "8e40a182a86f8bc78f1890b5f9e02a1783cd80e4e1fb65900ec02ffc1a24ae1c",
+      "mode": "0644",
+      "git_blob": "d0ed9bb0315be592b8e7c4a3fbeb5730f0814a2b"
+    },
+    "haos_diagnostic/app/measurements.py": {
+      "sha256": "8336fb9e5ab727b8361c5e268246f365869f3ebb8381e96b094226000be55c4d",
+      "mode": "0644",
+      "git_blob": "ba5b4faa7ac02f09f3698246ef38c9c7357b7a7d"
+    },
+    "haos_diagnostic/app/open_meteo_weather.py": {
+      "sha256": "aa18c9d88bc34bc08694b9afa5ebc8f81d8248dc353ffee44cd3e61b92fa704d",
+      "mode": "0644",
+      "git_blob": "6f0496b7bdb265ed05cd242bc36df372a6180e32"
+    },
+    "haos_diagnostic/app/output_control.py": {
+      "sha256": "93b74a9b3dd2e063373c18657c72f3488a7a9ffba78a4cd9baefc990e571737c",
+      "mode": "0644",
+      "git_blob": "6b80269a6c9f44d9ac79d166a38bd09c7d38954a"
+    },
+    "haos_diagnostic/app/pac_estimate.py": {
+      "sha256": "d99bacc27f46507be719006b6d29896e2cc954e2662bff2ea0544e8fedb13122",
+      "mode": "0644",
+      "git_blob": "423e5987034df9d693342798fad96e9598d7fc99"
+    },
+    "haos_diagnostic/app/power_curve.py": {
+      "sha256": "b10135c3acc1db762ade8a3c5464277e5a0d184f5225d32abac205a0bc1e15ad",
+      "mode": "0644",
+      "git_blob": "ab37b9ce1eb668847e90d58a4decbec8117f6c5e"
+    },
+    "haos_diagnostic/app/predictive_target.py": {
+      "sha256": "3cfeddb388ffe6efac570583038bd2ebbf5ffd70601499c27fa60cb2993cbcd5",
+      "mode": "0644",
+      "git_blob": "37797d002bb03802a8c7aa41e956be130088661b"
+    },
+    "haos_diagnostic/app/profile_forecast.py": {
+      "sha256": "6994c3ec52f787863e3231acedcd7162927df7406925dd49a2a39fcc4459840f",
+      "mode": "0644",
+      "git_blob": "d405d3c756d2fbd7f42923f4fd6375cfb7b2cb4d"
+    },
+    "haos_diagnostic/app/pv_actual.py": {
+      "sha256": "778ff6d452a8d699b2f677e420ccfc6f36e01115f0c0be26a76ac48e2f0b979e",
+      "mode": "0644",
+      "git_blob": "d74a07a554f37d8eefc7989376ad44d991f567a6"
+    },
+    "haos_diagnostic/app/pv_history.py": {
+      "sha256": "bba1349242d37435c06782d5d8085367a30559bf71ef816aa39bae42ad259c23",
+      "mode": "0644",
+      "git_blob": "c991c31e0ec8d3675046eb70f333545d91d19830"
+    },
+    "haos_diagnostic/app/telemetry_export.py": {
+      "sha256": "314ce8f389042d6f1517c750a5e58e7422aee4c8ede46053851ac7b47bd586d2",
+      "mode": "0644",
+      "git_blob": "790200bf1dd65a79d25a372aa12fb4ac5ef88d2e"
+    },
+    "haos_diagnostic/app/telemetry_transport.py": {
+      "sha256": "501bd22136319af8073f6152ee586758bea61dc25b8bde0ffd3cb2962186889c",
+      "mode": "0644",
+      "git_blob": "7b6d455890fd0adae86fa9789692d68a7d77ae45"
+    },
+    "haos_diagnostic/app/user_settings.py": {
+      "sha256": "3ea6180fe916ef2937751d24a35ce63f582ea2ee69cd1522877a58e349330c49",
+      "mode": "0644",
+      "git_blob": "28e794c8d1dd33a5baabfc3736d0e25aee88707f"
+    },
+    "haos_diagnostic/app/washer.py": {
+      "sha256": "74947b973384b1fe135d9e21c592fa9e39d4a227cbc64145ac46aa15026617f3",
+      "mode": "0644",
+      "git_blob": "8a6b619fd260bec034d7c0486aab09d8ff9c079f"
+    },
+    "haos_diagnostic/blueprints/LAVE_LINGE_SURPLUS.md": {
+      "sha256": "99b5b5ad223d0647330e93e0733c8dc834864e949450f8d365f99d40b1040df5",
+      "mode": "0644",
+      "git_blob": "49424f5744df47c16c5a653ba87c41f31a0f494b"
+    },
+    "haos_diagnostic/blueprints/lave_linge_surplus.yaml": {
+      "sha256": "515aa3cfbeb2ec60b6b4000229d564097074f187d7ea4b020b0c9aa90287b5be",
+      "mode": "0644",
+      "git_blob": "054bddb53bf7235e4222f1f28c6033331c64fa27"
+    },
+    "haos_diagnostic/config.yaml": {
+      "sha256": "e8a564b7c1500484f7eca1fdd6533a7174fc3d952afbf35515fed773cce3a03a",
+      "mode": "0644",
+      "git_blob": "0709d167c65f82dce9671da73bf50b7de2ba528b"
+    },
+    "haos_diagnostic/run.sh": {
+      "sha256": "097eea7ae337436ac01de23696172bceeca797e1c2224f706c208d2ac66eaefe",
+      "mode": "0755",
+      "git_blob": "bf01ae009054ce3752535f922deebf85df00854a"
+    },
+    "haos_diagnostic/translations/fr.yaml": {
+      "sha256": "882a7750d6897b4cd19cab32b4a01e6142c5e460058e638cb904dfbccb24af53",
+      "mode": "0644",
+      "git_blob": "5bb6a1573e841a22a644b254b14abdf35439082d"
+    },
+    "haos_diagnostic/web/boiler.html": {
+      "sha256": "bda28d9772a6932753dc8caf67c1f17b681ad7c2942579ee9b5d25c96c9f4498",
+      "mode": "0644",
+      "git_blob": "278d0532f57095f37aed33c5e9f94f640b40eaa1"
+    },
+    "haos_diagnostic/web/chart.js": {
+      "sha256": "b651efd8b85e91944048b16e482b1db78b53b80ab5005592d7ddc8134d86cfbb",
+      "mode": "0644",
+      "git_blob": "429c23b87f70f9f359eade8bb5432556123aac94"
+    },
+    "haos_diagnostic/web/dashboard.js": {
+      "sha256": "f0b76d92d3e67ce249d1288aa2a315c1a90ba9cbb54c51f9c20f2fde0d7e1a3e",
+      "mode": "0644",
+      "git_blob": "69cbd653e7f3770251b4916c3dc92aab0a0c2d2c"
+    },
+    "haos_diagnostic/web/heartbeat_status.js": {
+      "sha256": "dfaf75a0a61d873af063d464d13733700983a9c01844047b24e05338ddb53f51",
+      "mode": "0644",
+      "git_blob": "49b095a69d9188e2ad7f781ef96a658a8c2512b6"
+    },
+    "haos_diagnostic/web/history.js": {
+      "sha256": "4a2abd8bf0bafad7eaa6d5e279105856a533106e4cc3125023a8116dc383b197",
+      "mode": "0644",
+      "git_blob": "b87710f3d703f3fc1bb88a62aa0a78994a202761"
+    },
+    "haos_diagnostic/web/home-boiler.js": {
+      "sha256": "2a4a11e3406e896cc074214147310f79e02c9b3d0f7923956dab723c336c5b65",
+      "mode": "0644",
+      "git_blob": "73f3968d14fa90d2ba00fb90b402cfeb7f286b2e"
+    },
+    "haos_diagnostic/web/home-summary.js": {
+      "sha256": "c0c59fb33ae807a7c20cc9d93143e3965ddd6dbce7de43757200c0f51cfa9a18",
+      "mode": "0644",
+      "git_blob": "255d4687a4b79ad825e3a491fa17649191340cda"
+    },
+    "haos_diagnostic/web/inputs.html": {
+      "sha256": "e5a8eeb219b3aeb9682495189b12e84eb208b694caf77df63dc6eaa2d64e672a",
+      "mode": "0644",
+      "git_blob": "c553ccdc00aee07c48ee984bfb0336c9c33d7c24"
+    },
+    "haos_diagnostic/web/output.js": {
+      "sha256": "d488bf59f82bc16a5904ac7a9555696d67d00ee9c7163f261f68816cbca22236",
+      "mode": "0644",
+      "git_blob": "0b897cfae8a1407c157cdee4ab773c826fe90e6c"
+    },
+    "haos_diagnostic/web/power-gauge.js": {
+      "sha256": "cc10e4be113b3ada9ebf51cd2b529504aaa92603336889408357cb8f9b45f91a",
+      "mode": "0644",
+      "git_blob": "c9024676a60925536d4a3cb1d73129b92da8df6b"
+    },
+    "haos_diagnostic/web/profile.html": {
+      "sha256": "6204f440e9105339aa6a789b2697c1e11ebc7b871ec8d110a64eff0b553193d6",
+      "mode": "0644",
+      "git_blob": "321d6237e8e22b317811ed9677ae102b7e81c5e1"
+    },
+    "haos_diagnostic/web/theme.css": {
+      "sha256": "9cd6980d09fd808199d8dc9c0437b788a6c7e05a82732d128ac190b0980ebdd8",
+      "mode": "0644",
+      "git_blob": "b891bb9c6db75e809925d56eadfc6bd4df9407c6"
+    },
+    "haos_diagnostic/web/theme.js": {
+      "sha256": "83513448e8554aab2c2d3713ac0423a71ffd23a192c96491f8722b121c5c1ad8",
+      "mode": "0644",
+      "git_blob": "be63cfddc675789734c06868f6ff34afb208dda2"
+    },
+    "haos_diagnostic/web/ui.js": {
+      "sha256": "d5ccd63a718493aab0f86a940eedfca76278ee2171e5533cb91aa78f2acf2bee",
+      "mode": "0644",
+      "git_blob": "fc2fb3904fcd59d0e4aeaca127f6e43dff3aec95"
+    },
+    "haos_diagnostic/web/washer.js": {
+      "sha256": "6c7993573c61bbe2a4585c208ccedfe0666bfd2a4ffd6a9ac4897757995dce3b",
+      "mode": "0644",
+      "git_blob": "5041c434dbc4bde9c317d6cc1c8b6aff87e13a6b"
+    },
+    "repository.yaml": {
+      "sha256": "5f265e28f14ec8e54e2f221177cd1afb22ff3b5725f304f8a1f504c73f8a7130",
+      "mode": "0644",
+      "git_blob": "001063d5382e5edef43d416e8583d897c7f51491"
+    }
+  }
+}

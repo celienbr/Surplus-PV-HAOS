@@ -4,7 +4,7 @@
  const el=id=>document.getElementById(id);
  const mode=el('output-mode');
  const fmt=n=>typeof n==='number'&&Number.isFinite(n)?n.toFixed(4):'—';
- let state=null,token=null,busy=false,editing=false,selecting=false,queue=[],hardwareError=false,lastDisplayMode=null;
+ let state=null,token=null,busy=false,editing=false,selecting=false,queue=[],lastStatusError=null,lastDisplayMode=null;
  function selected(s){return s.startup_pending?({MANUEL:'MANUEL_REEL',AUTO:'AUTO_REEL'})[s.requested_mode]||s.mode:s.mode;}
  function paint(s,force=false){if((selecting||busy)&&!force)return;const current=selected(s);if(mode.value!==current)mode.value=current;mode.dataset.mode=current;document.querySelectorAll('[data-output-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.outputMode===current)));}
  function paintSummary(s){
@@ -30,6 +30,12 @@
    s.startup_pending?'Reprise en attente : vérifications de sécurité en cours.':
    !fresh?'Température du boiler non validée : commande de chauffe suspendue.':'';
  }
+ function showStatusError(message){
+  const alert=el('output-error');
+  if(message)alert.textContent=message;
+  else if(lastStatusError && alert.textContent===lastStatusError)alert.textContent='';
+  lastStatusError=message;
+ }
  function render(s){
   state=s;token=s.token||token;window.renderPowerGauge(s);paint(s);paintSummary(s);
   el('output-restore').textContent=s.restore_status||'';
@@ -50,11 +56,9 @@
   el('output-driver').textContent=`Pilote GP8600 · I²C ${communication} · âge du dernier ACK ${fmt(s.last_ack_age_s)} s · dernière commande ${fmt(s.dac.last_acknowledged_ma)} mA (pas une mesure) · adresse ${s.dac.address??'—'} · autotest ${test.result||'non effectué'} ${test.at||''}`+progress;
   const thermal=s.boiler_temperature_diagnostic||{};
   el('output-state').textContent=s.reason+' · température '+fmt(s.temperature_c)+' °C'+(thermal.reason?' · '+thermal.reason:'')+(s.heat_requested?' · chauffe demandée':' · aucune chauffe demandée')+` · calibration ${s.power_calibrated?'confirmée':'non confirmée : AUTO inhibé'}`;
-  if(s.error)el('output-error').textContent=s.error+' ; état physique inconnu.';
-  else if(hardwareError)el('output-error').textContent='';
-  hardwareError=Boolean(s.error);
+  showStatusError(s.error ? s.error+' ; état physique inconnu.' : null);
  }
- async function refresh(){if(busy)return;try{const r=await fetch('./api/output',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const s=await r.json();if(!busy&&(!state||s.revision>=state.revision))render(s);}catch(e){window.renderPowerGauge(null);el('output-error').textContent='Communication perdue : '+e;el('output-state').textContent='État de sortie inconnu';el('boiler-quick-power').textContent='—';el('boiler-brief').textContent='État inconnu · connexion perdue.';el('boiler-alert').hidden=false;el('boiler-alert').textContent='Communication perdue : ne pas se fier aux dernières valeurs affichées.';}}
+ async function refresh(){if(busy)return;try{const r=await fetch('./api/output',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const s=await r.json();if(!busy&&(!state||s.revision>=state.revision))render(s);}catch(e){window.renderPowerGauge(null);showStatusError('Communication perdue : '+e);el('output-state').textContent='État de sortie inconnu';el('boiler-quick-power').textContent='—';el('boiler-brief').textContent='État inconnu · connexion perdue.';el('boiler-alert').hidden=false;el('boiler-alert').textContent='Communication perdue : ne pas se fier aux dernières valeurs affichées.';}}
  async function send(command){
   const last=queue[queue.length-1];if(command.action==='stop')queue=[command];else if(last&&last.action==='manual'&&command.action==='manual')queue[queue.length-1]=command;else queue.push(command);
   if(busy)return;busy=true;el('output-error').textContent='';

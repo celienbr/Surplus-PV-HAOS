@@ -12,6 +12,7 @@ from time import monotonic_ns
 
 from .comfort_energy import MAX_GAP, ZONE
 from .history_store import parse_time
+from .energy_balance import strict_rows
 
 UTC = timezone.utc
 WS_PER_KWH = 3_600_000
@@ -229,7 +230,7 @@ class BoilerEnergy:
         with self.pending_lock:
             self.pending.clear()
 
-    def daily(self, now, *, attribute):
+    def daily(self, now, *, attribute, known_by=None):
         now = now.astimezone(UTC)
         start = now.astimezone(ZONE).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
         bounds = start.isoformat(), now.isoformat()
@@ -260,7 +261,7 @@ class BoilerEnergy:
         qualified = []
         if attribute:
             try:
-                qualified = self.qualified_windows(bounds)
+                qualified = self.qualified_windows(bounds, known_by)
             except (sqlite3.Error, OSError):
                 LOG.warning('Bilan qualifié du boiler illisible')
         windows = []
@@ -294,16 +295,11 @@ class BoilerEnergy:
             share = None
         return result, share
 
-    def qualified_windows(self, bounds):
+    def qualified_windows(self, bounds, known_by=None):
         with closing(sqlite3.connect(self.history_path.as_uri() + '?mode=ro',
                                      uri=True, timeout=2)) as history:
-            exists = history.execute("""SELECT 1 FROM sqlite_master
-                WHERE name='daily_energy_balance_v1' AND type='table'""").fetchone()
-            if not exists:
-                return []
-            return history.execute("""SELECT start_at,end_at,other_pv,solar_boiler,
-                grid_boiler,injection,source FROM daily_energy_balance_v1
-                WHERE end_at>? AND end_at<=? ORDER BY end_at""", bounds).fetchall()
+            return strict_rows(history, 'start_at,end_at,other_pv,solar_boiler,grid_boiler,injection,source',
+                               bounds, known_by)
 
 
 def attribution(windows, qualified):

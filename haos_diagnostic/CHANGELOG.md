@@ -1,3 +1,9 @@
+# 1.0.0-alpha.71 — bilan figé et affichage MANUEL
+
+- Le bilan de confort n’intègre que les données reçues au plus tard au moment du gel, même si une donnée tardive porte un horodatage antérieur. Les archives déjà figées restent inchangées.
+- Après rétablissement de la communication, l’alerte de connexion du panneau Boiler disparaît. Les défauts DAC et les refus de commande continuent d’être signalés.
+- Aucun changement dans la régulation, les commandes, le heartbeat ou les protections.
+
 # 1.0.0-alpha.70 — bilans et périmètres
 
 - Distingue les périodes qualifiées du total indépendant et du bilan PV du site.

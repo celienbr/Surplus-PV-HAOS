@@ -8,6 +8,7 @@ import sqlite3
 
 from .comfort_energy import ZONE, MAX_GAP
 from .history_store import parse_time
+from .energy_balance import strict_rows
 
 
 def valid_power(value):
@@ -156,7 +157,7 @@ def estimate(grid_rows, pv_rows, start, now, attributed=()):
     return result
 
 
-def daily_interval_estimate(store, now, entity):
+def daily_interval_estimate(store, now, entity, *, known_by=None):
     if not entity or not entity.strip():
         return {'seconds': 0., 'status': 'PV_SOURCE_UNCONFIGURED'}
     start = now.astimezone(ZONE).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
@@ -171,10 +172,8 @@ def daily_interval_estimate(store, now, entity):
         pv = db.execute("""SELECT event_at,value,entity_id,status FROM pv_actual_observations_v1
             WHERE kind='power' AND entity_id=? AND event_at BETWEEN ? AND ? AND observed_at<=?
             ORDER BY event_at,observed_at""", (entity,*bounds,now.isoformat())).fetchall()
-        exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='daily_energy_balance_v1'").fetchone()
-        strict = db.execute('''SELECT end_at,start_at,other_pv,solar_boiler,injection
-            FROM daily_energy_balance_v1 WHERE end_at>? AND end_at<=? ORDER BY end_at''',
-            (start.isoformat(),now.isoformat())).fetchall() if exists else []
+        strict = strict_rows(db, 'end_at,start_at,other_pv,solar_boiler,injection',
+                             (start.isoformat(), now.isoformat()), known_by)
     # Conflicting duplicate timestamps invalidate an anchor, never bridge it.
     def unique(rows, invalid):
         out = []

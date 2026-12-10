@@ -7,6 +7,7 @@ import sqlite3
 
 from .comfort_energy import MAX_GAP, ZONE
 from .history_store import parse_time
+from .energy_balance import strict_rows
 from .interval_display_energy import strict_windows
 
 UTC = timezone.utc
@@ -142,7 +143,7 @@ def _valid_window(rows, start, end):
     return rows
 
 
-def daily_counter_bars(store, now, options):
+def daily_counter_bars(store, now, options, *, known_by=None):
     if not enabled(options):
         return None
     now = now.astimezone(UTC)
@@ -185,16 +186,14 @@ def daily_counter_bars(store, now, options):
             # them and do not add overlapping integrated intervals.
             other = boiler = strict_export = 0.
             attributed_seconds, attribution_through = 0., None
-            if 'daily_energy_balance_v1' in tables:
-                strict = db.execute("""SELECT end_at,start_at,other_pv,solar_boiler,injection
-                    FROM daily_energy_balance_v1 WHERE end_at>? AND end_at<=? ORDER BY end_at""",
-                    (start.isoformat(),end.isoformat()))
-                for left,right,(o,b,e) in strict_windows(strict,start,end):
-                    attributed_seconds += (right-left).total_seconds()
-                    attribution_through = right.isoformat()
-                    other += o
-                    boiler += b
-                    strict_export += e
+            strict = strict_rows(db, 'end_at,start_at,other_pv,solar_boiler,injection',
+                                 (start.isoformat(), end.isoformat()), known_by)
+            for left,right,(o,b,e) in strict_windows(strict,start,end):
+                attributed_seconds += (right-left).total_seconds()
+                attribution_through = right.isoformat()
+                other += o
+                boiler += b
+                strict_export += e
             if other+boiler > local or strict_export > injection + .002:
                 other = boiler = 0.
                 attributed_seconds, attribution_through = 0., None

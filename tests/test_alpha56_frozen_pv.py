@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Lock
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -9,6 +10,7 @@ from haos_diagnostic.app import diagnostic_server as server
 from haos_diagnostic.app.daily_comfort_goal import DailyEnergySnapshots
 from haos_diagnostic.app.pv_history import PVHistory
 from haos_diagnostic.app.history_store import HistoryStore
+from haos_diagnostic.app.measurements import Measurement
 
 ENTITY='sensor.pv_today'
 T=datetime(2026,12,4,15,12,tzinfo=timezone.utc)
@@ -23,10 +25,11 @@ class FrozenPV(unittest.TestCase):
         self.addCleanup(self.store.close)
         self.history=PVHistory(self.store,create=True)
         self.options={'weather_min_c':55,'pv_actual_energy_today_entity':ENTITY}
-        self.live={'status':'STALE','at':(T-timedelta(minutes=50)).isoformat(),'value':None}
+        self.live={'status':'STALE','at':(T-timedelta(minutes=50)).isoformat(),
+                   'observed_at':T.isoformat(),'value':None}
         pv=SimpleNamespace(history=self.history,snapshot=lambda _:{'today':self.live})
         self.diag=SimpleNamespace(pv_actual=pv,history_store=None,
-                                  energy_dashboard=None,energy_balance=SimpleNamespace(daily=lambda _:PARTIAL))
+                                  energy_dashboard=None,energy_balance=SimpleNamespace(daily=lambda _, *, known_by=None:PARTIAL))
         mock=patch.object(server,'plan_comfort',return_value={'energy_needed_kwh':0})
         mock.start()
         self.addCleanup(mock.stop)
@@ -69,6 +72,40 @@ class FrozenPV(unittest.TestCase):
     def test_valid_zero_is_not_missing(self):
         self.record(T-timedelta(minutes=5),0)
         self.assertEqual(self.total()['production_kwh'],0)
+
+    def test_delayed_capture_excludes_meter_first_seen_after_comfort(self):
+        report = T - timedelta(seconds=3)
+        received = T + timedelta(seconds=1)
+        self.record(report, 2.4, seen=received)
+        self.live.update(status='OK', at=report.isoformat(),
+                         observed_at=received.isoformat(), value=2.4)
+        self.diag.energy_snapshots = DailyEnergySnapshots(self.store)
+        self.diag.lock = Lock()
+        self.diag.options = self.options
+        self.diag.output = SimpleNamespace(lock=Lock(), temperature=Measurement(55, T), max_age=60)
+        server.Diagnostic.capture_daily_energy(self.diag, received)
+        snapshot = self.diag.energy_snapshots.read('2026-12-04')
+        self.assertEqual(snapshot['captured_at'], T.isoformat())
+        self.assertIsNone(snapshot['data'].get('production_kwh'))
+        self.assertEqual(snapshot['data']['production_total_context'], 'UNAVAILABLE_AT_FREEZE')
+        self.assertEqual(self.total(received, frozen=False)['production_kwh'], 2.4)
+
+    def test_later_cache_entry_does_not_replace_or_veto_known_zero(self):
+        self.record(T - timedelta(minutes=1), 0)
+        for status in ('OK', 'CONFLICT', 'ANOMALY'):
+            with self.subTest(status=status):
+                self.live.update(status=status, at=T.isoformat(), value=2.4 if status == 'OK' else None,
+                                 observed_at=(T + timedelta(seconds=1)).isoformat())
+                data = self.total()
+                self.assertEqual(data.get('production_kwh'), 0)
+                self.assertEqual(data['production_total_context'], 'HISTORY')
+
+    def test_undated_cache_needs_historical_evidence_at_freeze(self):
+        self.live.update(status='OK', at=T.isoformat(), value=2.4)
+        for timestamp in (None, 'invalid'):
+            with self.subTest(timestamp=timestamp):
+                self.live['observed_at'] = timestamp
+                self.assertIsNone(self.total().get('production_kwh'))
 
     def test_old_and_yesterday_excluded(self):
         self.record(T-timedelta(hours=2,seconds=1),2.05)

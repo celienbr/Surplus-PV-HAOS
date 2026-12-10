@@ -91,7 +91,7 @@ def diagnostic_powers(pv, pi, po, meter, command):
 
 def synchronized_sample(pv, grid, meter, command, options, now, reject=None,
                         *, sync_limit_seconds=SYNC_SECONDS, grid_anchor=False,
-                        on_qualified_powers=None):
+                        on_qualified_powers=None, command_observed_at=None):
     def rejected(reason):
         if reject is not None:
             reject(reason)
@@ -180,11 +180,40 @@ def synchronized_sample(pv, grid, meter, command, options, now, reject=None,
                     changed_at.isoformat() if source == 'estimated' else None),
                 'asynchronous': spread > SYNC_SECONDS,
                 'sync_spread_seconds': round(spread, 1)}
+    # Report times date the energy. Receipt times establish when all operands
+    # could be used, even if this queued sample is processed much later.
+    try:
+        receipts = [parse_time(pv.get('observed_at')), parse_time(grid.get('updated_at'))]
+        if meter is not None:
+            receipts.append(parse_time(meter.get('observed_at')))
+        else:
+            # Qualifying the estimate can occur after the command last changed.
+            receipts.append(command_observed_at)
+            receipts.append(changed_at)
+        metadata['available_at'] = max(*reports, *receipts)
+    except (TypeError, ValueError):
+        pass  # Keep the live sample, with no claim of availability at a past cutoff.
     # When pairing old network events with later PV reports, store the interval
     # at the network measurement time, not at the later acquisition time.
     end_at = max(reports[1:3]) if grid_anchor else max(reports)
     return (end_at, tuple(reports), parts, source, revision,
             grid['balance_grid_epoch'], grid_w, metadata)
+
+
+def strict_rows(db, columns, bounds, known_by=None):
+    """Read ledger columns on (start, end], optionally as known at a freeze."""
+    table = 'daily_energy_balance_v1'
+    if not db.execute('SELECT 1 FROM sqlite_master WHERE type="table" AND name=?', (table,)).fetchone():
+        return []
+    query = f'SELECT {columns} FROM {table} AS ledger WHERE end_at > ? AND end_at <= ?'
+    if known_by is not None:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                          "AND name='strict_interval_receipts_v1'").fetchone():
+            return []
+        query += """ AND EXISTS (SELECT 1 FROM strict_interval_receipts_v1 AS receipt
+                                  WHERE receipt.end_at=ledger.end_at AND receipt.available_at<=?)"""
+        bounds = (*bounds, known_by.astimezone(timezone.utc).isoformat())
+    return db.execute(query + ' ORDER BY end_at', bounds).fetchall()
 
 
 class DailyEnergyBalance:
@@ -211,6 +240,9 @@ class DailyEnergyBalance:
                 end_at TEXT PRIMARY KEY, start_at TEXT NOT NULL,
                 other_pv TEXT NOT NULL, solar_boiler TEXT NOT NULL,
                 grid_boiler TEXT NOT NULL, injection TEXT NOT NULL, source TEXT NOT NULL)''')
+            # Older releases insert seven positional values into the ledger.
+            store.db.execute('''CREATE TABLE IF NOT EXISTS strict_interval_receipts_v1(
+                end_at TEXT PRIMARY KEY, available_at TEXT NOT NULL)''')
 
     def reject(self, reason):
         with self._diagnostic_lock:
@@ -282,7 +314,7 @@ class DailyEnergyBalance:
         with self._diagnostic_lock:
             self._differential.observe(point)
 
-    def record_grid_event(self, grid, command, dac_reason):
+    def record_grid_event(self, grid, command, dac_reason, *, command_observed_at=None):
         """Capture the pre-control ACK for one newly reported grid sample.
 
         Called by the control worker BEFORE it may issue the next DAC write;
@@ -307,7 +339,7 @@ class DailyEnergyBalance:
             if overflow:
                 # Dropped events make the intervening history unprovable.
                 self._grid_events.clear()
-            self._grid_events.append((at, deepcopy(grid), command, dac_reason))
+            self._grid_events.append((at, deepcopy(grid), command, dac_reason, command_observed_at))
         if overflow:
             self.previous = None
             self.reject('GRID_EVENT_QUEUE_OVERFLOW')
@@ -342,7 +374,7 @@ class DailyEnergyBalance:
             with self._diagnostic_lock:
                 if not self._grid_events:
                     break
-                at, grid, command, reason = self._grid_events[0]
+                at, grid, command, reason, command_seen = self._grid_events[0]
                 candidate = (min(self._pv_events, key=lambda item: abs((item[0]-at).total_seconds()))
                              if self._pv_events else None)
                 eligible = (candidate is not None and
@@ -367,7 +399,7 @@ class DailyEnergyBalance:
             sample = synchronized_sample(paired_pv, grid, meter, command,
                                          options, now, reject,
                                          sync_limit_seconds=BALANCE_SYNC_SECONDS,
-                                         grid_anchor=True,
+                                         grid_anchor=True, command_observed_at=command_seen,
                                          on_qualified_powers=self.observe_differential_point)
             self.observe(sample)
             if sample is not None:
@@ -448,9 +480,13 @@ class DailyEnergyBalance:
             cursor = self.store.db.execute('''INSERT OR IGNORE INTO daily_energy_balance_v1
                 VALUES(?,?,?,?,?,?,?)''', (end.isoformat(), left.isoformat(),
                     *(json.dumps([a, b]) for a, b in zip(left_parts, parts)), stored_source))
+            if cursor.rowcount and old_metadata.get('available_at') and metadata.get('available_at'):
+                available = max(old_metadata['available_at'], metadata['available_at'])
+                self.store.db.execute('INSERT INTO strict_interval_receipts_v1 VALUES (?,?)',
+                                      (end.isoformat(), available.astimezone(timezone.utc).isoformat()))
         self.reject('INTERVAL_ACCEPTED' if cursor.rowcount else 'INTERVAL_DUPLICATE')
 
-    def daily(self, now):
+    def daily(self, now, *, known_by=None):
         start = now.astimezone(ZONE).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
         result = {'balance_status': 'Couverture incomplète', 'balance_through': None,
                   'balance_covered_seconds': 0}
@@ -470,9 +506,7 @@ class DailyEnergyBalance:
         latest = self.previous
         with closing(sqlite3.connect(self.store.path.absolute().as_uri() + '?mode=ro',
                                      uri=True, timeout=5)) as db:
-            rows = db.execute('''SELECT * FROM daily_energy_balance_v1
-                WHERE end_at > ? AND end_at <= ? ORDER BY end_at''',
-                (start.isoformat(), now.isoformat())).fetchall()
+            rows = strict_rows(db, 'ledger.*', (start.isoformat(), now.isoformat()), known_by)
         totals = [0.] * 4
         cursor = start
         continuous = True
@@ -511,7 +545,11 @@ class DailyEnergyBalance:
                            if inferred_zero else '') +
                           (' · synchronisation PV/réseau jusqu’à 30 s (estimation)'
                            if asynchronous else ''))
-        complete = (continuous and latest is not None and cursor == latest[0]
+        # A later live anchor (or a restart) cannot change the end of a
+        # historical sum. The frozen total extends only through the last
+        # contiguous, recently measured interval with both receipts.
+        at_last = known_by is not None or (latest is not None and cursor == latest[0])
+        complete = (continuous and at_last
                     and cursor > start and now - cursor <= timedelta(seconds=MAX_GAP))
         result['balance_complete'] = complete
         if complete:
