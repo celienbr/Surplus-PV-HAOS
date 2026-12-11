@@ -452,15 +452,24 @@
       allocation.seconds <= total.seconds + 1e-6 &&
       Math.abs(solar + allocation.grid_kwh + allocation.unknown_kwh - allocation.total_kwh) < 1e-6 &&
       allocation.total_kwh <= total.kwh + 1e-6;
-    const unknown = included ? Math.max(0, total.kwh - solar - allocation.grid_kwh) : allocation?.unknown_kwh;
+    const unknown = included ? Math.max(0, total.kwh - solar - allocation.grid_kwh) :
+      allocation == null ? total.kwh : allocation.unknown_kwh;
     draw(el('ce-bar'), el('ce-legend'), [
       ['pv','Solaire (PV)',solar], ['grid','Import réseau attribué sur périodes qualifiées',allocation?.grid_kwh],
       ['unknown','Origine non attribuée',unknown]
-    ], included ? total.kwh : allocation?.total_kwh);
+    ], included || allocation == null ? total.kwh : allocation.total_kwh);
     if (el('ce-status')) el('ce-status').textContent = allocation ?
       (included ? 'Origine qualifiée sur ' : 'Périmètre distinct : origine sur ') +
       indicativeDuration(allocation.seconds) + ' · jusqu’à ' + when(allocation.through) +
       ' · import attribué uniquement sur cette période' : 'Répartition indisponible';
+    const qualifiedSeconds = included ? allocation.seconds :
+      (allocation == null ? 0 : null);
+    if (el('ce-status') && valid(total.seconds) && valid(qualifiedSeconds) && total.seconds > qualifiedSeconds) {
+      el('ce-status').textContent += ' · ' + Math.round(total.seconds - qualifiedSeconds) +
+        ' s de puissance boiler sans origine qualifiée. L’import du site seul ne distingue pas les usages.';
+    }
+    if (el('ce-status') && allocation == null && data.indicative_display?.interval_status === 'PV_READINGS_UNUSABLE')
+      el('ce-status').textContent += ' · Aucune plage de puissance PV exploitable dans l’historique indicatif.';
     if (el('ce-status-detail')) el('ce-status-detail').textContent = [
       totalStatus[total.status], continuityStatus[total.continuity],
       total.meter_status && !['OK','UNCONFIGURED'].includes(total.meter_status) ?

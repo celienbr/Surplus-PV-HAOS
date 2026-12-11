@@ -244,10 +244,15 @@ class DailyEnergyBalance:
             store.db.execute('''CREATE TABLE IF NOT EXISTS strict_interval_receipts_v1(
                 end_at TEXT PRIMARY KEY, available_at TEXT NOT NULL)''')
 
-    def reject(self, reason):
+    def last_result(self):
+        with self._diagnostic_lock:
+            event = self._diagnostic_last_event or {}
+            return event.get('reason'), event.get('at')
+
+    def reject(self, reason, *, at=None):
         with self._diagnostic_lock:
             self._diagnostic_counts[reason] = min(1000000, self._diagnostic_counts[reason] + 1)
-            checked_at = (self._diagnostic_inputs or {}).get('checked_at')
+            checked_at = at.isoformat() if at is not None else (self._diagnostic_inputs or {}).get('checked_at')
             event = {'reason': reason, 'at': checked_at}
             self._diagnostic_last_event = event
             if reason == 'INTERVAL_ACCEPTED':
@@ -358,7 +363,7 @@ class DailyEnergyBalance:
                 self._grid_events.clear()
                 self._last_pv_event_at = None
             self.previous = None
-            self.reject('PV_INVALID_OR_STALE')
+            self.reject('PV_INVALID_OR_STALE', at=now)
             return None
         try:
             pv_at = parse_time(pv['at']) if pv.get('status') == 'OK' else None
@@ -387,7 +392,7 @@ class DailyEnergyBalance:
                 self._grid_events.popleft()
             if not eligible:
                 self.previous = None
-                self.reject('GRID_EVENT_NO_PV_PAIR')
+                self.reject('GRID_EVENT_NO_PV_PAIR', at=now)
                 continue
             paired_pv = candidate[1]
             self.observe_inputs(paired_pv, grid, meter, command, reason, now,

@@ -5,6 +5,7 @@
  const mode=el('output-mode');
  const fmt=n=>typeof n==='number'&&Number.isFinite(n)?n.toFixed(4):'—';
  let state=null,token=null,busy=false,editing=false,selecting=false,queue=[],lastStatusError=null,lastDisplayMode=null;
+ let targetDirty=false;
  function selected(s){return s.startup_pending?({MANUEL:'MANUEL_REEL',AUTO:'AUTO_REEL'})[s.requested_mode]||s.mode:s.mode;}
  function paint(s,force=false){if((selecting||busy)&&!force)return;const current=selected(s);if(mode.value!==current)mode.value=current;mode.dataset.mode=current;document.querySelectorAll('[data-output-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.outputMode===current)));}
  function paintSummary(s){
@@ -42,12 +43,15 @@
   const manual=selected(s)==='MANUEL_REEL';
   if(manual&&lastDisplayMode!=='MANUEL_REEL')el('manual-settings').open=true;
   if(!manual&&lastDisplayMode==='MANUEL_REEL')el('manual-settings').open=false;
+  if(lastDisplayMode!==selected(s))targetDirty=false;
   lastDisplayMode=selected(s);
   el('manual-controls').hidden=!manual;
-  el('manual-target').disabled=manual;
+  el('manual-apply-target').hidden=!manual;
+  el('manual-apply-target').disabled=busy||s.startup_pending||!!s.error||!!s.dac_recovery?.pending;
+  el('manual-target-result').textContent=manual&&Number.isFinite(s.target_c)?'Consigne active : '+s.target_c+' °C':'';
   el('manual-target').max=s.thermal_ceiling_c;
-  if(manual)el('manual-target').value=s.target_c??s.saved_manual_target_c??s.thermal_ceiling_c;
-  else if(Number(el('manual-target').value)>s.thermal_ceiling_c)el('manual-target').value=s.thermal_ceiling_c;
+  if(manual&&!targetDirty)el('manual-target').value=s.target_c??s.saved_manual_target_c??s.thermal_ceiling_c;
+  else if(!manual&&Number(el('manual-target').value)>s.thermal_ceiling_c)el('manual-target').value=s.thermal_ceiling_c;
   if(!editing&&!busy){const percent=s.startup_pending?s.saved_manual_percent??0:s.manual_percent;el('manual-power').value=percent;el('manual-percent').textContent=percent+' %';}
   const communication=s.dac.communication==='INACTIVE'?'inactif — non initialisé':s.dac.communication==='ACK'?'dernier échange acquitté':s.dac.communication;
   const test=s.startup_self_test||{};
@@ -62,7 +66,7 @@
  async function send(command){
   const last=queue[queue.length-1];if(command.action==='stop')queue=[command];else if(last&&last.action==='manual'&&command.action==='manual')queue[queue.length-1]=command;else queue.push(command);
   if(busy)return;busy=true;el('output-error').textContent='';
-  try{while(queue.length){const r=await fetch('./api/output',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,command:queue.shift()})});if(!r.ok){let detail='';try{detail=(await r.json()).error||'';}catch(_e){}throw Error('Commande refusée (HTTP '+r.status+')'+(detail?' : '+detail:''));}}}
+  try{while(queue.length){const pending=queue.shift();const r=await fetch('./api/output',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,command:pending})});if(!r.ok){let detail='';try{detail=(await r.json()).error||'';}catch(_e){}throw Error('Commande refusée (HTTP '+r.status+')'+(detail?' : '+detail:''));}if(pending.action==='manual_target' && Number(el('manual-target').value)===pending.target_c)targetDirty=false;}}
   catch(e){queue=[];el('output-error').textContent=String(e);if(state)paint(state,true);}
   finally{busy=false;editing=false;await refresh();}
  }
@@ -77,6 +81,12 @@
    if(!confirm('Confirmer la demande d’arrêt ?')){if(state)paint(state,true);return;}
    send({action:'stop'});
   }else send({action:'mode',mode:mode.value,target_c:Number(el('manual-target').value),confirmed:true});
+ };
+ el('manual-target').oninput=()=>{targetDirty=true;};
+ el('manual-apply-target').onclick=()=>{
+  if(!state||busy||state.mode!=='MANUEL_REEL')return;
+  if(!el('manual-target').reportValidity())return;
+  send({action:'manual_target',target_c:Number(el('manual-target').value),revision:state.revision});
  };
  el('manual-power').oninput=()=>{editing=true;el('manual-percent').textContent=el('manual-power').value+' %';send({action:'manual',percent:Number(el('manual-power').value)});};
  async function calibration(){try{const r=await fetch('./api/dac-measurements',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const data=await r.json();el('calibration-history').textContent=`${data.points.length} relevé(s) historique(s) · `+(data.fit?`gain proposé ${fmt(data.fit.gain)}, décalage ${fmt(data.fit.offset_ma)} mA (non appliqué)`:'aucune correction calculée');}catch(e){el('calibration-history').textContent='Relevés historiques indisponibles : '+e;}}

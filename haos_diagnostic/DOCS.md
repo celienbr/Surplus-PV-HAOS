@@ -1,3 +1,11 @@
+## Alpha.74 — Commande Boiler
+
+En MANUEL, saisir la température puis choisir « Appliquer la consigne active ». La valeur acceptée est affichée séparément. La puissance en cours est conservée sous les conditions thermiques existantes. Une cible atteinte emprunte la transition MANUEL → AUTO après mise à zéro. « Mémoriser » règle séparément les valeurs de préparation.
+
+Après une perte de sonde, l’appoint reste en attente d’une mesure valide. Le dernier point valide sert au diagnostic. La reprise dépend du seuil, de la fenêtre initiale et des sécurités. L’import global et la commande acquittée ne prouvent pas à eux seuls l’origine réseau du boiler.
+
+La télémétrie garde les options existantes de prévisualisation locale et d’envoi privé. Dans le CSV de schéma 2, les lignes de décision portent un objet dans la colonne `decision_v2`. Pi et Po sont en kW, le réseau signé en W (import positif), les courants demandés et acquittés en mA. Les horodatages de traitement convertis du temps monotone sont approximatifs. Une valeur absente reste inconnue. La sélection des événements est limitée par la taille maximale du lot.
+
 ## Alpha.67 : index cumulés gPlugK et fin de lavage
 
 Le bilan daté peut utiliser `sensor.gplugk_z_eo` (injection) et, pour le diagnostic, `sensor.gplugk_z_ei` (import). Il faut les entités Pi/Po gPlugK par défaut, un compteur journalier de production Solarman, et une topologie PV déjà confirmée. `gplugk_energy_index_unit: auto` (par défaut) ne reconnaît que les unités HA Wh/kWh. Si HA n’indique aucune unité, n’utiliser la valeur `Wh` ou `kWh` qu’après vérification de l’unité réelle auprès du compteur. Ne rien changer en cas de doute : l’estimation par puissances reste la solution de secours. Les index ne modifient ni la régulation ni la ventilation par appareil lorsque l’origine est inconnue.

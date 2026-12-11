@@ -72,6 +72,7 @@ class Decision:
 class SurplusRegulator:
     def __init__(self, params: Parameters):
         self.params = params
+        self.last_correction = None
         self.command_w = 0.0
         self.temperature_allows_heating = True
         self._last_temp_limit_c = None
@@ -87,6 +88,7 @@ class SurplusRegulator:
 
     def step(self, grid_w: float, water_temp_c: float, *, temp_limit_c: float | None = None,
              target_export_w: float | None = None) -> Decision:
+        self.last_correction = None
         if not (isfinite(grid_w) and -30000 <= grid_w <= 30000):
             return self.invalid_data("Invalid grid power")
         if not (isfinite(water_temp_c) and -20 <= water_temp_c <= 110):
@@ -140,5 +142,10 @@ class SurplusRegulator:
         rise_limit = p.max_step_w if p.max_rise_step_w is None else p.max_rise_step_w
         fall_limit = p.max_step_w if p.max_fall_step_w is None else p.max_fall_step_w
         delta_w = max(-fall_limit, min(rise_limit, desired_w - self.command_w))
+        # Record actual intermediate values for diagnostics only.
+        self.last_correction = (error_w, correction_w, delta_w, desired_export,
+                                abs(error_w) <= p.grid_deadband_w,
+                                desired_w != self.command_w + correction_w,
+                                delta_w != desired_w - self.command_w)
         self.command_w = max(0.0, min(p.max_power_w, self.command_w + delta_w))
         return Decision(self.command_w, "AUTO_READY", "Valid data; logical command only")

@@ -14,7 +14,7 @@ import sys
 from threading import Event, Thread
 import time
 
-from .telemetry_transport import Batch, PublishError, Publisher, _read_token
+from .telemetry_transport import MAX_CSV, Batch, PublishError, Publisher, _read_token
 
 UTC = timezone.utc
 VERSION = re.compile(r"[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(?:-(?:alpha|beta|rc)\.[0-9]{1,5})?")
@@ -144,11 +144,73 @@ def comfort_energy(payload, t):
     if frozen and not valid:
         return {"state": "ARCHIVE_UNAVAILABLE", "local_day": day}
     d = obj(frozen.get("data")) if valid else x
+    total = obj(d.get('boiler_total'))
+    share = obj(d.get('boiler_attribution'))
+    total_kwh = num(total.get('kwh'),0,5000)
+    pv, grid = (num(share.get(key),0,5000) for key in ('boiler_kwh','grid_kwh'))
+    unknown = None
+    if total_kwh is not None:
+        if d.get('boiler_attribution') is None:
+            unknown = total_kwh
+        elif share.get('subset_of_boiler_total') is True and pv is not None and grid is not None:
+            unknown = num(max(0,total['kwh']-share['boiler_kwh']-share['grid_kwh']),0,5000)
     return {"state": "FROZEN" if valid else "LIVE", "local_day": day,
             "captured_at": stamp(at.timestamp()) if valid else None,
             **{k: num(d.get(k), 0, 5000) for k in
                ("provided_kwh", "pv_kwh", "grid_kwh", "production_kwh", "remaining_kwh", "reference_kwh")},
-            "covered_seconds": num(d.get("balance_covered_seconds"), 0, 90000)}
+            "covered_seconds": num(d.get("balance_covered_seconds"), 0, 90000),
+            "boiler_total_kwh": num(obj(d.get("boiler_total")).get("kwh"), 0, 5000),
+            "boiler_unknown_kwh": unknown,
+            "boiler_seconds": num(obj(d.get("boiler_total")).get("seconds"), 0, 90000),
+            **{"qualified_"+key: num(obj(d.get("boiler_attribution")).get(key), 0, 90000)
+               for key in ("seconds","grid_kwh","boiler_kwh","unknown_kwh","other_kwh","export_kwh")},
+            **{key: stamp(parsed.timestamp()) if (parsed:=parse_stamp(value)) else None
+               for key,value in (("period_start", d.get("period_start")),("production_through",d.get("production_through")),
+                                 ("boiler_through",obj(d.get("boiler_total")).get("through")),
+                                 ("qualified_through",obj(d.get("boiler_attribution")).get("through")))}}
+
+
+# Outbound projection: accept only bounded scalars, finite codes and ISO dates.
+TRACE_NUMBERS = ("net_w before_w final_w min_c ceiling_c target_c temperature_c last_valid_c "
+                 "need_kwh grace_min ack_age_s requested_ma sent_ma ack_ma writes deadband_w threshold_w "
+                 "fine_gain fine_step_w max_w rise_w fall_w reserve_w pi_kw po_kw pi_age_s po_age_s "
+                 "net_error_w correction_w limited_delta_w effective_reserve_w revision grid_seq "
+                 "validation_to_decision_ms receipt_to_validation_ms write_ms pv_w pv_today_kwh meter_boiler_w "
+                 "grid_import_kwh grid_export_kwh configured_gain forecast_reserve_w effective_target_c requested_percent "
+                 "pv_total_kwh house_estimate_w pv_sync_delta_s").split()
+TRACE_DATES = "at deadline last_valid_at probe_at pi_reported_at po_reported_at balance_at write_started_at write_ended_at received_at validated_at decision_at weather_at predictive_at pv_at pv_today_at pv_total_at house_estimate_at meter_boiler_at grid_import_at grid_export_at".split()
+TRACE_ENUMS = ("state mode requested_mode coverage cycle probe heartbeat ack write pi_health po_health "
+               "branch balance_reason weather_state predictive_state pv_state").split()
+TRACE_CODES = STATES | set(("OFF ADAPTIVE ANOMALY CONFLICT LATE ACTIVE IDLE WAITING_SENSOR EXPIRED FRESH OUT_OF_RANGE FUTURE UNAVAILABLE "
+    "MANUEL WRITE NO_WRITE INHIBITED HOLD IMPORT_CAP RAMP POWER_LIMIT DEADBAND FINE PROPORTIONAL "
+    "INTERVAL_ACCEPTED WAITING_NEXT_SAMPLE GRID_EVENT_NO_PV_PAIR PV_INVALID_OR_STALE PV_STALE "
+    "GRID_STALE_OR_FUTURE CLOCK_SKEW DAC_ACK_ABSENT_OR_STALE DAC_ACK_COMMAND_MISMATCH "
+    "DAC_FAULT_LATCHED DAC_RECOVERY_PENDING HEARTBEAT_NOT_CONFIRMED DAC_NO_CONFIRMED_COMMAND "
+    "TOPOLOGY_UNVERIFIED GRID_NOT_TWO_RECENT BOILER_METER_INVALID INVALID_OBSERVATION "
+    "BALANCE_INCONSISTENT COMMAND_CHANGED_AFTER_REPORT COMMAND_OR_SOURCE_CHANGED "
+    "TIMESTAMP_NOT_ADVANCING INTERVAL_INVALID_OR_TOO_LONG GRID_DIRECTION_OR_EPOCH_CHANGED").split())
+
+
+def trace_rows(payload):
+    events = obj(payload).get('decision_trace_v2')
+    if not isinstance(events, list):
+        return
+    for raw in events[-48:]:
+        data = obj(raw)
+        session, seq = data.get('session'), data.get('seq')
+        if any(type(i) is not int or not 0 <= i < 2**53 for i in (session, seq)):
+            continue
+        result = dict(session=session, seq=seq, new_report=flag(data.get('new_report')))
+        for key in TRACE_NUMBERS:
+            result[key] = num(data.get(key), -100000, 2**53-1)
+        for key in TRACE_ENUMS + list(ALARM_IDS):
+            value = data.get(key)
+            result[key] = value if type(value) is str and value in TRACE_CODES else None
+        for key in TRACE_DATES:
+            date = parse_stamp(data.get(key))
+            result[key] = date.isoformat() if date else None
+        if result['at']:
+            yield result
 
 
 class Source:
@@ -172,7 +234,7 @@ class Source:
 
 
 def latest_blob(sample, energy, t, lost, exceptional):
-    return json.dumps({"schema": 1, "created_at": stamp(t), "sample": sample,
+    return json.dumps({"schema": 2, "created_at": stamp(t), "sample": sample,
                        "energy_estimates": energy, "expired_local_batches": lost,
                        "exceptional": exceptional}, allow_nan=False, separators=(",", ":"),
                       sort_keys=True).encode()
@@ -185,6 +247,9 @@ class Local:
         with self.connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript("""
+                CREATE TABLE IF NOT EXISTS trace_v2(session INTEGER, seq INTEGER, t INTEGER, v TEXT,
+                    PRIMARY KEY(session,seq));
+                CREATE INDEX IF NOT EXISTS trace_time ON trace_v2(t);
                 CREATE TABLE IF NOT EXISTS sample(t INTEGER PRIMARY KEY, v TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS outbox(t INTEGER PRIMARY KEY, j BLOB NOT NULL, c BLOB NOT NULL);
                 CREATE TABLE IF NOT EXISTS state(k TEXT PRIMARY KEY, v INTEGER NOT NULL);
@@ -208,8 +273,27 @@ class Local:
     def write_state(db, key, value):
         db.execute("INSERT OR REPLACE INTO state VALUES (?,?)", (key, value))
 
-    def record(self, t, row, exceptional, energy=None, preview=None):
+    def record(self, t, row, exceptional, energy=None, preview=None, traces=()):
         with self.connect() as db:
+            session = self.read_state(db, 'trace_session', -1)
+            sequence = self.read_state(db, 'trace_seq', 0)
+            missed = self.read_state(db, 'trace_missed', 0)
+            for event in traces:
+                if event['session'] != session:
+                    session, sequence = event['session'], 0
+                if event['seq'] <= sequence:
+                    continue
+                missed += event['seq'] - sequence - 1
+                sequence = event['seq']
+                event_time = int(datetime.fromisoformat(event['at']).timestamp())
+                if t-3600 <= event_time <= t+12:
+                    db.execute("INSERT OR IGNORE INTO trace_v2 VALUES (?,?,?,?)",
+                               (event['session'],event['seq'],event_time,json.dumps(event,separators=(',',':'))))
+            for key,value in (('trace_session',session),('trace_seq',sequence),('trace_missed',missed)):
+                self.write_state(db,key,value)
+            db.execute("DELETE FROM trace_v2 WHERE t < ?", (t-3600,))
+            db.execute("DELETE FROM trace_v2 WHERE rowid IN (SELECT rowid FROM trace_v2 "
+                       "ORDER BY t DESC,seq DESC LIMIT -1 OFFSET 3600)")
             db.execute("INSERT OR IGNORE INTO sample VALUES (?,?)", (t, json.dumps(row, allow_nan=False)))
             db.execute("DELETE FROM sample WHERE t < ?", (t - 172800,))
             db.execute("DELETE FROM sample WHERE t < (SELECT min(t) FROM (SELECT t FROM sample ORDER BY t DESC LIMIT ?))",
@@ -223,6 +307,8 @@ class Local:
             alarm_count = self.read_state(db, "alarm_count", 0) if utc_day <= alarm_day else 0
             alarm_due = exceptional and t - last_alarm >= 3600 and alarm_count < 4
             self.write_state(db, "slot", max(utc_slot, previous_slot))
+            if exceptional:
+                self.write_state(db, 'trace_anomaly_at', t)
             if not (due or alarm_due or preview is not None):
                 return
             if alarm_due:
@@ -239,10 +325,29 @@ class Local:
             points = db.execute("SELECT v FROM sample WHERE t > ? AND t <= ? ORDER BY t LIMIT 360",
                                 (max(last, t - 3600), t)).fetchall()
             out = io.StringIO(newline="")
-            w = csv.DictWriter(out, fieldnames=CSV)
+            w = csv.DictWriter(out, fieldnames=CSV + ('decision_v2',))
             w.writeheader()
             for (payload,) in points:
                 w.writerow(json.loads(payload))
+            # Newest events first for selection; serialize selected events chronologically.
+            # JSON projection is ASCII, including escaped strings; count CSV quoting exactly.
+            remaining = MAX_CSV - len(out.getvalue().encode())
+            selected = []
+            skipped = 0
+            anomaly = self.read_state(db, 'trace_anomaly_at', 0)
+            for event_at, seq, event in db.execute(
+                    "SELECT t,seq,v FROM trace_v2 WHERE t>? AND t<=? "
+                    "ORDER BY (abs(t-?) <= 600) DESC,t DESC,seq DESC", (max(last,t-3600),t,anomaly)):
+                line = ','*len(CSV) + '"' + event.replace('"','""') + '"\r\n'
+                if len(line) > remaining:
+                    skipped += 1
+                    continue
+                selected.append((event_at,seq,line))
+                remaining -= len(line)
+            out.writelines(line for _,_,line in sorted(selected))
+            row = dict(row, trace_missed_sequences=missed, trace_selected=len(selected), trace_omitted_by_byte_limit=skipped,
+                       pending_batches=db.execute("SELECT count(*) FROM outbox").fetchone()[0],
+                       batch_csv_bytes=len(out.getvalue().encode()))
             lost = self.read_state(db, "expired", 0)
             if last < t - 3600:
                 lost += 1
@@ -361,14 +466,19 @@ def main(option_file=Path("/data/options.json"), data=Path("/data/surplus_pv_tel
                 label = "read route ready" if row["available"] else "diagnostics unavailable"
                 print(f"Surplus PV telemetry: {label}", flush=True)
                 previous_health = row["available"]
-            extra = local.wants_extra(t)
-            energy = None
-            if extra and row["available"]:
-                energy = comfort_energy(src.read("comfort"), time.time())
-                if opts.get("telemetry_include_hourly_pv") is True:
-                    row.update(pv_from_energy(src.read("energy"), time.time()))
-            local.record(t, row, alarms.observe(row), energy,
-                         None if enabled else data / "preview.json")
+            try:
+                extra = local.wants_extra(t)
+                energy = None
+                if extra and row["available"]:
+                    energy = comfort_energy(src.read("comfort"), time.time())
+                    if opts.get("telemetry_include_hourly_pv") is True:
+                        row.update(pv_from_energy(src.read("energy"), time.time()))
+                local.record(t, row, alarms.observe(row), energy,
+                             None if enabled else data / "preview.json", trace_rows(payload))
+            except (OSError, sqlite3.Error):
+                # Local disk/lock failures affect only this optional worker.
+                stop.wait(30)
+                continue
             stop.wait(max(0.1, 10 - (time.monotonic() - tick)))
     finally:
         stop.set()

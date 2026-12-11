@@ -313,6 +313,16 @@ class Diagnostic:
         self.stop_persistence_pending = False
         # A remembered slider setting is a preference, never a new command.
         self._manual_pending_percent = 0.0
+        self.trace_enabled = (options.get('telemetry_preview') is True or
+                              (options.get('telemetry_export') is True and
+                               options.get('telemetry_private_actions_off_verified') is True))
+        self.trace_buffer = deque(maxlen=48)
+        self.trace_sequence = 0
+        self.trace_session = secrets.randbits(48)
+        self.trace_state = None
+        self.trace_balance = (None, None)
+        self.trace_pv = {}
+        self.trace_indices = {}
         configured_options = dict(options)
         configured_options.pop("requested_mode", None)
         settings_existed = (self.user_settings_path is not None and
@@ -387,6 +397,9 @@ class Diagnostic:
         self._backup_next_step = None
         self._backup_cycle_deadline = None
         self._backup_completed_deadline = None
+        self._backup_pause = None
+        self._backup_expired = None
+        self._last_comfort_measure = None
         self.watchdog_profile = None
         self.watchdog_opening = False
         self.calibration = calibration_store
@@ -519,12 +532,16 @@ class Diagnostic:
         temperature_invalid = False
         failure_stage = 'meter'
         calculation_failed = False
+        trace_sensors = {}
+        feedback = None
+        capped_import = False
         with self.lock:
             self.auto_applied = None
             if generation != self._control_generation:
                 self.regulator.invalid_data('Output mode changed; discard old automatic command')
                 self._backup_next_step = None
-                self._backup_cycle_deadline = None
+                if not (self.output.snapshot()['auto_suspended'] and self.output.mode == 'AUTO_REEL'):
+                    self._backup_cycle_deadline = None
                 if not self.output.snapshot()['auto_suspended']:
                     self._last_meter_report = None
                     self._last_meter_reports = None
@@ -553,6 +570,7 @@ class Diagnostic:
                             "po": describe_sensor(raw_po, self.options["po_entity"],
                                                   now, self.options["max_age_seconds"]),
                         }
+                        trace_sensors = self.sensor_diagnostics
                         fresh_sensors = [s for s in self.sensor_diagnostics.values() if s['health'] == 'FRESH']
                         if fresh_sensors:
                             meter_observation = {
@@ -701,9 +719,26 @@ class Diagnostic:
                 self.comfort_estimate = None
                 self.comfort = plan_comfort(self.options, now, water_c, self.profile)
                 self.comfort["temperature_source"] = self.temperature_source
+                self._last_comfort_measure = {
+                    'temperature_c': water_c, 'at': temperature.measured_at.isoformat(),
+                    'remaining_kwh': self.comfort['energy_needed_kwh']}
                 backup = self.comfort['backup_power_w']
                 deadline = self.comfort['deadline_utc']
                 automatic = self.output.snapshot()['mode'] == 'AUTO_REEL'
+                if self._backup_pause is not None:
+                    saved = self._backup_pause
+                    if not automatic or not self.options['grid_backup_enabled'] or self.dac_fault_latched:
+                        self._backup_pause = None
+                    elif now > datetime.fromisoformat(saved) + timedelta(minutes=self.options['comfort_grace_minutes']):
+                        self._backup_completed_deadline = self._backup_expired = saved
+                        self._backup_pause = None
+                    elif water_c >= self.options['weather_min_c']:
+                        self._backup_completed_deadline = saved
+                        self._backup_pause = None
+                    elif (self.requested_mode == 'AUTO' and self.heartbeat.snapshot()['state'] == 'NORMAL'
+                          and not self.resume_pending and not self.shutdown_event.is_set()):
+                        self._backup_cycle_deadline = saved
+                        self._backup_pause = None
                 # A latched cycle is not permission for unbounded grid import.
                 # Once its original Zurich deadline's grace period has passed,
                 # end that occurrence even if water is still below Tmin.
@@ -728,6 +763,7 @@ class Diagnostic:
                         and deadline != self._backup_completed_deadline
                         and self._backup_cycle_deadline is None):
                     self._backup_cycle_deadline = deadline
+                    self._backup_expired = None
                 backup_due = self._backup_cycle_deadline is not None
                 backup_tick = False
                 # Regulate only when real AUTO is selected. The meter already
@@ -790,6 +826,7 @@ class Diagnostic:
                     decision = self.regulator.step(meter_w, water_c, temp_limit_c=limit,
                                                    target_export_w=reserve)
                     self.auto_applied = {**target, 'at': now.isoformat()}
+                    feedback = self.regulator.last_correction
                     if decision.state == 'AUTO_READY':
                         if new_sample:
                             # Honor the deadband when balanced. For import
@@ -797,6 +834,7 @@ class Diagnostic:
                             # the fall ramp to avoid sustained grid purchases.
                             if meter_w + reserve > self.regulator.params.grid_deadband_w:
                                 available = old_command - meter_w - reserve
+                                capped_import = decision.command_w > max(0, available)
                                 self.regulator.command_w = min(decision.command_w, max(0, available))
                         else:
                             # The thermal gate above must still run every cycle,
@@ -834,6 +872,9 @@ class Diagnostic:
                         "meter_w": round(meter_w),
                     })
             except Exception as exc:
+                if (failure_stage == 'thermal' and self._backup_cycle_deadline
+                        and self.output.mode == 'AUTO_REEL' and self.options['grid_backup_enabled']):
+                    self._backup_pause = self._backup_cycle_deadline
                 self._backup_cycle_deadline = None
                 if failure_stage == 'meter':
                     self.alarms.observe('A004', 'DEFAUT', now)
@@ -1019,6 +1060,14 @@ class Diagnostic:
             self.comfort['backup_requested_w'] = (
                 self.latest['requested_boiler_w']
                 if self.latest['control_state'] == 'COMFORT_BACKUP' else 0)
+            if self._backup_pause and now > datetime.fromisoformat(self._backup_pause) + timedelta(
+                    minutes=self.options['comfort_grace_minutes']):
+                self._backup_completed_deadline = self._backup_expired = self._backup_pause
+                self._backup_pause = None
+            self.comfort['backup_cycle_state'] = ('WAITING_SENSOR' if self._backup_pause else
+                'EXPIRED' if self._backup_expired else 'ACTIVE' if self._backup_cycle_deadline else 'IDLE')
+            self.comfort['backup_cycle_deadline'] = self._backup_pause or self._backup_cycle_deadline or self._backup_expired
+            self.comfort['last_valid_measure'] = self._last_comfort_measure
             self.latest['control_decision'] = {
                 'meter_report_at': [stamp.isoformat() for stamp in meter_reports],
                 'new_meter_sample': bool(meter_new_sample),
@@ -1033,6 +1082,13 @@ class Diagnostic:
                 'heartbeat_state': self.heartbeat.snapshot().get('state'),
                 'alarms': {item['id']: item['state'] for item in self.alarms.snapshot()['alarms']},
             }
+            if self.trace_enabled:
+                try:
+                    self._trace_decision(now, output, meter_new_sample, feedback, capped_import, timing, trace_sensors)
+                except Exception:
+                    # Optional instrumentation must not interrupt control or liveness.
+                    # Do not include exception data or log once per control cycle.
+                    pass
             # Progress is a liveness report, not an aggregate sensor-health
             # flag. An invalid AUTO calculation has already been inhibited by
             # observe_auto; MANUEL does not depend on the grid meter at all.
@@ -1049,6 +1105,74 @@ class Diagnostic:
         elif self.history_store is not None:
             self._record_telemetry(now, result)
         return result
+
+    def _trace_decision(self, now, output, new_report, feedback, capped_import, timing, sensors):
+        d = self.latest['control_decision']
+        probe = self.boiler_temperature_diagnostic
+        cycle = self.comfort['backup_cycle_state']
+        ack = output.get('last_i2c') or {}
+        signature = (d['state'], d['mode'], cycle, probe.get('status'), ack.get('result'),
+                     d['heartbeat_state'], tuple(d['alarms'].values()), d['coverage'], self.trace_balance[0])
+        if not new_report and signature == self.trace_state:
+            return
+        self.trace_state = signature
+        self.trace_sequence += 1
+        p = self.regulator.params
+        last = self._last_comfort_measure or {}
+        event = dict(session=self.trace_session, seq=self.trace_sequence, at=now.isoformat(),
+                     grid_seq=self.control_sample_count, new_report=new_report, revision=output['revision'],
+                     state=d['state'], mode=d['mode'], requested_mode=self.requested_mode, coverage=d['coverage'],
+                     net_w=d['meter_w'], before_w=d['command_before_w'], final_w=d['command_after_w'],
+                     cycle=cycle, deadline=self.comfort['backup_cycle_deadline'], grace_min=self.options['comfort_grace_minutes'],
+                     min_c=self.options['weather_min_c'], ceiling_c=output.get('thermal_ceiling_c'),
+                     configured_gain=p.gain, forecast_reserve_w=self.options['weather_reserve_w'] if self.weather_enabled else 0,
+                     effective_target_c=(self.auto_applied or {}).get('target_c'),
+                     weather_state=self.weather.get('status'), weather_at=self.weather.get('forecast_timestamp'),
+                     predictive_state=self.predictive.get('status'), predictive_at=self.predictive.get('calculated_at'),
+                     requested_percent=output.get('manual_percent') if output['mode']=='MANUEL_REEL' else None,
+                     target_c=output.get('target_c'), probe=probe.get('status'), probe_at=probe.get('report_at'),
+                     temperature_c=self.water_temperature_c, last_valid_c=last.get('temperature_c'),
+                     last_valid_at=last.get('at'), need_kwh=last.get('remaining_kwh'),
+                     heartbeat=d['heartbeat_state'], ack=ack.get('result'), ack_age_s=output.get('last_ack_age_s'),
+                     requested_ma=output.get('requested_ma'), ack_ma=output['dac'].get('last_acknowledged_ma'),
+                     write=(timing or {}).get('outcome'), writes=output.get('i2c_writes'),
+                     deadband_w=p.grid_deadband_w, threshold_w=p.fine_threshold_w, fine_gain=p.fine_gain,
+                     fine_step_w=p.fine_step_w, max_w=p.max_power_w, rise_w=p.max_rise_step_w,
+                     fall_w=p.max_fall_step_w, reserve_w=p.target_export_w)
+        event.update(self.trace_pv)
+        event.update(self.trace_indices)
+        event['balance_reason'], event['balance_at'] = self.trace_balance
+        if timing:
+            exchange = timing.get('i2c') or {}
+            if exchange and exchange.get('result') == 'ACK':
+                event['sent_ma'] = output['dac'].get('last_acknowledged_ma')
+            wall = datetime.now(timezone.utc)
+            mono = time.monotonic_ns()
+            for field,key in (('received_at','cache_received_ns'),('validated_at','validated_ns'),
+                              ('decision_at','setpoint_ready_ns')):
+                if timing.get(key) is not None:
+                    event[field] = (wall - timedelta(microseconds=(mono-timing[key])/1000)).isoformat()
+            event['validation_to_decision_ms'] = (timing['setpoint_ready_ns'] - timing['validated_ns']) / 1e6
+            if timing.get('cache_received_ns') is not None:
+                event['receipt_to_validation_ms'] = (timing['validated_ns'] - timing['cache_received_ns']) / 1e6
+        if ack.get('end_ns') is not None and ack.get('start_ns') is not None:
+            wall, mono = datetime.now(timezone.utc), time.monotonic_ns()
+            event['write_started_at'] = (wall - timedelta(microseconds=(mono-ack['start_ns'])/1000)).isoformat()
+            event['write_ended_at'] = (wall - timedelta(microseconds=(mono-ack['end_ns'])/1000)).isoformat()
+            event['write_ms'] = (ack['end_ns'] - ack['start_ns']) / 1e6
+        event.update(d['alarms'])
+        for direction in ('pi','po'):
+            sensor = sensors.get(direction) or {}
+            for field in ('kw','reported_at','health','age_s'):
+                event[direction+'_'+field] = sensor.get(field)
+        if feedback:
+            error, correction, delta, reserve, deadband, clipped, ramped = feedback
+            event.update(net_error_w=-error, correction_w=correction, limited_delta_w=delta,
+                         effective_reserve_w=reserve, branch=('HOLD' if not new_report else 'IMPORT_CAP'
+                         if capped_import else 'RAMP' if ramped else 'POWER_LIMIT' if clipped else
+                         'DEADBAND' if deadband else 'FINE' if p.fine_threshold_w is not None
+                         and abs(error)<=p.fine_threshold_w else 'PROPORTIONAL'))
+        self.trace_buffer.append(event)
 
     def _record_telemetry(self, now, result):
         if self.history_store is not None:
@@ -1307,12 +1431,16 @@ class Diagnostic:
                     return
                 self._select_output_mode(values)
                 return
+            if action == 'manual_target' and set(values) == {'action', 'target_c', 'revision'}:
+                self._update_active_manual_target(values)
+                return
             if action == 'manual' and set(values) == {'action', 'percent'}:
                 self._set_manual_percent(values)
                 return
             raise ValueError('Unknown or invalid output command')
 
     def _stop_requested_output(self):
+        self._backup_pause = self._backup_cycle_deadline = self._backup_expired = None
         self.requested_mode = 'ARRET'
         self.resume_pending = False
         self.startup_zeroed = False
@@ -1374,6 +1502,7 @@ class Diagnostic:
             raise
         self.stop_persistence_pending = False
         self.settings_error = None
+        self._backup_pause = self._backup_cycle_deadline = self._backup_expired = None
         self.requested_mode = requested
         if requested == 'MANUEL':
             self._manual_pending_percent = 0.0
@@ -1402,6 +1531,31 @@ class Diagnostic:
             self._queue_output_restore()
         else:
             self.startup_reason = None
+
+    def _update_active_manual_target(self, values):
+        # Active session only. Remembering defaults remains an explicit preference.
+        out = self.output
+        with out.lock:
+            if (self.requested_mode != 'MANUEL' or out.mode != 'MANUEL_REEL'
+                    or self.resume_pending or self.dac_fault_latched or out.error
+                    or type(values['revision']) is not int or values['revision'] != out.revision):
+                raise ValueError('Réglage refusé : état MANUEL modifié ou indisponible')
+            self._require_watchdog()
+            now = datetime.now(timezone.utc)
+            target = number(values['target_c'], 30, out.ceiling)
+            if not valid_boiler_temperature(out.temperature, now, out.max_age):
+                raise ValueError('Température fraîche requise')
+            # Raising the target must not skip a completion already due.
+            if out.temperature.value < out.target_c:
+                out.target_c = target
+                out.revision += 1
+            try:
+                completed = out.observe_temperature(out.temperature, out.ceiling, out.max_age, now)
+            except OSError:
+                self._latch_dac_fault()
+                raise
+        if completed:
+            self._complete_manual_to_auto_locked()
 
     def _set_manual_percent(self, values):
         if self.requested_mode != 'MANUEL':
@@ -1995,7 +2149,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.0.0-alpha.73",
+            "version": "1.0.0-alpha.74",
             "weather_toggle_token": self.weather_toggle_token,
             "read_only": False,
             "temperature_source": self.temperature_source,
@@ -2057,6 +2211,17 @@ class Diagnostic:
                     else:
                         command, dac_reason = self.output.energy_estimate(
                             self.options['max_age_seconds'], explain=True)
+        if self.trace_enabled:
+            power, today = observations['power'], observations['today']
+            total, house = observations['total'], observations['self']
+            self.trace_pv = dict(pv_w=power.get('value') if power.get('status')=='OK' else None,
+                pv_at=power.get('at'), pv_state=power.get('status'),
+                pv_total_at=total.get('at'), pv_total_kwh=total.get('value') if total.get('status')=='OK' else None,
+                house_estimate_at=house.get('at'), house_estimate_w=house.get('house_w') if house.get('status')=='OK' else None,
+                pv_sync_delta_s=house.get('sync_delta_seconds'),
+                pv_today_kwh=today.get('value') if today.get('status')=='OK' else None,
+                pv_today_at=today.get('at'), meter_boiler_w=(meter or {}).get('value')
+                if (meter or {}).get('status')=='OK' else None, meter_boiler_at=(meter or {}).get('at'))
         sample = None
         try:
             now = now or datetime.now(timezone.utc)
@@ -2081,6 +2246,8 @@ class Diagnostic:
             self.energy_balance.previous = None
             LOG.exception('Écriture du bilan photovoltaïque impossible')
         try:
+            if self.trace_enabled:
+                self.trace_balance = self.energy_balance.last_result()
             # This display-only state must continue to advance even with no
             # browser connected. It never participates in output decisions.
             if self.daily_comfort_goal is not None and sample is not None:
@@ -2113,6 +2280,10 @@ class Diagnostic:
                     observed.append(item)
             except (OSError, ValueError, RuntimeError, TypeError):
                 continue
+        if self.trace_enabled:
+            self.trace_indices = {key: value for item in observed for key, value in (
+                (item['kind']+'_kwh', item['value'] if item['status']=='OK' else None),
+                (item['kind']+'_at', item['at']))}
         if observed:
             try:
                 history.record(observed)
@@ -2624,6 +2795,7 @@ def handler_factory(diag: Diagnostic):
             elif path in ("/api/status", "/status", "/api/telemetry"):
                 with diag.lock:
                     state = diag.snapshot()
+                    trace = list(getattr(diag, 'trace_buffer', ())) if path == "/api/telemetry" else None
                 if path == "/api/telemetry":
                     # Native HA REST sensors need no settings/session token.
                     control_decision = state.get('control_decision')
@@ -2632,6 +2804,7 @@ def handler_factory(diag: Diagnostic):
                         "water_temperature_c", "updated_at", "status", "meter_w",
                         "requested_boiler_w", "control_state", "comfort")}
                     state['control_decision'] = control_decision
+                    state['decision_trace_v2'] = trace
                 body = json.dumps(state, ensure_ascii=False, allow_nan=False).encode("utf-8")
                 content_type = "application/json; charset=utf-8"
             else:

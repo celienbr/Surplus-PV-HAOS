@@ -20,13 +20,14 @@
   <p class="muted diagnostic-only">Le plafond thermique et l’autorisation d’appoint réseau restent définis par la configuration existante.</p></section>
   <p class="diagnostic-only">La commande zéro ne prouve pas l'absence de chauffe. AUTO réel exige une courbe de puissance mesurée et confirmée dans les options de l'add-on.</p>
   <details id="manual-settings" class="boiler-manual-settings"><summary>Préparer / régler le mode MANUEL</summary><h3 class="diagnostic-only"><svg class="spv-icon b3-icon" viewbox="0 0 24 24" aria-hidden="true" data-variant="B"><path d="M9 21c-4-3.1-4-6.3-2.6-7.2.9-.7 2.1.1 3.3 1.4V6.5a2 2 0 0 1 4 0V12l1-2a1.8 1.8 0 0 1 3 1.1v5.2c0 2.6-1.7 4.7-4.5 4.7z"></path><path d="M17 3v3M20 4l-2 2M14 2l1 3" class="orange-stroke"></path></svg> Réglages MANUEL</h3><label>Température de consigne MANUEL °C <input id="manual-target" type="number" min="30" max="80" step="0.5" value="70"></label>
+  <button type="button" id="manual-apply-target" hidden>Appliquer la consigne active</button><span id="manual-target-result" role="status"></span>
   <button type="button" id="manual-save">Mémoriser les réglages MANUEL</button><span id="manual-save-result" role="status"></span><p id="manual-saved" class="muted diagnostic-only">Réglages mémorisés indisponibles.</p>
  <div id="manual-controls" hidden>
    <p class="diagnostic-only">Température valide requise. La position de S1 et K2 n'est pas mesurée.</p>
   <label><svg class="spv-icon b3-icon" viewbox="0 0 24 24" aria-hidden="true" data-variant="B"><path d="M5 17a8 8 0 1 1 14 0"></path><path d="M12 14.5 17 9"></path><circle cx="12" cy="14.5" r="1.3" class="blue-fill"></circle><path d="M8 20h8M7 8l-1.2-1.2M17 8l1.2-1.2M12 5V3"></path></svg> Commande DAC <output id="manual-percent">0 %</output><input id="manual-power" type="range" min="0" max="100" step="1" value="0"></label>
    <p class="diagnostic-only">La puissance réelle n'est pas calibrée. En mode réel, 0 % demande 0 mA ; cela ne constitue pas une coupure de sécurité.</p>
  </div>
-  </details><p id="output-restore" class="diagnostic-only" role="status"></p><p id="output-state" class="diagnostic-only" role="status"></p><p id="output-error" class="diagnostic-only" role="alert"></p>
+  </details><p id="output-restore" class="diagnostic-only" role="status"></p><p id="output-state" class="diagnostic-only" role="status"></p><p id="output-error" role="alert"></p>
   <p class="diagnostic-only">Le calcul conserve la planification de confort. Après redémarrage, MANUEL attend une nouvelle commande confirmée. L’état physique peut être inconnu ; les protections indépendantes restent nécessaires.</p>
 </section></main><nav class="bottom" aria-label="Navigation"><a href="./#pilotage" class="nav-button">Pilotage</a><a href="./#sorties" class="nav-button diagnostic-only">Sortie</a><a href="./#entrees" class="nav-button">Entrée</a><a href="./#profil" class="nav-button">Profil 48 h</a></nav><script>
 "use strict";
@@ -66,7 +67,7 @@ async function refresh(){
   if(o.use_addon_settings) $('comfort-settings-result').textContent='Confort piloté par Supervisor ; désactiver « use_addon_settings » dans les options de l’add-on pour modifier ici.';
   window.b3Token=p.weather_toggle_token; window.b3Options=o;
   $('manual-saved').textContent='Mémorisé : '+deg(o.manual_target_c)+' · '+(good(o.manual_percent)?o.manual_percent+' %':'—')+' ; aucune commande n’est réappliquée au redémarrage.';
-  if(!manualPreferenceLoaded && o.manual_target_c!=null && document.activeElement!==$('manual-target')){
+  if(!manualPreferenceLoaded && p.output_control?.mode !== 'MANUEL_REEL' && o.manual_target_c!=null && document.activeElement!==$('manual-target')){
    $('manual-target').value=o.manual_target_c; manualPreferenceLoaded=true;
   }
   const pred=p.predictive||{};
@@ -89,7 +90,7 @@ async function refresh(){
   $("conn-dot").className="statusdot "+(p.communication_healthy?"ok":"warn");
   $("conn-text").textContent="Surveillance · version "+p.version;
   const c=p.comfort||{};
-  $("comfort-state").textContent=c.reason||"Plan de confort indisponible";
+  $("comfort-state").textContent=({WAITING_SENSOR:'Appoint en attente d’une mesure thermique valide.',EXPIRED:'Reprise de l’appoint expirée : échéance et délai de grâce dépassés.'})[c.backup_cycle_state]||c.reason||'Plan de confort indisponible';
   const instant=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))?new Date(value).toLocaleString('fr-CH',{timeZone:'Europe/Zurich',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZoneName:'shortOffset'}):'—';
   $("comfort-details").textContent="Minimum à "+instant(c.deadline)+" · dernier départ prudent "+instant(c.latest_start)+" · appoint demandé "+watts(c.backup_requested_w ?? c.backup_power_w)+" · appoint "+(o.grid_backup_enabled?'autorisé pour le minimum':'interdit')+".";
 

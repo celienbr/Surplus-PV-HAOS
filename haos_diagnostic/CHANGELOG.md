@@ -1,3 +1,10 @@
+# 1.0.0-alpha.74 — Confort, consigne MANUEL et diagnostic
+
+- Confort indique la durée du boiler sans origine qualifiée. Un PV absent laisse sa part inconnue même lorsque le site importe.
+- « Appliquer la consigne active » modifie la cible de la session MANUEL. « Mémoriser » conserve les valeurs de préparation. La saisie seule ne transmet aucune commande.
+- Un cycle d’appoint interrompu par la sonde peut reprendre sur une nouvelle mesure valide avant la fin de sa fenêtre autorisée. Le panneau signale la pause et l’expiration.
+- Le diagnostic optionnel enregistre une trace bornée des rapports, décisions, acquittements et changements d’état (schéma 2).
+
 # 1.0.0-alpha.73 — attribution de l’appoint du boiler (#118)
 
 - Le bilan Confort applique en appoint les mêmes contrôles d’attribution que pour les autres modes : estimation issue d’une consigne DAC acquittée et cohérente, relevés PV/réseau synchronisés et cohérents et topologie vérifiée. Un éventuel compteur dédié reste prioritaire.
