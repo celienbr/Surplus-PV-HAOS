@@ -4,6 +4,9 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from threading import RLock
 from time import monotonic, monotonic_ns
+from math import isfinite
+from collections import deque
+from .backup_duration import BackupDuration
 
 from .gp8600 import number
 from .boiler_temperature import valid_boiler_temperature
@@ -37,20 +40,27 @@ class OutputControl:
         self.i2c_writes = 0
         self.i2c_avoided = 0
         self.energy_command = None
+        self._backup_command_events = deque(maxlen=4096)
+        self._backup_permit = None
+        self._backup_used = False
+        self._backup_forbidden = False
 
     def _initialize(self):
         self.energy_command = None
         start = monotonic_ns()
         try:
             self.dac.initialize()
+            self._record_backup_command(0.)
             self.error = None
             self.last_i2c = {'start_ns': start, 'end_ns': monotonic_ns(), 'result': 'ACK'}
         except OSError as exc:
+            self._record_backup_command(None)
             self.error = str(exc)[:160]
             self.last_i2c = {'start_ns': start, 'end_ns': monotonic_ns(), 'result': 'ERROR'}
             self.reason = "I²C indisponible ; sortie physique inconnue"
 
     def _clear(self, reason):
+        self._backup_permit = None
         self.revision += 1
         self.mode, self.enabled = "AUTO", False
         self.requested_ma = self.manual_percent = self.auto_power_w = 0.
@@ -65,6 +75,7 @@ class OutputControl:
         try:
             self.dac.set_current(ma)
         except OSError as exc:
+            self._record_backup_command(None)
             self.energy_command = None
             self.last_i2c = {'start_ns': start, 'end_ns': monotonic_ns(), 'result': 'ERROR'}
             if self.mode == 'AUTO_REEL':
@@ -81,6 +92,7 @@ class OutputControl:
             self.error = str(exc)[:160]
             raise
         self.last_i2c = {'start_ns': start, 'end_ns': monotonic_ns(), 'result': 'ACK'}
+        self._record_backup_command(ma)
         if self.energy_command is None or self.energy_command[0] != ma:
             self.energy_command = ma, datetime.now(timezone.utc)
 
@@ -118,19 +130,103 @@ class OutputControl:
         t = self.temperature
         return valid_boiler_temperature(t, now, self.max_age)
 
+    def _record_backup_command(self, ma):
+        # ACK records a command, not measured current or delivered energy.
+        curve = self.power_curve
+        signature = (tuple(curve.points), curve.validated) if curve is not None else None
+        self._backup_command_events.append((datetime.now(timezone.utc), monotonic(), ma, signature))
+
+    def _backup_command_energy_since(self, observed_at, now, tick):
+        """Return estimated commanded kWh, or None on any missing evidence."""
+        if observed_at is None or observed_at.tzinfo is None or now.tzinfo is None or observed_at > now:
+            return None
+        events = list(self._backup_command_events)
+        preceding = [i for i, event in enumerate(events) if event[0] <= observed_at]
+        if not preceding:
+            return None
+        events = events[preceding[-1]:]
+        baseline_wall, baseline_tick, _, _ = events[0]
+        if not isfinite(tick) or tick < baseline_tick or abs((now-baseline_wall).total_seconds()-(tick-baseline_tick)) > 1:
+            return None
+        total = 0.0
+        cursor = observed_at
+        previous_tick = baseline_tick
+        for index, (wall, event_tick, ma, signature) in enumerate(events):
+            if (not isfinite(event_tick) or event_tick < previous_tick or wall > now or
+                    abs((wall-baseline_wall).total_seconds()-(event_tick-baseline_tick)) > 1 or ma is None):
+                return None
+            previous_tick = event_tick
+            interval_end = events[index+1][0] if index+1 < len(events) else now
+            interval_start = max(cursor, wall)
+            if interval_end < interval_start:
+                return None
+            if ma == 0:
+                watts = 0.0
+            else:
+                curve = self.power_curve
+                if curve is None or signature != (tuple(curve.points), curve.validated) or not curve.validated:
+                    return None
+                watts = curve.power_for_current(ma)
+                if watts is None or not isfinite(watts) or watts < 0 or watts > self.max_power:
+                    return None
+            total += watts * (interval_end-interval_start).total_seconds()/3600000
+            cursor = interval_end
+        return total
+
+    def _admit_backup(self, *, revision, budget_kwh, window_remaining_s, observed_at):
+        """Internal only. Caller must persist occurrence and qualify the outage."""
+        with self.lock:
+            if (self._backup_used or self._backup_forbidden or self.mode != 'AUTO_REEL' or self.revision != revision
+                    or self.temperature is not None or self.error or not self.dac.ready
+                    or not self.power_curve or not self.power_curve.validated
+                    or self.requested_ma != 0 or self.dac.snapshot().get('last_acknowledged_ma') != 0):
+                raise ValueError('Secours indisponible')
+            tick = monotonic()
+            deducted = self._backup_command_energy_since(observed_at,datetime.now(timezone.utc),tick)
+            if deducted is None:
+                raise ValueError('Historique des commandes incomplet')
+            remaining = max(0.0, budget_kwh-deducted)
+            if remaining <= 0:
+                raise ValueError('Budget théorique épuisé')
+            permit = BackupDuration(remaining, monotonic_now=tick,
+                                    window_remaining_s=window_remaining_s)
+            permit.remaining_budget_kwh = remaining
+            permit.pre_admission_estimate_kwh = deducted
+            self._backup_used = True
+            self._backup_permit = permit
+            return permit
+
+    def _invalidate_backup(self):
+        with self.lock:
+            if self._backup_permit is not None:
+                self._backup_permit.stopped = True
+                self._backup_permit = None
+                self._suspend_auto('Secours interrompu')
+
     def observe_temperature(self, measurement, ceiling, max_age, now=None):
         now = now or datetime.now(timezone.utc)
         with self.lock:
             valid = valid_boiler_temperature(measurement, now, max_age)
+            safe_outage = (measurement is None or
+                (isinstance(measurement.value, (int, float)) and not isinstance(measurement.value, bool)
+                 and isfinite(measurement.value) and 0 <= measurement.value < min(83, ceiling)))
+            if measurement is not None:
+                if not safe_outage:
+                    self._backup_forbidden = True
+                elif valid:
+                    self._backup_forbidden = False
+            if self._backup_permit is not None and (valid or not safe_outage):
+                self._invalidate_backup()
             self.temperature, self.ceiling, self.max_age = measurement if valid else None, ceiling, max_age
-            if self.mode in ("MANUEL_REEL", "AUTO_REEL"):
-                if self.mode == "AUTO_REEL" and (not self._temperature_ok(now) or self.temperature.value >= ceiling):
+            if self.mode == "AUTO_REEL":
+                if (not self._temperature_ok(now) or self.temperature.value >= ceiling) and not (
+                        self._backup_permit is not None and safe_outage and self._backup_permit.check(monotonic())):
                     self._suspend_auto("Chauffe suspendue : température indisponible ou plafond atteint")
-                elif not self._temperature_ok(now):
+            elif self.mode == "MANUEL_REEL":
+                if not self._temperature_ok(now):
                     self._stop("Température invalide ou périmée ; retour ARRÊT")
-                elif self.mode != "AUTO_REEL" and self.temperature.value >= min(self.target_c, ceiling):
-                    # A successful zero acknowledgement is required before
-                    # the coordinator may transition the MANUEL intent to AUTO.
+                elif self.temperature.value >= min(self.target_c, ceiling):
+                    # A successful explicit zero precedes the MANUEL transition.
                     zero_possible = self.dac.ready
                     self._stop("Consigne thermique atteinte ; MANUEL terminé")
                     return bool(zero_possible)
@@ -138,7 +234,9 @@ class OutputControl:
 
     def check_freshness(self, now=None):
         with self.lock:
-            if self.mode == "AUTO_REEL" and not self._temperature_ok(now or datetime.now(timezone.utc)):
+            if self._backup_permit is not None and not self._backup_permit.check(monotonic()):
+                self._invalidate_backup()
+            if self.mode == "AUTO_REEL" and not self._temperature_ok(now or datetime.now(timezone.utc)) and self._backup_permit is None:
                 self._suspend_auto("Chauffe suspendue : température périmée")
             elif self.mode == "MANUEL_REEL" and not self._temperature_ok(now or datetime.now(timezone.utc)):
                 self._stop("Température périmée ; retour ARRÊT")
@@ -167,6 +265,9 @@ class OutputControl:
                 raise OSError(self.error)
 
     def _suspend_auto(self, reason):
+        if self._backup_permit is not None:
+            self._backup_permit.stopped = True
+            self._backup_permit = None
         if not self.auto_suspended:
             self.revision += 1
             self.auto_suspended = True
@@ -268,11 +369,22 @@ class OutputControl:
             else:
                 raise ValueError("Unknown control action")
 
-    def observe_auto(self, power_w, revision, healthy=True, new_sample=True, now=None):
+    def observe_auto(self, power_w, revision, healthy=True, new_sample=True, now=None, *, backup_permit=None):
         with self.lock:
+            if backup_permit is not None and backup_permit is self._backup_permit and (
+                    self.mode != "AUTO_REEL" or self.revision != revision):
+                self._invalidate_backup()
+                return
             if self.mode == "AUTO_REEL" and self.revision == revision:
                 now = now or datetime.now(timezone.utc)
-                invalid_thermal = not self._temperature_ok(now) or self.temperature.value >= self.ceiling
+                backup = (backup_permit is not None and backup_permit is self._backup_permit
+                          and backup_permit.check(monotonic()))
+                invalid_thermal = (not backup and
+                    (not self._temperature_ok(now) or self.temperature.value >= self.ceiling))
+                if backup_permit is not None and not backup:
+                    if backup_permit is self._backup_permit:
+                        self._invalidate_backup()
+                    return
                 if not healthy or invalid_thermal:
                     self._suspend_auto("Chauffe suspendue : données invalides")
                     return
@@ -309,6 +421,8 @@ class OutputControl:
                 self.auto_suspended = False
                 self.enabled = power_w > 0
                 self.auto_deadline = monotonic() + self.auto_timeout
+                if backup and not backup_permit.check(monotonic()):
+                    self._invalidate_backup()
                 return dict(self.last_i2c) if sent else None
 
     def confirm_fallback_zero(self, now=None):

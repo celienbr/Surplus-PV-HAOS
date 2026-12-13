@@ -6,6 +6,7 @@ retain their original Home Assistant timestamps; cache age is an additional
 limit, not a replacement for measurement freshness checks.
 """
 from threading import Event, Lock, Thread
+from datetime import datetime, timezone
 from time import monotonic
 import multiprocessing
 
@@ -14,7 +15,8 @@ def _invoke(pipe, method, args):
     try:
         pipe.send((True, method(*args)))
     except Exception as exc:
-        pipe.send((False, str(exc)[:160]))
+        pipe.send((False, ('INVALID_DATA' if isinstance(exc,(ValueError,TypeError,KeyError))
+                           else 'UNAVAILABLE', str(exc)[:160])))
     finally:
         pipe.close()
 
@@ -31,7 +33,10 @@ def isolated_call(method, args, timeout):
             raise TimeoutError('Délai total de requête Home Assistant dépassé')
         ok, result = parent.recv()
         if not ok:
-            raise RuntimeError(result)
+            code, message = result
+            if code == 'INVALID_DATA':
+                raise ValueError(message)
+            raise RuntimeError(message)
         return result
     finally:
         parent.close()
@@ -61,6 +66,7 @@ class AsyncControlInputs:
         self.lock = Lock()
         self.entries = {}
         self.grid_wake = Event()
+        self.last_temperature_received_at = None
         self.last_grid_read_stamp = None
         self.grid_generation = 0
         self.last_grid_read_generation = None
@@ -77,12 +83,17 @@ class AsyncControlInputs:
                 if not entry['pending']:
                     entry['pending'] = True
                     Thread(target=self._fetch, args=(key, method, args), daemon=True).start()
-                stamp, value, error = entry['stamp'], entry['value'], entry['error']
+                stamp, value, error, invalid = (entry['stamp'], entry['value'], entry['error'],
+                                                entry.get('invalid_data', False))
+                if name == 'read_temperature_c':
+                    self.last_temperature_received_at = entry.get('received_at')
                 if name in ('read_gplugk_states', 'read_gplugk_grid_w'):
                     self.last_grid_read_stamp = stamp
                     self.last_grid_read_generation = self.grid_generation
             if stamp is not None and 0 <= self.clock() - stamp <= self.max_cache_age:
                 return value
+            if error and invalid:
+                raise ValueError(error)
             raise RuntimeError(error or 'Acquisition Home Assistant en attente')
         return read
 
@@ -96,13 +107,18 @@ class AsyncControlInputs:
             except Exception as exc:
                 with self.lock:
                     changed = self.entries[key]['stamp'] is not None or self.entries[key]['error'] is None
-                    self.entries[key].update(stamp=None, error=str(exc)[:160])
+                    self.entries[key].update(stamp=None, error=str(exc)[:160],
+                                             invalid_data=isinstance(exc,(ValueError,TypeError,KeyError)))
                     if grid and changed:
                         self.grid_generation += 1
             else:
                 with self.lock:
                     changed = self.entries[key]['stamp'] is None or self.entries[key]['value'] != value
-                    self.entries[key].update(value=value, stamp=self.clock(), error=None)
+                    old = self.entries[key].get('value')
+                    if key[0] == 'read_temperature_c' and (
+                            old is None or getattr(old, 'measured_at', None) != getattr(value, 'measured_at', None)):
+                        self.entries[key]['received_at'] = datetime.now(timezone.utc)
+                    self.entries[key].update(value=value, stamp=self.clock(), error=None, invalid_data=False)
                     if grid and changed:
                         self.grid_generation += 1
             # Wake after publishing the cache. Repeated identical HA reports

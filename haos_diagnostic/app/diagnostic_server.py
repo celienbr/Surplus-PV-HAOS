@@ -10,6 +10,7 @@ from threading import Lock, Thread, Event
 from queue import Queue, Full, Empty
 import json
 import logging
+import math
 import os
 import secrets
 import sqlite3
@@ -21,6 +22,8 @@ from .user_settings import (read_settings, write_b3_settings, read_ramp_settings
                             B3_FIELDS, RAMP_FIELDS, FINE_FIELDS)
 from .auto_target import resolve_auto_target
 from .comfort_planner import plan_comfort
+from .backup_cycle import BackupCycleGuard
+from .backup_occurrence import OccurrenceStore
 from .ha_client import HomeAssistantClient
 from .washer import WasherView
 from .gplugk import _read_kw_state, net_grid_power_w, assess_grid_reading
@@ -299,7 +302,8 @@ def describe_sensor(state: dict, entity_id: str, now: datetime, max_age_s: float
 
 class Diagnostic:
     def __init__(self, options: dict, client=None, history_store=None,
-                 user_settings_path=None, dac=None, calibration_store=None, calibration_path=':memory:'):
+                 user_settings_path=None, dac=None, calibration_store=None, calibration_path=':memory:',
+                 backup_store=None):
         self.user_settings_path = (Path(user_settings_path) if
                                    user_settings_path is not None else None)
         self.ramp_settings_path = (self.user_settings_path.with_name(
@@ -393,6 +397,9 @@ class Diagnostic:
         self.startup_next_attempt = 0.0
         self.stop_next_attempt = 0.0
         self.startup_temperature_after = datetime.now(timezone.utc)
+        self._session_started_at = self.startup_temperature_after
+        self._session_temperature_verified = False
+        self._idle_heartbeat_attempted = False
         self.auto_meter_after = None
         self._backup_next_step = None
         self._backup_cycle_deadline = None
@@ -400,6 +407,18 @@ class Diagnostic:
         self._backup_pause = None
         self._backup_expired = None
         self._last_comfort_measure = None
+        self._thermal_reference_receipt = None
+        self._backup_reference_options = None
+        # A failed or missing store keeps bounded backup unavailable.
+        self._backup_rescue_enabled = backup_store is not None
+        self._backup_rescue_confirmed = backup_store is not None
+        self._backup_rescue_store = backup_store
+        self._backup_rescue = None
+        # Process-local latch: a restored SQLite file cannot erase an admission.
+        # This does not establish the separate restart quarantine.
+        self._backup_occurrence_lock = Lock()
+        self._backup_occurrences_attempted = set()
+        self._backup_cycle_guard = BackupCycleGuard(datetime.now(timezone.utc), time.monotonic(), self.options)
         self.watchdog_profile = None
         self.watchdog_opening = False
         self.calibration = calibration_store
@@ -719,9 +738,20 @@ class Diagnostic:
                 self.comfort_estimate = None
                 self.comfort = plan_comfort(self.options, now, water_c, self.profile)
                 self.comfort["temperature_source"] = self.temperature_source
-                self._last_comfort_measure = {
-                    'temperature_c': water_c, 'at': temperature.measured_at.isoformat(),
-                    'remaining_kwh': self.comfort['energy_needed_kwh']}
+                observation_at = temperature.measured_at.isoformat()
+                if self._last_comfort_measure is None or self._last_comfort_measure['at'] != observation_at:
+                    pair = self._thermal_reference_receipt
+                    receipt = pair[1] if pair is not None and pair[0] == observation_at else None
+                    if injected_clock and not isinstance(self.client, AsyncControlInputs):
+                        receipt = now
+                    self._last_comfort_measure = {
+                        'temperature_c': water_c, 'at': observation_at,
+                        'received_at': receipt.isoformat() if receipt else None,
+                        'remaining_kwh': self.comfort['energy_needed_kwh'],
+                        'plan_start': self.comfort['latest_start'],
+                        'plan_deadline': self.comfort['deadline_utc'],
+                        'grace_minutes': self.options['comfort_grace_minutes']}
+                    self._backup_reference_options = dict(self.options)
                 backup = self.comfort['backup_power_w']
                 deadline = self.comfort['deadline_utc']
                 automatic = self.output.snapshot()['mode'] == 'AUTO_REEL'
@@ -924,6 +954,31 @@ class Diagnostic:
                     "meter_age_s": round(meter_age, 1) if meter_ok else None,
                     "control_state": "FAULT",
                 }
+            backup_permit = None
+            if (failure_stage == 'thermal' and temperature_invalid and self._backup_rescue
+                    and time.monotonic() >= self._backup_rescue['permit'].deadline):
+                rescue = self._backup_rescue
+                elapsed = max(0., rescue['permit'].deadline - (rescue['last_command_tick'] or rescue['permit'].deadline))
+                estimate = rescue['estimate_kwh'] + rescue['last_command_w']*elapsed/3600000
+                self.comfort['reason'] = ('Durée nominale terminée ; énergie théorique commandée '
+                    + f"{estimate:.3f} kWh sur {rescue['budget_kwh']:.3f} kWh de besoin estimé ; "
+                    + 'confort non confirmé.')
+            if failure_stage == 'thermal' and temperature_invalid:
+                backup_permit = self._rescue_existing_appointment(now, generation, before_command)
+                if backup_permit is not None:
+                    rescue = self._backup_rescue
+                    tick = time.monotonic()
+                    if tick >= rescue['next_step']:
+                        rescue['power_w'] = min(self.options['max_power_w'], rescue['power_w'] + 300)
+                        rescue['next_step'] = tick + self.options['sample_seconds']
+                    decision = Decision(rescue['power_w'], 'COMFORT_BACKUP',
+                                        'Secours borné, mesure thermique indisponible')
+                    self.latest['control_state'] = 'COMFORT_BACKUP'
+                    self.comfort['gate_state'] = 'COMFORT_BACKUP'
+                    self.comfort['status'] = 'SENSOR_UNAVAILABLE'
+                    self.comfort['reason'] = ('Secours borné en cours ; température réelle inconnue. '
+                                              'La durée nominale ne garantit pas le confort.')
+                    new_sample = True
             # Snapshot a newly reported grid event *before* any new DAC ACK.
             # This read-only history is separate from regulation: otherwise
             # the next AUTO adjustment would be mistakenly used for a meter
@@ -984,13 +1039,13 @@ class Diagnostic:
                             self.latest['error'] = 'Grid observation superseded'
                             self.comfort['gate_state'] = 'FAULT'
                             auto_healthy = False
-                        observation_i2c = self.output.observe_auto(
+                        observation_i2c = self._apply_auto(
                             decision.command_w if self.latest['control_state'] != 'FAULT' else 0,
-                            generation, auto_healthy, new_sample=new_sample, now=now)
+                            generation, auto_healthy, new_sample, now, backup_permit)
                 else:
-                    observation_i2c = self.output.observe_auto(
+                    observation_i2c = self._apply_auto(
                         decision.command_w if self.latest['control_state'] != 'FAULT' else 0,
-                        generation, auto_healthy, new_sample=new_sample, now=now)
+                        generation, auto_healthy, new_sample, now, backup_permit)
             except Exception as exc:
                 self._backup_cycle_deadline = None
                 observation_i2c = getattr(exc, 'i2c_timing', None)
@@ -1020,6 +1075,9 @@ class Diagnostic:
                     LOG.exception('Repli zéro impossible ; heartbeat bloqué')
                     self._heartbeat_capability('main', 'AUTO_REEL', blocked=True)
             with self.output.lock:
+                if (backup_permit is not None and self.output._backup_permit is backup_permit
+                        and self.output.enabled):
+                    self.output.reason = 'Secours borné en cours ; température réelle indisponible'
                 output = self.output.snapshot()
                 if (output['mode'] == 'AUTO_REEL' and output['revision'] == generation
                         and auto_healthy and self.latest['control_state'] != 'COMFORT_BACKUP'
@@ -1105,6 +1163,129 @@ class Diagnostic:
         elif self.history_store is not None:
             self._record_telemetry(now, result)
         return result
+
+    def _apply_auto(self, power, revision, healthy, new_sample, now, permit):
+        # Revalidate under the same lock used by stop, sensor and DAC. The
+        # reservation and its disk I/O were completed before reaching here.
+        if permit is None:
+            return self.output.observe_auto(power, revision, healthy, new_sample, now)
+        with self.output.lock:
+            current = self._backup_rescue
+            hb = self._watchdog_snapshot()
+            current_time = datetime.now(timezone.utc)
+            allowed = (healthy and current is not None and current['permit'] is permit
+                       and self._backup_cycle_guard.check(current_time, time.monotonic(), self.options,
+                           current['window_start'], current['plan_deadline'], current['window_end'])
+                       and self.output._backup_permit is permit and self.output.revision == revision
+                       and self.output.mode == 'AUTO_REEL' and self.requested_mode == 'AUTO'
+                       and not self.resume_pending and not self.dac_fault_latched
+                       and not self.shutdown_event.is_set() and self.output.dac.ready
+                       and hb is not None and hb['state'] == 'NORMAL' and hb['driver'] == 'GPIO_REEL'
+                       and self.boiler_temperature_diagnostic.get('status') in ('UNAVAILABLE','STALE')
+                       and current_time >= now and current_time < current['window_end']
+                       and permit.check(time.monotonic()))
+            if not allowed:
+                self.output._invalidate_backup()
+                self.latest['control_state'] = 'INHIBITED'
+                self.comfort['gate_state'] = 'INHIBITED'
+                return None
+            tick = time.monotonic()
+            previous_tick = current['last_command_tick']
+            if previous_tick is not None:
+                elapsed = max(0., min(tick, permit.deadline)-previous_tick)
+                current['estimate_kwh'] += current['last_command_w']*elapsed/3600000
+            result = self.output.observe_auto(power, revision, healthy, new_sample, current_time,
+                                              backup_permit=permit)
+            if self.output._backup_permit is permit and self.output.enabled:
+                if previous_tick is None:
+                    current['next_step'] = tick + self.options['sample_seconds']
+                current['last_command_tick'] = tick
+                current['last_command_w'] = self.output.auto_power_w
+            return result
+
+    def _claim_backup_occurrence(self, deadline):
+        """Consume the canonical local day before any I/O or output."""
+        if deadline.tzinfo is None or deadline.utcoffset() is None:
+            return False
+        day = deadline.astimezone(ZONE).date()
+        with self._backup_occurrence_lock:
+            if day in self._backup_occurrences_attempted:
+                return False
+            self._backup_occurrences_attempted.add(day)
+            return True
+
+    def _rescue_existing_appointment(self, now, revision, before_command):
+        """Opt-in internal staging for an already-started, persisted occurrence."""
+        if not (self._backup_rescue_enabled and self._backup_rescue_confirmed
+                and self._backup_rescue_store is not None and self._session_temperature_verified
+                and self.options['grid_backup_enabled']
+                and self.boiler_temperature_diagnostic.get('status') in ('UNAVAILABLE', 'STALE')
+                and self.requested_mode == 'AUTO' and not self.resume_pending
+                and not self.dac_fault_latched and not self.shutdown_event.is_set()):
+            return None
+        current = self._backup_rescue
+        if current is not None:
+            if self._backup_reference_options != self.options:
+                return None
+            token = current['permit']
+            if (self.output._backup_permit is token and self.output.revision == revision
+                    and token.check(time.monotonic())
+                    and now <= current['window_end']):
+                return token
+            return None
+        reference = self._last_comfort_measure
+        if not reference or self._backup_reference_options != self.options:
+            return None
+        try:
+            observed = datetime.fromisoformat(reference['at'])
+            received = datetime.fromisoformat(reference['received_at'])
+            if observed <= self._session_started_at or observed > now or received > now or observed > received:
+                return None
+            deadline = datetime.fromisoformat(reference['plan_deadline'])
+            start = datetime.fromisoformat(reference['plan_start'])
+            end = deadline + timedelta(minutes=reference['grace_minutes'])
+            if ((self._backup_pause and self._backup_pause != reference['plan_deadline']) or
+                    not timedelta(0) <= now-observed <= timedelta(minutes=120) or
+                    not start <= now < end or reference['remaining_kwh'] <= 0):
+                return None
+            state = self.output.snapshot()
+            if state['mode'] != 'AUTO_REEL' or state['revision'] != revision:
+                return None
+            hb = self._watchdog_snapshot()
+            if hb is None or hb['state'] != 'NORMAL' or hb['driver'] != 'GPIO_REEL':
+                return None
+            if not self._backup_cycle_guard.check(now, time.monotonic(), self.options, start, deadline, end):
+                return None
+            if not self._claim_backup_occurrence(deadline):
+                return None
+            occurrence = deadline.astimezone(ZONE).date().isoformat()
+            self._backup_rescue_store.note_valid_measurement(observed,received)
+            if not self._backup_rescue_store.reserve(occurrence,now,plan=reference):
+                return None
+            # Do not admit an output if the committed occurrence disappeared.
+            if not self._backup_rescue_store.reservation_matches(occurrence,now,plan=reference):
+                return None
+            # SQLite is complete. Recheck all state using the actual clock.
+            after = datetime.now(timezone.utc)
+            hb = self._watchdog_snapshot()
+            if (after < now or after >= end or
+                    not timedelta(0) <= after-observed <= timedelta(minutes=120)
+                    or self.requested_mode != 'AUTO' or self.resume_pending or self.dac_fault_latched
+                    or self.shutdown_event.is_set() or hb is None or hb['state'] != 'NORMAL'
+                    or hb['driver'] != 'GPIO_REEL'
+                    or self.boiler_temperature_diagnostic.get('status') not in ('UNAVAILABLE','STALE')):
+                return None
+            token = self.output._admit_backup(revision=revision,
+                budget_kwh=reference['remaining_kwh'], window_remaining_s=(end-after).total_seconds(),
+                observed_at=observed)
+            self._backup_rescue = dict(permit=token, window_start=start, plan_deadline=deadline, window_end=end,
+                                       power_w=min(before_command if before_command > 0 else 300,self.options['max_power_w']),
+                                       next_step=time.monotonic()+self.options['sample_seconds'],
+                                       budget_kwh=token.remaining_budget_kwh,
+                                       estimate_kwh=0., last_command_tick=None, last_command_w=0.)
+            return token
+        except (ValueError,TypeError,KeyError,OSError,sqlite3.Error,OverflowError):
+            return None
 
     def _trace_decision(self, now, output, new_report, feedback, capped_import, timing, sensors):
         d = self.latest['control_decision']
@@ -1324,6 +1505,7 @@ class Diagnostic:
         measurement = None
         entity = self.options['boiler_temperature_entity']
         reason = None
+        invalid_data = False
         try:
             if entity and self.client is not None:
                 # Only the configured boiler sensor may be refreshed.
@@ -1344,17 +1526,29 @@ class Diagnostic:
                             self._boiler_refresh_error = str(error)[:160]
                             LOG.warning('Boiler HA update_entity request failed: %s', error)
                 measurement = self.client.read_temperature_c(entity)
+                if isinstance(self.client, AsyncControlInputs):
+                    receipt = self.client.last_temperature_received_at
+                else:
+                    receipt = datetime.now(timezone.utc) if not injected else now
+                if measurement is not None:
+                    self._thermal_reference_receipt = (measurement.measured_at.isoformat(), receipt)
             else:
                 reason = 'Boiler sensor not configured or HA unavailable'
         except (OSError, ValueError, TypeError, KeyError, RuntimeError) as error:
             reason = str(error)[:160]
+            invalid_data = isinstance(error,(ValueError,TypeError,KeyError))
         if not injected:
             now = datetime.now(timezone.utc)
         age = ((now - measurement.measured_at).total_seconds()
                if measurement is not None else None)
         if measurement is None:
-            status = 'UNAVAILABLE'
+            status = 'INVALID' if invalid_data else 'UNAVAILABLE'
             reason = reason or 'No readable HA temperature'
+        elif (not math.isfinite(measurement.value) or not 0 <= measurement.value <= 83):
+            # A dangerous numeric reading never becomes a recoverable outage
+            # solely because its timestamp is also old or in the future.
+            status = 'OUT_OF_RANGE'
+            reason = 'Température du boiler anormale : plage valide 0 à 83 °C'
         elif age < -2:
             status = 'FUTURE'
             reason = f'HA boiler report is future-dated by {-age:.1f} s'
@@ -1368,6 +1562,8 @@ class Diagnostic:
         else:
             status = 'FRESH'
             reason = 'Recent HA report; physical conversion not proven'
+        if status == 'FRESH' and measurement.measured_at > self._session_started_at:
+            self._session_temperature_verified = True
         relevant = bool(entity) or self.output.snapshot()['mode'] in ('AUTO_REEL', 'MANUEL_REEL')
         self.alarms.observe('A003', 'DESACTIVE' if not relevant else 'OK' if status == 'FRESH' else 'DEFAUT',
                             now, evidence=measurement.measured_at if status == 'FRESH' else None,
@@ -1772,6 +1968,9 @@ class Diagnostic:
                     LOG.warning('Enregistrement ARRÊT toujours indisponible')
             self._recover_dac_once()
             if not self.resume_pending or self.watchdog_opening:
+                if (not self.watchdog_opening and self._session_temperature_verified and
+                    not self._idle_heartbeat_attempted and self.options['heartbeat_autostart']):
+                    self.autostart_idle_heartbeat()
                 return
             requested = self.requested_mode
             if self.settings_error:
@@ -1900,8 +2099,10 @@ class Diagnostic:
         This path prepares the DAC at zero but never selects a heating mode.
         A failed initialization stays stopped and must not retry on its own.
         """
-        if not self.options['heartbeat_autostart'] or self.resume_pending:
+        if (not self.options['heartbeat_autostart'] or self.resume_pending or
+                not self._session_temperature_verified or self._idle_heartbeat_attempted):
             return False
+        self._idle_heartbeat_attempted = True
         if self.dac_fault_latched:
             LOG.error('Démarrage heartbeat refusé : défaut DAC mémorisé')
             return False
@@ -1928,6 +2129,12 @@ class Diagnostic:
             raise ValueError('Explicit heartbeat confirmation required')
         if self.dac_fault_latched:
             raise ValueError('Récupération automatique du DAC à zéro en cours')
+        with self.output.lock:
+            temp = self.output.temperature
+            if (not self._session_temperature_verified or
+                    not valid_boiler_temperature(temp, datetime.now(timezone.utc), self.output.max_age) or
+                    temp.measured_at <= self._session_started_at):
+                raise ValueError('Premier relevé thermique frais de la session requis pour le heartbeat')
         period = number(command['period_s'], .1, 3600)
         width = number(command['width_s'], .001, period)
         if width >= period or width > self.options['max_age_seconds'] or self.heartbeat.snapshot()['state'] != 'ARRET':
@@ -2149,7 +2356,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.0.0-alpha.74",
+            "version": "1.0.0-alpha.75",
             "weather_toggle_token": self.weather_toggle_token,
             "read_only": False,
             "temperature_source": self.temperature_source,
@@ -2905,7 +3112,14 @@ def main():
                   "Surplus PV diagnostic started, persistent history active")
     except (OSError, sqlite3.Error) as error:
         LOG.error("Persistent storage unavailable: %s", error)
-    diag = Diagnostic(options, client, history_store=store,
+    backup_store = None
+    try:
+        candidate = OccurrenceStore(os.environ.get('SPV_BACKUP_DB', '/data/surplus_pv_backup_occurrences.sqlite3'))
+        if candidate.initialize(create=True):
+            backup_store = candidate
+    except (OSError, sqlite3.Error, ValueError) as error:
+        LOG.error('Comfort backup store unavailable; backup inhibited: %s', error)
+    diag = Diagnostic(options, client, history_store=store, backup_store=backup_store,
                       calibration_path=os.environ.get('SPV_DAC_DB', '/data/surplus_pv_dac.sqlite3'),
                       user_settings_path=os.environ.get("SPV_USER_SETTINGS_FILE",
                                                       "/data/surplus_pv_user_settings.json"))

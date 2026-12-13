@@ -1,3 +1,9 @@
+# 1.0.0-alpha.75 — Secours Confort borné
+
+- Après une première mesure réelle valide de la session, le secours Confort peut utiliser une référence de deux heures au maximum, sous les gardes existantes et dans la fenêtre prévue.
+- La durée théorique à 6 kW tient compte des commandes acquittées depuis le relevé ; ces commandes ne mesurent pas l'énergie ni la température. Un historique insuffisant interdit le secours.
+- Le heartbeat ne démarre qu'après une mesure fraîche de la session. Aucun secours sur température supposée.
+
 # 1.0.0-alpha.74 — Confort, consigne MANUEL et diagnostic
 
 - Confort indique la durée du boiler sans origine qualifiée. Un PV absent laisse sa part inconnue même lorsque le site importe.
