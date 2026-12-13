@@ -13,6 +13,7 @@ from time import monotonic_ns
 from .comfort_energy import MAX_GAP, ZONE
 from .history_store import parse_time
 from .energy_balance import strict_rows
+from .export_solar_evidence import export_evidence, export_pair, nonoverlapping_export
 
 UTC = timezone.utc
 WS_PER_KWH = 3_600_000
@@ -162,6 +163,9 @@ class BoilerEnergy:
         self.pending_lock = Lock()
         self.flush_due = self.prune_due = None
         self.initialized = False
+        self.export_previous = None
+        self.export_identity = None
+        self.export_pending = deque(maxlen=PENDING_LIMIT)
 
     @staticmethod
     def initialize(db):
@@ -170,9 +174,46 @@ class BoilerEnergy:
             start_at TEXT PRIMARY KEY, end_at TEXT NOT NULL,
             start_w REAL NOT NULL, end_w REAL NOT NULL, source TEXT NOT NULL,
             observed_at TEXT NOT NULL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS export_solar_evidence_v1(
+            start_at TEXT PRIMARY KEY, end_at TEXT NOT NULL, power_w REAL NOT NULL,
+            available_at TEXT NOT NULL)""")
         db.execute("""CREATE TABLE IF NOT EXISTS boiler_energy_events_v1(
             observed_at TEXT PRIMARY KEY, status TEXT NOT NULL, continuity TEXT NOT NULL,
             meter_status TEXT NOT NULL)""")
+
+    def capture_export(self, grid, command, reading, options, now, state, new_report):
+        """Only memory operations on the control thread; persistence is deferred."""
+        valid = (reading is not None and reading.status == 'DAC_CONFIRMED' and
+                 reading.source == 'estimated' and command is not None and
+                 command[0] == reading.watts and command[3][0] == reading.identity[1] and
+                 reading.identity[0] == 'AUTO_REEL' and state == 'AUTO_READY')
+        if not valid:
+            self.export_previous = self.export_identity = None
+            return
+        # Receipt time cannot precede the atomic DAC observation, even when
+        # the control cycle was timestamped a few milliseconds earlier.
+        now = max(now, reading.at)
+        identity = (reading.identity, reading.writes, reading.ack, grid.get('balance_grid_epoch'))
+        if self.export_identity != identity:
+            self.export_previous = None
+            self.export_identity = identity
+        ack_at = reading.at - timedelta(seconds=(reading.tick - reading.ack) / 1e9)
+        if self.export_previous is not None:
+            old_ack = self.export_previous.ack_at
+            if abs((old_ack - ack_at).total_seconds()) > 0.05:
+                self.export_previous = None
+            else:
+                ack_at = old_ack
+        if not new_report:
+            return
+        command = (command[0], command[1], command[2], (identity,))
+        proof = export_evidence(grid, command, options, now, available_at=now,
+                                ack_at=ack_at, mode='AUTO_REEL', state=state)
+        pair = export_pair(self.export_previous, proof, MAX_GAP)
+        self.export_previous = proof
+        if pair:
+            with self.pending_lock:
+                self.export_pending.append(pair)
 
     def observe(self, reading, observed, meter_status):
         if self.last_observed is not None and observed <= self.last_observed:
@@ -209,8 +250,9 @@ class BoilerEnergy:
         """Only the diagnostic writer calls this; readers also see queued samples."""
         with self.pending_lock:
             pending = tuple(self.pending)
+            export_pending = tuple(self.export_pending)
         prune = self.prune_due is None or now >= self.prune_due
-        if not pending and not prune:
+        if not pending and not export_pending and not prune:
             return
         with closing(sqlite3.connect(self.path, timeout=1)) as db, db:
             if not self.initialized:
@@ -219,16 +261,21 @@ class BoilerEnergy:
                            (event for _, event in pending if event is not None))
             db.executemany('INSERT OR IGNORE INTO boiler_energy_segments_v1 VALUES (?,?,?,?,?,?)',
                            (row for rows, _ in pending for row in rows))
+            db.executemany('INSERT OR IGNORE INTO export_solar_evidence_v1 VALUES (?,?,?,?)',
+                           ((a.isoformat(), b.isoformat(), w, c.isoformat()) for a,b,w,c in export_pending))
             if prune:
                 cutoff = (now - RETENTION).isoformat()
                 db.execute('DELETE FROM boiler_energy_segments_v1 WHERE start_at < ? AND end_at < ?',
                            (cutoff, cutoff))
                 db.execute('DELETE FROM boiler_energy_events_v1 WHERE observed_at < ?', (cutoff,))
+                db.execute('DELETE FROM export_solar_evidence_v1 WHERE end_at < ?', (cutoff,))
         self.initialized = True
         if prune:
             self.prune_due = now + PRUNE_INTERVAL
         with self.pending_lock:
             self.pending.clear()
+            for _ in export_pending:
+                self.export_pending.popleft()
 
     def daily(self, now, *, attribute, known_by=None):
         now = now.astimezone(UTC)
@@ -239,7 +286,8 @@ class BoilerEnergy:
         # may yield duplicates, which the primary-key merge below removes.
         with self.pending_lock:
             pending = tuple(self.pending)
-        rows, event = [], None
+            pending_export = tuple(self.export_pending)
+        rows, event, exports = [], None, []
         if self.path.is_file():
             with closing(sqlite3.connect(self.path.as_uri() + '?mode=ro', uri=True, timeout=2)) as db:
                 db.execute('BEGIN')
@@ -247,9 +295,13 @@ class BoilerEnergy:
                     FROM boiler_energy_segments_v1 WHERE start_at>=? AND end_at>?
                         AND end_at<=? AND observed_at<=? ORDER BY start_at""",
                                   (low, *bounds, bounds[1])).fetchall()
+                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='export_solar_evidence_v1'").fetchone():
+                    exports = [(parse_time(a), parse_time(b), p, parse_time(t)) for a,b,p,t in
+                               db.execute('SELECT start_at,end_at,power_w,available_at FROM export_solar_evidence_v1 WHERE end_at>? AND end_at<=?',bounds)]
                 event = db.execute("""SELECT observed_at,status,continuity,meter_status
                     FROM boiler_energy_events_v1 WHERE observed_at BETWEEN ? AND ?
                     ORDER BY observed_at DESC LIMIT 1""", bounds).fetchone()
+        exports.extend(pending_export)
         by_start = {row[0]: row for row in rows}
         for queued, status in pending:
             for begin, end, a, b, source, stamp in queued:
@@ -259,10 +311,12 @@ class BoilerEnergy:
                 event = status
         rows = [by_start[key] for key in sorted(by_start)]
         qualified = []
+        qualified_ok = True
         if attribute:
             try:
                 qualified = self.qualified_windows(bounds, known_by)
             except (sqlite3.Error, OSError):
+                qualified_ok = False
                 LOG.warning('Bilan qualifié du boiler illisible')
         windows = []
         cursor = start
@@ -290,6 +344,19 @@ class BoilerEnergy:
                       meter_status=event[3] if event else None)
         try:
             share = attribution(windows, qualified)
+            if attribute and qualified_ok:
+                overlay = nonoverlapping_export(windows, qualified, exports, known_by=known_by or now)
+                if overlay['seconds']:
+                    if share is None:
+                        share = dict(subset_of_boiler_total=True, seconds=0., through=None,
+                                     boiler_kwh=0., grid_kwh=0., other_kwh=None, export_kwh=None,
+                                     total_kwh=0., unknown_kwh=0.)
+                    added = overlay['solar_wh'] / 1000
+                    share['boiler_kwh'] += added
+                    share['total_kwh'] += added
+                    share['seconds'] += overlay['seconds']
+                    share['through'] = max(filter(None, [share['through'], overlay['through'].isoformat()]))
+                    share['boiler_only_export'] = True
         except (ValueError, TypeError, OverflowError):
             LOG.warning('Données du bilan qualifié incompatibles')
             share = None

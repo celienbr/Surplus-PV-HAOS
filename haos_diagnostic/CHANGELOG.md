@@ -1,3 +1,14 @@
+# 1.0.0-alpha.78 — Origine solaire en injection
+
+- Avec topologie PV confirmée sans autre source locale, les fenêtres d’injection réseau prouvées et la puissance boiler acquittée peuvent qualifier une part solaire, sans attribuer la production totale.
+- Les périodes non qualifiées restent inconnues ; les anciens bilans figés sont conservés.
+
+# 1.0.0-alpha.77 — Bilan solaire du boiler
+
+- Accueil présente séparément la part solaire attribuée au boiler lorsque les périodes ne sont pas comparables, y compris les petites valeurs en Wh.
+- Le résumé diagnostique distingue une lecture Confort indisponible d’une réponse invalide et d’une archive indisponible ; aucune valeur manquante n’est inventée.
+- L’origine reste inconnue lorsque les mesures PV ne permettent pas de la qualifier. Les anciens bilans ne sont pas réécrits.
+
 # 1.0.0-alpha.76 — Première douche
 
 - Ajouter un premier palier facultatif en AUTO, désactivé par défaut, avec heure, cible de sonde et autorisation réseau propres. Le palier du soir conserve ses réglages.

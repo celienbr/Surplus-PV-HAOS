@@ -128,14 +128,16 @@ def pv_from_energy(payload, t):
 
 
 def comfort_energy(payload, t):
+    if payload is None:
+        return {"state": "COMFORT_READ_UNAVAILABLE"}
     x = obj(payload)
     day = x.get("local_day")
     if type(day) is not str or not re.fullmatch(r"20[0-9]{2}-[0-9]{2}-[0-9]{2}", day):
-        return {"state": "UNAVAILABLE"}
+        return {"state": "COMFORT_RESPONSE_INVALID"}
     try:
         datetime.strptime(day, "%Y-%m-%d")
     except ValueError:
-        return {"state": "UNAVAILABLE"}
+        return {"state": "COMFORT_RESPONSE_INVALID"}
     if x.get("energy_snapshot_error") is True:
         return {"state": "ARCHIVE_UNAVAILABLE", "local_day": day}
     frozen = obj(x.get("energy_snapshot"))
