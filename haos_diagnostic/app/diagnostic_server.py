@@ -1026,6 +1026,29 @@ class Diagnostic:
                     self.comfort['reason'] = ('Secours borné en cours ; température réelle inconnue. '
                                               'La durée nominale ne garantit pas le confort.')
                     new_sample = True
+            # Read-only proof sampling: no device or SQLite I/O on this path.
+            # Every poll is observed, including those without a new grid report,
+            # so an intervening backup/fault breaks the candidate interval.
+            if self.boiler_energy is not None:
+                try:
+                    hb = self.heartbeat.snapshot()
+                    allowed = (self.options['pv_self_consumption_topology_verified'] and
+                               not self.dac_fault_latched and not self.resume_pending and
+                               hb['state'] == 'NORMAL' and hb['driver'] == 'GPIO_REEL')
+                    reading = dac_reading(self.output, self.options['max_age_seconds'],
+                                          fault=not allowed,
+                                          backup=self.latest.get('control_state') == 'COMFORT_BACKUP')
+                    ack_wall = reading.at - timedelta(seconds=(reading.tick-reading.ack)/1e9)
+                    cmd = ((reading.watts, ack_wall, 'estimated', (reading.identity[1],))
+                           if reading.status == 'DAC_CONFIRMED' and reading.identity else None)
+                    self.boiler_energy.capture_export(
+                        {**self.latest, 'sensors': dict(self.sensor_diagnostics),
+                         'balance_grid_epoch': self.balance_grid_epoch}, cmd, reading,
+                        self.options, now, self.latest.get('control_state'), meter_new_sample)
+                except Exception:
+                    self.boiler_energy.export_previous = None
+                    self.boiler_energy.export_identity = None
+                    LOG.exception('Preuve export non disponible')
             # Snapshot a newly reported grid event *before* any new DAC ACK.
             # This read-only history is separate from regulation: otherwise
             # the next AUTO adjustment would be mistakenly used for a meter
@@ -1162,6 +1185,9 @@ class Diagnostic:
                          else 0 if output['mode'] == 'AUTO' else None)
             self.latest['requested_boiler_w'] = round(requested) if requested is not None else None
             self.comfort['applied_boiler_w'] = self.latest['requested_boiler_w']
+            if self.boiler_energy is not None and self.latest['control_state'] != 'AUTO_READY':
+                self.boiler_energy.export_previous = None
+                self.boiler_energy.export_identity = None
             if self.latest['control_state'] != 'COMFORT_BACKUP' or not self.latest['requested_boiler_w']:
                 backup_owner = 'NONE'
             self.comfort['backup_requested_w'] = (self.latest['requested_boiler_w'] if backup_owner == 'EVENING' else 0)
@@ -2429,7 +2455,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.0.0-alpha.76",
+            "version": "1.0.0-alpha.78",
             "weather_toggle_token": self.weather_toggle_token,
             "read_only": False,
             "temperature_source": self.temperature_source,

@@ -111,7 +111,9 @@
   const valid = n => typeof n === 'number' && Number.isFinite(n) && n >= 0;
   const num = n => n.toLocaleString('fr-CH', {minimumFractionDigits:1, maximumFractionDigits:1});
   // In a tiny accepted interval, one-decimal kWh rounds every part to 0,0.
-  const kwh = n => valid(n) ? (n < 0.1 ? Math.round(n * 1000) + ' Wh' : num(n) + ' kWh') : '—';
+  const kwh = n => valid(n) ? (n > 0 && n < 0.001 ?
+    (n < 0.00001 ? '< 0,01' : (n * 1000).toLocaleString('fr-CH', {maximumFractionDigits:2})) + ' Wh' :
+    n < 0.1 ? Math.round(n * 1000) + ' Wh' : num(n) + ' kWh') : '—';
   const matchesTotal = (total, ...parts) => [total, ...parts].every(valid) &&
     Math.abs(parts.reduce((sum, part) => sum + part, 0) - total) < 0.001;
   const when = value => new Date(value).toLocaleString('fr-CH', {timeZone:'Europe/Zurich'});
@@ -470,6 +472,8 @@
     }
     if (el('ce-status') && allocation == null && data.indicative_display?.interval_status === 'PV_READINGS_UNUSABLE')
       el('ce-status').textContent += ' · Aucune plage de puissance PV exploitable dans l’historique indicatif.';
+    if (el('ce-status') && data.balance_diagnostic?.last_event?.reason === 'PV_INVALID_OR_STALE')
+      el('ce-status').textContent += ' · Dernier contrôle : puissance PV indisponible ou périmée ; origine non attribuée.';
     if (el('ce-status-detail')) el('ce-status-detail').textContent = [
       totalStatus[total.status], continuityStatus[total.continuity],
       total.meter_status && !['OK','UNCONFIGURED'].includes(total.meter_status) ?
@@ -488,28 +492,27 @@
     const index = data.counter_pv;
     const byIndex = valid(index?.production_kwh) && valid(index?.export_kwh) &&
       index.export_kwh <= index.production_kwh && valid(index.seconds) && index.seconds > 0 &&
-      (!valid(site?.seconds) || site.seconds <= index.seconds) &&
-      (!valid(allocation?.seconds) || allocation.seconds <= index.seconds);
+      (!valid(site?.seconds) || site.seconds <= index.seconds);
     const validSite = valid(site?.seconds) && site.seconds > 0 &&
-      valid(site.self_kwh) && valid(site.export_kwh) &&
-      (!valid(allocation?.seconds) || allocation.seconds <= site.seconds);
+      valid(site.self_kwh) && valid(site.export_kwh);
     // An independent allocation does not establish inclusion in either site
     // series. Keep it separate instead of subtracting incomparable windows.
     const self = byIndex ? index.production_kwh - index.export_kwh :
-      validSite ? site.self_kwh : allocation ? solar + allocation.other_kwh : null;
-    const exported = byIndex ? index.export_kwh : validSite ? site.export_kwh : allocation?.export_kwh;
+      validSite ? site.self_kwh : allocation && !allocation.boiler_only_export ? solar + allocation.other_kwh : null;
+    const exported = byIndex ? index.export_kwh : validSite ? site.export_kwh :
+      allocation?.boiler_only_export ? null : allocation?.export_kwh;
     const covered = byIndex ? index : validSite ? site : allocation;
     const separate = el('pv-boiler-separate');
-    if (separate && (byIndex || validSite) && valid(solar)) {
+    if (separate && (byIndex || validSite || allocation?.boiler_only_export) && valid(solar)) {
       separate.hidden = false;
       separate.textContent = 'Vers le boiler · hors de la barre : ' + kwh(solar) +
         ' · ' + indicativeDuration(allocation.seconds) + ' · jusqu’à ' + when(allocation.through);
     }
-    const parts = !byIndex && !validSite && allocation ? [
+    const parts = !byIndex && !validSite && allocation && !allocation.boiler_only_export ? [
       ['pv','Vers le boiler',solar], ['house','Autres usages attribués',allocation.other_kwh],
       ['pv-grid','Injection réseau',exported]
     ] : [
-      ...((byIndex || validSite) && valid(solar) ? [] : [['pv','Vers le boiler',null]]), ['pv-local','Autoconsommation non attribuée',self],
+      ...((byIndex || validSite || allocation?.boiler_only_export) && valid(solar) ? [] : [['pv','Vers le boiler',null]]), ['pv-local','Autoconsommation non attribuée',self],
       ['pv-grid','Injection réseau',exported]
     ];
     draw(el('pv-home-bar'), el('pv-home-legend'), parts, valid(self) && valid(exported) ? self + exported : null);
@@ -517,7 +520,8 @@
       valid(self) ? 'Autoconsommation sur la période affichée : ' + kwh(self) : '';
     el('pv-home-status').textContent = byIndex ? 'Index réseau jusqu’à ' + when(index.through) + ' · périmètre distinct de l’origine boiler' :
       validSite ? 'Série partielle : ' + kwh(self + exported) + ' · périmètre distinct de l’origine boiler' : allocation ?
-      'Bilan partiel : ' + kwh(self + exported) + ' sur les périodes qualifiées · jusqu’à ' + when(allocation.through) :
+      (allocation.boiler_only_export ? 'Origine boiler seule : période distincte' :
+       'Bilan partiel : ' + kwh(self + exported) + ' sur les périodes qualifiées · jusqu’à ' + when(allocation.through)) :
       'Répartition indisponible';
     if (el('pv-home-status-detail')) el('pv-home-status-detail').textContent =
       indicativeDuration(covered?.seconds) || '';
