@@ -22,6 +22,7 @@ from .user_settings import (read_settings, write_b3_settings, read_ramp_settings
                             B3_FIELDS, RAMP_FIELDS, FINE_FIELDS)
 from .auto_target import resolve_auto_target
 from .comfort_planner import plan_comfort
+from .first_shower import FirstShowerStore, validate as validate_first_shower, evaluate as evaluate_first_shower
 from .backup_cycle import BackupCycleGuard
 from .backup_occurrence import OccurrenceStore
 from .ha_client import HomeAssistantClient
@@ -359,6 +360,24 @@ class Diagnostic:
             options = {**options, 'predictive_target_enabled': True}
         self.dac_fault_latched = options.get('dac_fault_latched', False) if not self.settings_error else False
         self.options = parse_options(options)
+        self.first_shower_store = (FirstShowerStore(self.user_settings_path.with_name(
+            self.user_settings_path.name + '.first-shower.sqlite'))
+            if self.user_settings_path is not None else None)
+        self.first_shower_options = {'enabled':False, 'time':'16:00', 'target_c':30, 'grid_enabled':False}
+        self.first_shower_state = {'status':'DISABLED', 'backup_power_w':0.0}
+        self._first_shower_state_fault = False
+        self._first_shower_backup_active = False
+        if self.first_shower_store is not None and self.first_shower_store.path.exists():
+            try:
+                if not self.first_shower_store.initialize():
+                    raise ValueError('État Première douche indisponible')
+                saved_first = self.first_shower_store.read_config()
+                if saved_first is not None:
+                    validate_first_shower(saved_first, self.options)
+                    self.first_shower_options = saved_first
+            except (OSError, sqlite3.Error, ValueError, TypeError):
+                self.first_shower_state = {'status':'STATE_UNAVAILABLE', 'backup_power_w':0.0}
+                self._first_shower_state_fault = True
         self.washer_view = WasherView(client, configured_options.get("washer_entity_prefix", ""))
         self.restore_status = ('Aucun état mémorisé valide ; démarrage en ARRÊT' if self.requested_mode is None else
                                'Mode restauré : ARRÊT' if self.requested_mode == 'ARRET' else
@@ -546,6 +565,7 @@ class Diagnostic:
         meter_reports = ()
         before_command = self.regulator.command_w
         decision = None
+        backup_owner = 'NONE'
         timing = None
         grid_generation = None
         temperature_invalid = False
@@ -752,6 +772,13 @@ class Diagnostic:
                         'plan_deadline': self.comfort['deadline_utc'],
                         'grace_minutes': self.options['comfort_grace_minutes']}
                     self._backup_reference_options = dict(self.options)
+                if self.first_shower_options['enabled']:
+                    self.first_shower_state = evaluate_first_shower(
+                        self.first_shower_store,self.first_shower_options,self.options,now,temperature,
+                        max_age_s=self.options['boiler_temperature_max_age_seconds'],profile=self.profile)
+                else:
+                    self.first_shower_state = {'status':('STATE_UNAVAILABLE' if self._first_shower_state_fault else 'DISABLED'),
+                                               'backup_power_w':0.0}
                 backup = self.comfort['backup_power_w']
                 deadline = self.comfort['deadline_utc']
                 automatic = self.output.snapshot()['mode'] == 'AUTO_REEL'
@@ -795,6 +822,17 @@ class Diagnostic:
                     self._backup_cycle_deadline = deadline
                     self._backup_expired = None
                 backup_due = self._backup_cycle_deadline is not None
+                first_due = (automatic and not backup_due and meter_usable and all(meter_fresh)
+                             and measurement_status not in ('FAULT','POWER_UNKNOWN')
+                             and (self.auto_meter_after is None or all(stamp > self.auto_meter_after for stamp in meter_reports))
+                             and self.first_shower_state.get('enabled') is True
+                             and self.first_shower_state.get('reached') is False
+                             and self.first_shower_state.get('status') in ('BACKUP_DUE','INSUFFICIENT_TIME')
+                             and self.first_shower_state.get('backup_power_w',0) > 0)
+                if self._first_shower_backup_active and not first_due and not backup_due:
+                    self.regulator.invalid_data('Première douche terminée')
+                    self._backup_next_step = None
+                self._first_shower_backup_active = first_due
                 backup_tick = False
                 # Regulate only when real AUTO is selected. The meter already
                 # includes the current boiler load; never add an invented load.
@@ -803,7 +841,7 @@ class Diagnostic:
                     self.regulator.invalid_data('Output not in AUTO')
                     decision = Decision(0, ('FAULT' if measurement_status == 'FAULT' else 'STOPPED') if self.output.snapshot()['mode'] == 'AUTO' else 'MANUAL',
                                         'No automatic output requested')
-                elif backup_due:
+                elif backup_due or first_due:
                     # Time-based ramp is driven only by the control worker,
                     # never by meter updates or API requests. No catch-up burst.
                     failure_stage = 'auto_calculation'
@@ -821,11 +859,15 @@ class Diagnostic:
                         if self._backup_next_step is None or clock >= self._backup_next_step:
                             backup_tick = True
                             self._backup_next_step = clock + self.options['sample_seconds']
-                        total = min(self.options['max_power_w'],
+                        stage_limit = (self.first_shower_state['backup_power_w'] if first_due
+                                       else self.options['max_power_w'])
+                        total = min(self.options['max_power_w'], stage_limit,
                                     old_command + (300 if backup_tick else 0))
                         self.regulator.command_w = total
                         decision = Decision(total, 'COMFORT_BACKUP',
+                                            'Appoint Première douche' if first_due else
                                             'Appoint confort indépendant du compteur')
+                        backup_owner = 'FIRST_SHOWER' if first_due else 'EVENING'
                     auto_calculated = True
                     new_sample = backup_tick
                     grid_generation = None
@@ -902,6 +944,10 @@ class Diagnostic:
                         "meter_w": round(meter_w),
                     })
             except Exception as exc:
+                self._first_shower_backup_active = False
+                if self.first_shower_options['enabled']:
+                    self.first_shower_state = {'enabled':True,'status':'SENSOR_UNAVAILABLE',
+                                               'backup_power_w':0.0,'reached':None}
                 if (failure_stage == 'thermal' and self._backup_cycle_deadline
                         and self.output.mode == 'AUTO_REEL' and self.options['grid_backup_enabled']):
                     self._backup_pause = self._backup_cycle_deadline
@@ -971,6 +1017,7 @@ class Diagnostic:
                     if tick >= rescue['next_step']:
                         rescue['power_w'] = min(self.options['max_power_w'], rescue['power_w'] + 300)
                         rescue['next_step'] = tick + self.options['sample_seconds']
+                    backup_owner = 'EVENING'
                     decision = Decision(rescue['power_w'], 'COMFORT_BACKUP',
                                         'Secours borné, mesure thermique indisponible')
                     self.latest['control_state'] = 'COMFORT_BACKUP'
@@ -1115,9 +1162,10 @@ class Diagnostic:
                          else 0 if output['mode'] == 'AUTO' else None)
             self.latest['requested_boiler_w'] = round(requested) if requested is not None else None
             self.comfort['applied_boiler_w'] = self.latest['requested_boiler_w']
-            self.comfort['backup_requested_w'] = (
-                self.latest['requested_boiler_w']
-                if self.latest['control_state'] == 'COMFORT_BACKUP' else 0)
+            if self.latest['control_state'] != 'COMFORT_BACKUP' or not self.latest['requested_boiler_w']:
+                backup_owner = 'NONE'
+            self.comfort['backup_requested_w'] = (self.latest['requested_boiler_w'] if backup_owner == 'EVENING' else 0)
+            self.first_shower_state['backup_requested_w'] = (self.latest['requested_boiler_w'] if backup_owner == 'FIRST_SHOWER' else 0)
             if self._backup_pause and now > datetime.fromisoformat(self._backup_pause) + timedelta(
                     minutes=self.options['comfort_grace_minutes']):
                 self._backup_completed_deadline = self._backup_expired = self._backup_pause
@@ -1132,7 +1180,7 @@ class Diagnostic:
                 'meter_age_s': self.latest.get('meter_age_s'),
                 'meter_w': self.latest.get('meter_w'),
                 'coverage': self.latest.get('measurement_coverage'),
-                'mode': output['mode'], 'state': self.latest['control_state'],
+                'mode': output['mode'], 'state': self.latest['control_state'], 'backup_owner': backup_owner,
                 'command_before_w': round(before_command),
                 'command_after_w': self.latest['requested_boiler_w'],
                 'reason': decision.explanation if decision is not None else self.latest.get('error'),
@@ -1292,7 +1340,7 @@ class Diagnostic:
         probe = self.boiler_temperature_diagnostic
         cycle = self.comfort['backup_cycle_state']
         ack = output.get('last_i2c') or {}
-        signature = (d['state'], d['mode'], cycle, probe.get('status'), ack.get('result'),
+        signature = (d['state'], d['mode'], cycle, d['backup_owner'], probe.get('status'), ack.get('result'),
                      d['heartbeat_state'], tuple(d['alarms'].values()), d['coverage'], self.trace_balance[0])
         if not new_report and signature == self.trace_state:
             return
@@ -1304,7 +1352,7 @@ class Diagnostic:
                      grid_seq=self.control_sample_count, new_report=new_report, revision=output['revision'],
                      state=d['state'], mode=d['mode'], requested_mode=self.requested_mode, coverage=d['coverage'],
                      net_w=d['meter_w'], before_w=d['command_before_w'], final_w=d['command_after_w'],
-                     cycle=cycle, deadline=self.comfort['backup_cycle_deadline'], grace_min=self.options['comfort_grace_minutes'],
+                     cycle=cycle, backup_owner=d['backup_owner'], deadline=self.comfort['backup_cycle_deadline'], grace_min=self.options['comfort_grace_minutes'],
                      min_c=self.options['weather_min_c'], ceiling_c=output.get('thermal_ceiling_c'),
                      configured_gain=p.gain, forecast_reserve_w=self.options['weather_reserve_w'] if self.weather_enabled else 0,
                      effective_target_c=(self.auto_applied or {}).get('target_c'),
@@ -1789,6 +1837,8 @@ class Diagnostic:
 
     def set_user_preferences(self, changes):
         """Validate and persist preferences without issuing an output command."""
+        if isinstance(changes, dict) and set(changes) == {'first_shower'}:
+            return self.set_first_shower_preferences(changes['first_shower'])
         if not isinstance(changes, dict) or not changes or set(changes) - B3_FIELDS:
             raise ValueError('Champs de préférences interdits')
         fields = set(changes)
@@ -1812,6 +1862,7 @@ class Diagnostic:
                         number(candidate['auto_target_c'], 30, ceiling) < number(candidate['weather_min_c'], 30, ceiling)):
                     raise ValueError('La consigne AUTO doit atteindre le minimum de confort')
                 validated = parse_options(candidate)
+                validate_first_shower(self.first_shower_options, validated)
                 saved = {key: validated[key] for key in changes}
             # Storage can be slow: never hold the fast control lock over fsync.
             # Ramp preferences use a separate atomically-written B3 sidecar.
@@ -1841,6 +1892,28 @@ class Diagnostic:
                     self.predictive = {'status': 'WAITING', 'target_c': None, 'fallback': True,
                                        'reason': 'Réglages modifiés ; nouveau calcul en attente.'}
                     self.profile_wake.set()
+
+    def set_first_shower_preferences(self, values):
+        """Persist separately so Alpha.75 can still read its own preferences."""
+        if self.first_shower_store is None:
+            raise ValueError('Stockage Première douche indisponible')
+        with self.preferences_lock:
+            with self.lock:
+                if not self.options['boiler_ceiling_configured']:
+                    raise ValueError('Plafond du boiler inconnu')
+                validate_first_shower(values,self.options)
+                current_options=dict(self.options)
+            path=self.first_shower_store.path
+            if not path.exists() and self.first_shower_options['enabled']:
+                raise ValueError('État Première douche disparu')
+            if not self.first_shower_store.initialize(create=not path.exists()):
+                raise ValueError('État Première douche indisponible')
+            self.first_shower_store.save_config(values,current_options)
+            with self.lock:
+                self.first_shower_options=dict(values)
+                self._first_shower_state_fault=False
+                self.first_shower_state={'status':'WAITING' if values['enabled'] else 'DISABLED',
+                                         'backup_power_w':0.0}
 
     def _check_output_configuration(self, requested):
         if not self.options['boiler_temperature_entity']:
@@ -2356,13 +2429,15 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.0.0-alpha.75",
+            "version": "1.0.0-alpha.76",
             "weather_toggle_token": self.weather_toggle_token,
             "read_only": False,
             "temperature_source": self.temperature_source,
             "water_temperature_c": self.water_temperature_c,
             "boiler_temperature_diagnostic": dict(self.boiler_temperature_diagnostic),
             "comfort": dict(self.comfort),
+            "first_shower_options": dict(self.first_shower_options),
+            "first_shower": dict(self.first_shower_state),
             "comfort_estimate": self.comfort_estimate,
             "predictive": dict(self.predictive),
             "auto_target": (resolve_auto_target(self.options, self.weather, self.predictive, datetime.now(timezone.utc))

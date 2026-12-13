@@ -26,7 +26,7 @@ STATES = {"OK", "DEFAUT", "NON_VERIFIABLE", "ALARME", "WAITING", "FAULT", "UNAVA
           "INACTIVE", "TWO_RECENT", "ONE_RECENT", "ONE_RECENT_OTHER_OLD_ZERO", "NONE",
           "DUE", "HOLDING", "COMPLETE", "NOT_DUE", "ON_TRACK", "DISABLED", "COMFORT_REACHED",
           "ALREADY_COMFORT", "BEFORE_DEADLINE", "MISSED", "DEADLINE_PASSED", "COMFORT_MET",
-          "ENOUGH_TEMP", "SLEEPING", "READY", "UNKNOWN", "STALE", "INVALID", "UNCONFIGURED"}
+          "ENOUGH_TEMP", "SLEEPING", "READY", "UNKNOWN", "STALE", "INVALID", "UNCONFIGURED", "FIRST_SHOWER", "EVENING"}
 CSV = ("sample_at", "available", "cycle_at", "version", "grid_net_w", "grid_age_s",
        "grid_coverage", "boiler_c", "comfort_min_c", "model_ceiling_c", "backup_allowed",
        "boiler_requested_w", "control_target_w", "mode", "control_state", "dac_ack",
@@ -179,7 +179,7 @@ TRACE_NUMBERS = ("net_w before_w final_w min_c ceiling_c target_c temperature_c 
                  "grid_import_kwh grid_export_kwh configured_gain forecast_reserve_w effective_target_c requested_percent "
                  "pv_total_kwh house_estimate_w pv_sync_delta_s").split()
 TRACE_DATES = "at deadline last_valid_at probe_at pi_reported_at po_reported_at balance_at write_started_at write_ended_at received_at validated_at decision_at weather_at predictive_at pv_at pv_today_at pv_total_at house_estimate_at meter_boiler_at grid_import_at grid_export_at".split()
-TRACE_ENUMS = ("state mode requested_mode coverage cycle probe heartbeat ack write pi_health po_health "
+TRACE_ENUMS = ("state mode requested_mode coverage cycle backup_owner probe heartbeat ack write pi_health po_health "
                "branch balance_reason weather_state predictive_state pv_state").split()
 TRACE_CODES = STATES | set(("OFF ADAPTIVE ANOMALY CONFLICT LATE ACTIVE IDLE WAITING_SENSOR EXPIRED FRESH OUT_OF_RANGE FUTURE UNAVAILABLE "
     "MANUEL WRITE NO_WRITE INHIBITED HOLD IMPORT_CAP RAMP POWER_LIMIT DEADBAND FINE PROPORTIONAL "

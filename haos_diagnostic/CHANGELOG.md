@@ -1,3 +1,10 @@
+# 1.0.0-alpha.76 — Première douche
+
+- Ajouter un premier palier facultatif en AUTO, désactivé par défaut, avec heure, cible de sonde et autorisation réseau propres. Le palier du soir conserve ses réglages.
+- Mémoriser l’atteinte de la journée et arrêter le premier appoint à l’atteinte ou à l’échéance. Le surplus peut continuer à servir le confort du soir.
+- Distinguer en diagnostic la demande du premier palier et celle du soir sans modifier la mesure physique du boiler.
+- Une température à la sonde ne garantit ni volume ni température au robinet. Sans sonde valide, le premier appoint est inhibé ; aucun secours sans sonde n’est ajouté pour ce palier.
+
 # 1.0.0-alpha.75 — Secours Confort borné
 
 - Après une première mesure réelle valide de la session, le secours Confort peut utiliser une référence de deux heures au maximum, sous les gardes existantes et dans la fenêtre prévue.

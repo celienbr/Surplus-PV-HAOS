@@ -13,7 +13,15 @@
  <label>Consigne AUTO utilisateur (°C) <input id="auto-user-target" type="number" min="30" max="80" step="0.5" required></label>
   <button type="submit">Enregistrer la consigne utilisateur</button><p id="auto-settings-result" role="status" aria-live="polite"></p></form></section></details>
   <section id="comfort-settings" class="comfort-settings"><h3><svg class="spv-icon b3-icon" viewbox="0 0 24 24" aria-hidden="true" data-variant="B"><path d="M8 5.5a2.6 2.6 0 0 1 5.2 0v9.5a4.5 4.5 0 1 1-5.2 0z"></path><path d="M10.6 8v9.2" class="red-stroke"></path><circle cx="10.6" cy="18" r="1.4" class="red-fill"></circle><circle cx="18.3" cy="8.3" r="4.1" class="green-stroke"></circle><path d="m16.4 8.4 1.2 1.3 2.2-2.7" class="green-stroke"></path></svg> Confort</h3><p class="diagnostic-only">Régler le minimum et l’heure cible depuis Commande Boiler, quel que soit le mode.</p>
- <form id="comfort-settings-form"><label><svg class="spv-icon b3-icon" viewbox="0 0 24 24" aria-hidden="true" data-variant="B"><path d="M4.5 6a2.4 2.4 0 0 1 4.8 0v10a4.3 4.3 0 1 1-4.8 0z"></path><path d="M6.9 9v9" class="red-stroke"></path><circle cx="6.9" cy="19" r="1.3" class="red-fill"></circle><circle cx="17.5" cy="12.5" r="5.5" class="red-stroke"></circle><circle cx="17.5" cy="12.5" r="2.5" class="red-stroke"></circle></svg> Consigne de confort (°C) <input id="comfort-target" type="number" min="30" max="80" step="0.5" required></label>
+ <div class="decision" id="first-shower-card"><strong>Première douche</strong><p id="first-shower-summary">Désactivée</p><p class="muted">Cible mesurée au milieu du ballon ; volume et température au robinet non garantis.</p>
+ <details><summary>Régler Première douche</summary><form id="first-shower-form">
+ <label><input id="first-shower-enabled" type="checkbox"> Activer Première douche</label>
+ <label>Heure cible · Europe/Zurich <input id="first-shower-time" type="time" required></label>
+ <label>Cible à la sonde (°C) <input id="first-shower-target" type="number" min="30" max="79" step="0.5" required></label>
+ <label><input id="first-shower-grid" type="checkbox"> Autoriser l’appoint réseau pour ce palier</label>
+ <button type="submit">Enregistrer Première douche</button><p id="first-shower-result" role="status"></p>
+ </form></details></div>
+ <h4>Confort du soir</h4><form id="comfort-settings-form"><label><svg class="spv-icon b3-icon" viewbox="0 0 24 24" aria-hidden="true" data-variant="B"><path d="M4.5 6a2.4 2.4 0 0 1 4.8 0v10a4.3 4.3 0 1 1-4.8 0z"></path><path d="M6.9 9v9" class="red-stroke"></path><circle cx="6.9" cy="19" r="1.3" class="red-fill"></circle><circle cx="17.5" cy="12.5" r="5.5" class="red-stroke"></circle><circle cx="17.5" cy="12.5" r="2.5" class="red-stroke"></circle></svg> Consigne de confort (°C) <input id="comfort-target" type="number" min="30" max="80" step="0.5" required></label>
  <label><svg class="spv-icon b3-icon" viewbox="0 0 24 24" aria-hidden="true" data-variant="C"><rect x="3" y="4" width="18" height="17" rx="2.5"></rect><path d="M3 9h18M7 2v4M17 2v4"></path><circle cx="16.5" cy="15.3" r="4.4" class="icon-bg"></circle><path d="M16.5 12.7v2.7l1.9 1.2"></path></svg> Heure cible · Europe/Zurich <input id="comfort-time" type="time" required></label>
  <button type="submit">Enregistrer le confort</button></form>
  <p id="comfort-settings-result" role="status" aria-live="polite"></p>
@@ -35,7 +43,7 @@ const $=id=>document.getElementById(id);
 const good=n=>typeof n==="number"&&Number.isFinite(n);
 const watts=n=>good(n)?Math.round(n).toLocaleString("fr-CH")+" W":"—";
 const deg=n=>good(n)?n.toLocaleString("fr-CH",{maximumFractionDigits:1})+" °C":"—";
-let manualPreferenceLoaded=false,autoSourceBusy=false,autoDirty=false,comfortDirty=false,statusSerial=0;
+let manualPreferenceLoaded=false,autoSourceBusy=false,autoDirty=false,comfortDirty=false,firstShowerDirty=false,statusSerial=0;
 function paintAutoSource(source){$('auto-source').value=source;document.querySelectorAll('[data-auto-source]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.autoSource===source)));}
 async function refresh(){
  const serial=++statusSerial;
@@ -89,6 +97,15 @@ async function refresh(){
   $("grid-detail").textContent=p.data_quality||p.error||"Aucune mesure.";
   $("conn-dot").className="statusdot "+(p.communication_healthy?"ok":"warn");
   $("conn-text").textContent="Surveillance · version "+p.version;
+  const firstOptions=p.first_shower_options||{}, first=p.first_shower||{};
+  const firstLabel=({DISABLED:'Désactivée',REACHED:'Palier atteint',EXPIRED:'Échéance passée',STATE_UNAVAILABLE:'État indisponible',SENSOR_UNAVAILABLE:'Sonde indisponible',WAITING:'En attente',WAITING_SURPLUS:'Solaire en priorité',BACKUP_DUE:'Appoint demandé',INSUFFICIENT_TIME:'Temps insuffisant'})[first.status]||'En attente';
+  $('first-shower-summary').textContent=first.status==='STATE_UNAVAILABLE' ? 'État indisponible' : firstOptions.enabled ? (firstOptions.time+' · '+deg(firstOptions.target_c)+' · '+firstLabel) : 'Désactivée';
+  if(!firstShowerDirty&&!document.querySelector('#first-shower-form:focus-within')){
+   $('first-shower-enabled').checked=firstOptions.enabled===true;
+   $('first-shower-time').value=firstOptions.time||'16:00';
+   $('first-shower-target').value=firstOptions.target_c??30;
+   $('first-shower-grid').checked=firstOptions.grid_enabled===true;
+  }
   const c=p.comfort||{};
   $("comfort-state").textContent=({WAITING_SENSOR:'Appoint en attente d’une mesure thermique valide.',EXPIRED:'Reprise de l’appoint expirée : échéance et délai de grâce dépassés.'})[c.backup_cycle_state]||c.reason||'Plan de confort indisponible';
   const instant=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))?new Date(value).toLocaleString('fr-CH',{timeZone:'Europe/Zurich',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZoneName:'shortOffset'}):'—';
@@ -103,6 +120,12 @@ async function savePreferences(command, resultId){
  }catch(e){$(resultId).textContent='Enregistrement impossible : '+e.message;return false;}}
 $('auto-settings-form').addEventListener('input',()=>{autoDirty=true;});
 $('comfort-settings-form').addEventListener('input',()=>{comfortDirty=true;});
+$('first-shower-form').addEventListener('input',()=>{firstShowerDirty=true;});
+$('first-shower-form').onsubmit=async e=>{e.preventDefault();
+ const form={enabled:$('first-shower-enabled').checked,time:$('first-shower-time').value,target_c:Number($('first-shower-target').value),grid_enabled:$('first-shower-grid').checked};
+ if(await savePreferences({first_shower:form},'first-shower-result')){
+  if($('first-shower-enabled').checked===form.enabled&&$('first-shower-time').value===form.time&&Number($('first-shower-target').value)===form.target_c&&$('first-shower-grid').checked===form.grid_enabled)firstShowerDirty=false;
+  await refresh();}};
 $('auto-settings-form').onsubmit=async e=>{e.preventDefault();const value=$('auto-user-target').value;
  if(await savePreferences({auto_target_c:Number(value)},'auto-settings-result')){if($('auto-user-target').value===value)autoDirty=false;await refresh();}};
 $('comfort-settings-form').onsubmit=async e=>{e.preventDefault();if(window.b3Options?.use_addon_settings){$('comfort-settings-result').textContent='Confort piloté par Supervisor : modification refusée.';return;}
