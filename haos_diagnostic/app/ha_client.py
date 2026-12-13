@@ -182,5 +182,7 @@ class HomeAssistantClient:
         stamp = state.get("last_reported")
         if not isinstance(stamp, str) or not stamp:
             raise ValueError("Missing live Home Assistant boiler last_reported")
+        if state.get('state') in (None, '', 'unknown', 'unavailable'):
+            raise OSError('Boiler sensor unavailable')
         self.temperature_read_source = "HA_TEMPLATE_LIVE_LAST_REPORTED"
         return parse_ha_number({**state, "last_updated": stamp}, expected_unit="°C")
