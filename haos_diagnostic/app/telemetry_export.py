@@ -13,10 +13,12 @@ import sqlite3
 import sys
 from threading import Event, Thread
 import time
+from zoneinfo import ZoneInfo
 
 from .telemetry_transport import MAX_CSV, Batch, PublishError, Publisher, _read_token
 
 UTC = timezone.utc
+COMFORT_ZONE = ZoneInfo("Europe/Zurich")
 VERSION = re.compile(r"[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(?:-(?:alpha|beta|rc)\.[0-9]{1,5})?")
 STAMP = re.compile(r"20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-9]{2})")
 ALARM_IDS = tuple(f"A{i:03}" for i in range(1, 7))
@@ -165,7 +167,7 @@ def comfort_energy(payload, t):
             "boiler_unknown_kwh": unknown,
             "boiler_seconds": num(obj(d.get("boiler_total")).get("seconds"), 0, 90000),
             **{"qualified_"+key: num(obj(d.get("boiler_attribution")).get(key), 0, 90000)
-               for key in ("seconds","grid_kwh","boiler_kwh","unknown_kwh","other_kwh","export_kwh")},
+               for key in ("seconds","grid_kwh","grid_convention_kwh","boiler_kwh","unknown_kwh","other_kwh","export_kwh")},
             **{key: stamp(parsed.timestamp()) if (parsed:=parse_stamp(value)) else None
                for key,value in (("period_start", d.get("period_start")),("production_through",d.get("production_through")),
                                  ("boiler_through",obj(d.get("boiler_total")).get("through")),
@@ -185,7 +187,7 @@ TRACE_ENUMS = ("state mode requested_mode coverage cycle backup_owner probe hear
                "branch balance_reason weather_state predictive_state pv_state").split()
 TRACE_CODES = STATES | set(("OFF ADAPTIVE ANOMALY CONFLICT LATE ACTIVE IDLE WAITING_SENSOR EXPIRED FRESH OUT_OF_RANGE FUTURE UNAVAILABLE "
     "MANUEL WRITE NO_WRITE INHIBITED HOLD IMPORT_CAP RAMP POWER_LIMIT DEADBAND FINE PROPORTIONAL "
-    "INTERVAL_ACCEPTED WAITING_NEXT_SAMPLE GRID_EVENT_NO_PV_PAIR PV_INVALID_OR_STALE PV_STALE "
+    "PV_CONVENTION_INTERVAL_ACCEPTED PV_CONVENTION_RECEIPT_MISSING INTERVAL_ACCEPTED WAITING_NEXT_SAMPLE GRID_EVENT_NO_PV_PAIR PV_INVALID_OR_STALE PV_STALE "
     "GRID_STALE_OR_FUTURE CLOCK_SKEW DAC_ACK_ABSENT_OR_STALE DAC_ACK_COMMAND_MISMATCH "
     "DAC_FAULT_LATCHED DAC_RECOVERY_PENDING HEARTBEAT_NOT_CONFIRMED DAC_NO_CONFIRMED_COMMAND "
     "TOPOLOGY_UNVERIFIED GRID_NOT_TWO_RECENT BOILER_METER_INVALID INVALID_OBSERVATION "
@@ -218,9 +220,14 @@ def trace_rows(payload):
 class Source:
     """No credentials, proxy, redirects, dynamic paths, listeners or writes."""
 
-    def read(self, kind):
-        path = {"status": "/api/telemetry", "comfort": "/api/comfort-energy",
-                "energy": "/api/energy?period=day"}[kind]
+    def read(self, kind, *, day=None):
+        if kind == "archive":
+            if type(day) is not str or not re.fullmatch(r"20[0-9]{2}-[0-9]{2}-[0-9]{2}", day):
+                return None
+            path = "/api/comfort-energy/archive?day=" + day
+        else:
+            path = {"status": "/api/telemetry", "comfort": "/api/comfort-energy",
+                    "energy": "/api/energy?period=day"}[kind]
         conn = http.client.HTTPConnection("127.0.0.1", 8099, timeout=1.5)
         try:
             conn.request("GET", path, headers={"Accept": "application/json", "Connection": "close"})
@@ -233,6 +240,19 @@ class Source:
             return None
         finally:
             conn.close()
+
+
+def read_comfort_summary(src, t):
+    # The archive route does not recompute the day. A timeout in live
+    # aggregation must not prevent exporting an already committed snapshot.
+    day = datetime.fromtimestamp(t, COMFORT_ZONE).date().isoformat()
+    archive = obj(src.read("archive", day=day))
+    if archive.get("day") == day and archive.get("snapshot") is not None:
+        projected = comfort_energy({"local_day": day, "energy_snapshot": archive["snapshot"]}, t)
+        if projected["state"] == "FROZEN":
+            return projected
+    payload = src.read("comfort")
+    return comfort_energy(payload, time.time() if payload is not None else t)
 
 
 def latest_blob(sample, energy, t, lost, exceptional):
@@ -472,7 +492,7 @@ def main(option_file=Path("/data/options.json"), data=Path("/data/surplus_pv_tel
                 extra = local.wants_extra(t)
                 energy = None
                 if extra and row["available"]:
-                    energy = comfort_energy(src.read("comfort"), time.time())
+                    energy = read_comfort_summary(src, time.time())
                     if opts.get("telemetry_include_hourly_pv") is True:
                         row.update(pv_from_energy(src.read("energy"), time.time()))
                 local.record(t, row, alarms.observe(row), energy,

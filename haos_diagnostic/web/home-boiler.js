@@ -457,7 +457,8 @@
     const unknown = included ? Math.max(0, total.kwh - solar - allocation.grid_kwh) :
       allocation == null ? total.kwh : allocation.unknown_kwh;
     draw(el('ce-bar'), el('ce-legend'), [
-      ['pv','Solaire (PV)',solar], ['grid','Import réseau attribué sur périodes qualifiées',allocation?.grid_kwh],
+      ['pv','Solaire (PV)',solar], ['grid', allocation?.grid_convention_kwh > 0 ? 'Import réseau (part estimée à 0 W PV)' :
+        'Import réseau attribué sur périodes qualifiées',allocation?.grid_kwh],
       ['unknown','Origine non attribuée',unknown]
     ], included || allocation == null ? total.kwh : allocation.total_kwh);
     if (el('ce-status')) el('ce-status').textContent = allocation ?

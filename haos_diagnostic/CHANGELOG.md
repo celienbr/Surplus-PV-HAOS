@@ -1,3 +1,9 @@
+# 1.0.0-alpha.79 — Origine réseau du boiler (#118)
+
+- Pour le bilan du boiler seulement, considérer Solarman indisponible ou périmé comme 0 W par convention. Afficher la part réseau estimée à partir des relevés réseau et de la puissance du boiler valides.
+- Conserver séparément le bilan PV strict et les anciens bilans figés. L’export lit l’archive avant de demander le bilan en direct.
+- Aucun changement du pilotage, du DAC, du thermostat ou du watchdog.
+
 # 1.0.0-alpha.78 — Origine solaire en injection
 
 - Avec topologie PV confirmée sans autre source locale, les fenêtres d’injection réseau prouvées et la puissance boiler acquittée peuvent qualifier une part solaire, sans attribuer la production totale.

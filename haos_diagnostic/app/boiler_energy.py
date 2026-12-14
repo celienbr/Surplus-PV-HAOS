@@ -12,7 +12,7 @@ from time import monotonic_ns
 
 from .comfort_energy import MAX_GAP, ZONE
 from .history_store import parse_time
-from .energy_balance import strict_rows
+from .energy_balance import CONVENTIONAL_ZERO, strict_rows
 from .export_solar_evidence import export_evidence, export_pair, nonoverlapping_export
 
 UTC = timezone.utc
@@ -365,13 +365,22 @@ class BoilerEnergy:
     def qualified_windows(self, bounds, known_by=None):
         with closing(sqlite3.connect(self.history_path.as_uri() + '?mode=ro',
                                      uri=True, timeout=2)) as history:
-            return strict_rows(history, 'start_at,end_at,other_pv,solar_boiler,grid_boiler,injection,source',
-                               bounds, known_by)
+            columns = 'start_at,end_at,other_pv,solar_boiler,grid_boiler,injection,source'
+            strict = strict_rows(history, columns, bounds, known_by)
+            if not history.execute('SELECT 1 FROM sqlite_master WHERE type="table" AND name=?',
+                                   ('boiler_grid_convention_v1',)).fetchone():
+                return strict
+            cutoff = known_by.astimezone(UTC).isoformat() if known_by else bounds[1]
+            estimates = history.execute(
+                f'SELECT {columns} FROM boiler_grid_convention_v1 '
+                'WHERE end_at > ? AND end_at <= ? AND available_at <= ? ORDER BY end_at',
+                (*bounds, cutoff)).fetchall()
+            return sorted(strict + estimates, key=lambda row: (row[1], row[6].endswith(CONVENTIONAL_ZERO)))
 
 
 def attribution(windows, qualified):
     """Reuse qualified allocations only where they match the independent series."""
-    seconds = total = solar = grid = other = export = 0.
+    seconds = total = solar = grid = other = export = convention_grid = 0.
     through = cursor = None
     index = 0
     for begin, end, *values, source in qualified:
@@ -409,9 +418,12 @@ def attribution(windows, qualified):
             total += t
             solar += s
             grid += g
+            if source.endswith(CONVENTIONAL_ZERO):
+                convention_grid += g
             other += o
             export += x
             through = cursor = end
     return dict(subset_of_boiler_total=True, seconds=seconds, through=through.isoformat() if through else None,
-                boiler_kwh=solar, grid_kwh=grid, other_kwh=other, export_kwh=export,
+                boiler_kwh=solar, grid_kwh=grid, grid_convention_kwh=convention_grid,
+                other_kwh=other, export_kwh=export,
                 total_kwh=total, unknown_kwh=max(0., total - solar - grid)) if seconds else None

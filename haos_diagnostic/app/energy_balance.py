@@ -17,6 +17,7 @@ from .pv_actual import SYNC_SECONDS
 # Historical-only matching of asynchronous Home Assistant observations.
 # The live PV self-consumption display and all control gates retain 15 s.
 BALANCE_SYNC_SECONDS = 30
+CONVENTIONAL_ZERO = "_pv_missing_zero"
 
 # No additional watt tolerance: preserve the three balance identities exactly.
 # Use the existing gPlugK and PV quality gates before comparing powers.
@@ -235,6 +236,7 @@ class DailyEnergyBalance:
         self._last_grid_event_at = None
         self._last_pv_event_at = None
         self.grid_event_mode = False
+        self._convention_since = None
         with store.lock, store.db:
             store.db.execute('''CREATE TABLE IF NOT EXISTS daily_energy_balance_v1(
                 end_at TEXT PRIMARY KEY, start_at TEXT NOT NULL,
@@ -243,6 +245,14 @@ class DailyEnergyBalance:
             # Older releases insert seven positional values into the ledger.
             store.db.execute('''CREATE TABLE IF NOT EXISTS strict_interval_receipts_v1(
                 end_at TEXT PRIMARY KEY, available_at TEXT NOT NULL)''')
+
+        with store.lock, store.db:
+            # Separate from the strict ledger; old releases never read these as PV measurements.
+            store.db.execute('''CREATE TABLE IF NOT EXISTS boiler_grid_convention_v1(
+                end_at TEXT PRIMARY KEY, start_at TEXT NOT NULL,
+                other_pv TEXT NOT NULL, solar_boiler TEXT NOT NULL,
+                grid_boiler TEXT NOT NULL, injection TEXT NOT NULL,
+                source TEXT NOT NULL, available_at TEXT NOT NULL)''')
 
     def last_result(self):
         with self._diagnostic_lock:
@@ -350,6 +360,35 @@ class DailyEnergyBalance:
             self.reject('GRID_EVENT_QUEUE_OVERFLOW')
         return True
 
+    def _consume_conventional_zero(self, pv, meter, options, now):
+        # No time or sample is invented for gPlugK. The zero is accounting only.
+        if self._convention_since is None:
+            try:
+                cutoff = min(now, parse_time(pv.get('valid_until'))) if pv.get('status') == 'STALE' else now
+            except (TypeError, ValueError):
+                cutoff = now
+            self._convention_since = cutoff
+            self.previous = None
+        with self._diagnostic_lock:
+            self._pv_events.clear()
+            self._last_pv_event_at = None
+            events = tuple(self._grid_events)
+            self._grid_events.clear()
+        for at, grid, command, reason, command_seen in events:
+            if not self._convention_since <= at <= now:
+                continue
+            estimate = {'status': 'OK', 'value': 0., 'at': at.isoformat(),
+                        'valid_until': now.isoformat(), 'observed_at': now.isoformat()}
+            def reject(code):
+                self.reject(reason if code == 'DAC_ESTIMATE_UNAVAILABLE' and reason else code, at=now)
+            sample = synchronized_sample(estimate, grid, meter, command, options, now, reject,
+                                         sync_limit_seconds=BALANCE_SYNC_SECONDS,
+                                         grid_anchor=True, command_observed_at=command_seen)
+            if sample is not None:
+                sample[7]['conventional_zero'] = True
+            self.observe(sample)
+        return None
+
     def consume_grid_events(self, pv, meter, options, now):
         """Pair queued network events with nearby PV reports; no controls.
 
@@ -357,6 +396,12 @@ class DailyEnergyBalance:
         expire without inventing energy, while a newer PV sample can match an
         older (but still fresh) network event within the 30-second bound.
         """
+        if (options.get('pv_self_consumption_topology_verified')
+                and pv.get('status') in ('UNAVAILABLE', 'ERROR', 'STALE')):
+            return self._consume_conventional_zero(pv, meter, options, now)
+        if self._convention_since is not None:
+            self._convention_since = None
+            self.previous = None
         if pv.get('status') != 'OK':
             with self._diagnostic_lock:
                 self._pv_events.clear()
@@ -481,6 +526,19 @@ class DailyEnergyBalance:
 
         # Linear interpolation also allows exact clipping at Swiss midnight.
         # Store endpoint powers together so daylight-saving days use elapsed UTC seconds.
+        if metadata.get('conventional_zero'):
+            if not old_metadata.get('available_at') or not metadata.get('available_at'):
+                self.reject('PV_CONVENTION_RECEIPT_MISSING')
+                return
+            available = max(old_metadata['available_at'], metadata['available_at'])
+            with self.store.lock, self.store.db:
+                cursor = self.store.db.execute('''INSERT OR IGNORE INTO boiler_grid_convention_v1
+                    VALUES(?,?,?,?,?,?,?,?)''', (end.isoformat(), left.isoformat(),
+                        *(json.dumps([a,b]) for a,b in zip(left_parts, parts)),
+                        stored_source + CONVENTIONAL_ZERO, available.astimezone(timezone.utc).isoformat()))
+            self.reject('PV_CONVENTION_INTERVAL_ACCEPTED' if cursor.rowcount else 'INTERVAL_DUPLICATE',
+                        at=end)
+            return
         with self.store.lock, self.store.db:
             cursor = self.store.db.execute('''INSERT OR IGNORE INTO daily_energy_balance_v1
                 VALUES(?,?,?,?,?,?,?)''', (end.isoformat(), left.isoformat(),
