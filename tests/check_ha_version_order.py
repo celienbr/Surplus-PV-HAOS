@@ -14,7 +14,14 @@ from awesomeversion import AwesomeVersion
 
 API = 'https://api.github.com/repos/celienbr/Surplus-PV-HAOS/commits/main'
 RAW = 'https://raw.githubusercontent.com/celienbr/Surplus-PV-HAOS/{}/haos_diagnostic/config.yaml'
-PATTERN = r'1\.0\.0-alpha\.(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*))?'
+ALPHA = r'1\.0\.0-alpha\.(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*))?'
+
+
+# Preserve legacy identifiers for comparison. New releases can also use
+# three numeric components without leading zeros.
+STABLE = r'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}'
+PATTERN = rf'(?:{ALPHA}|{STABLE})'
+CANDIDATE = rf'(?:1\.0\.0-alpha\.(?:0|[1-9][0-9]*)|{STABLE})'
 
 
 def config_version(content):
@@ -52,7 +59,7 @@ def main():
     args = parser.parse_args()
     addon = Path(__file__).resolve().parents[1] / 'haos_diagnostic'
     version = config_version((addon / 'config.yaml').read_text())
-    if not re.fullmatch(r'1\.0\.0-alpha\.(?:0|[1-9][0-9]*)', version):
+    if not re.fullmatch(CANDIDATE, version):
         raise ValueError('Version candidate non admissible')
     docker = re.search(r'^ARG BUILD_VERSION=(\S+)', (addon / 'Dockerfile').read_text(), re.M)
     api = re.search(r'"version": "([^"]+)"', (addon / 'app' / 'diagnostic_server.py').read_text())

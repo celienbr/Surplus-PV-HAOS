@@ -351,3 +351,170 @@ html[data-view-mode="normal"] .boiler-page #heat-state{display:none!important}
 
 
 .pv-view-tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin:.75rem 0}.pv-view-tabs button[aria-pressed=true]{border-color:var(--accent-ui);background:var(--panel-soft)}
+
+/* 1.1 — navigation mobile et palette ardoise / bleu glacier. */
+:root{
+ --page-bg:#f1f5f9;--shell-bg:var(--page-bg);--panel-soft:#edf3fc;--border-ui:#ccd8e6;
+ --ink:#122c46;--muted-ui:#465c73;--accent-ui:#2554bf;--indicator:#dce6ff;
+ --sky:linear-gradient(60deg,#122c46,#235884 66%,#447cb3);
+ --boiler-fill:#3867d8;--house-fill:#58b8dc;--pv-local-fill:#58b8dc;--pv-grid-fill:#18b47c;
+ --import-fill:#ffcc32;--shadow:0 2px 6px #122c4609;--grid-import-chart:#825d00;
+}
+:root[data-theme="dark"]{
+ --page-bg:#101c2a;--shell-bg:#101c2a;--panel-bg:#203247;--panel-soft:#17293c;
+ --input-bg:#152639;--axis-bg:#203247;--border-ui:#425b75;--nav-bg:#203247;
+ --ink:#f3f9ff;--muted-ui:#c4daef;--accent-ui:#97dcff;--accent-ink:#101c2a;--indicator:#97dcff;
+ --chart-bg:#152639;--chart-grid:#38516c;--chart-tick:#c4daef;--grid-import-chart:#ffdb56;--grid-export-chart:#62df99;
+ --sky:linear-gradient(60deg,#102741,#204569 66%,#40658e);
+ --boiler-fill:#688fff;--house-fill:#9be2ff;--pv-local-fill:#9be2ff;--pv-grid-fill:#18b47c;
+ --shadow:none;
+}
+html{scroll-behavior:auto;scroll-padding-bottom:96px}
+body{font:15px/1.42 Roboto,system-ui,sans-serif}
+[hidden]{display:none!important}
+.app{max-width:620px;padding:6px 16px calc(100px + env(safe-area-inset-bottom))}
+.dashboard:has(#profil:not([hidden])){max-width:1120px}
+.app .head{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:0 0 8px;min-height:48px}
+.head h1{display:flex;align-items:center;gap:8px;margin:0 auto 0 0;letter-spacing:-.4px;font-size:21px}
+.glyph{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linejoin:round;stroke-linecap:round;flex:none}
+.head .glyph,.jump .glyph{color:var(--accent-ui)}
+#leave-diagnostic,.state-link{display:flex;align-items:center;min-height:44px;padding:4px;text-decoration:none;background:none;border:0}
+.application-badge{white-space:normal;overflow-wrap:anywhere}
+.application-badge[data-state="OK"]{background:var(--panel-bg);color:var(--nature);padding:6px 14px}
+.application-badge[data-state="OK"]::before{content:"✓ ";font-weight:800}
+#application-action:not(:empty){background:var(--panel-bg);color:var(--error-ui);padding:12px 16px;border-radius:16px;margin:0 0 10px}
+.bottom{gap:0;border:0;box-shadow:0 -1px 0 #8096b333;padding:4px 0 calc(4px + env(safe-area-inset-bottom))}
+.bottom .nav-button{display:grid;justify-items:center;gap:2px;flex:0 1 150px;min-width:0;padding:4px 0;font-size:12px;color:var(--ink);text-decoration:none}
+.bottom .nav-button[aria-current]{background:none}
+.bottom .glyph{width:60px;height:32px;border-radius:25px;padding:4px 18px;color:var(--muted-ui)}
+.bottom [aria-current] .glyph{background:var(--indicator);color:#101c2a;stroke-width:2.3}
+.panel,.comfort-energy,.boiler-home-entry,.jump{
+ background:var(--panel-bg);box-shadow:var(--shadow);border-radius:21px;
+ border:0;padding:16px;margin:0 0 12px;overflow-wrap:anywhere;
+}
+.panel h2,.section-heading h2,.comfort-energy-title strong{font-size:19px;margin:0 0 6px;letter-spacing:-.3px}
+.section-heading .step,#profil>summary{display:none}
+.pv-accueil,#pilotage{margin:0}
+.pv-view-tabs,.mode-switch,.history-periods{
+ display:flex;gap:4px;padding:4px;background:var(--panel-soft);border-radius:26px;
+}
+.pv-view-tabs{margin:0;background:var(--panel-bg)}
+.pv-view-tabs button,.mode-switch button,#profil .history-periods button{
+ min-width:0;flex:1;padding:5px 4px;border-radius:22px;border:0;background:none;font-weight:650;
+}
+.pv-view-tabs button[aria-pressed=true],.mode-switch button[aria-pressed=true],#profil .history-periods button[aria-pressed=true]{
+ background:var(--accent-ui);color:var(--accent-ink)
+}
+.mode-switch .stop-mode{color:var(--error-ui);background:none}
+.mode-switch .stop-mode[aria-pressed=true]{background:#b42318;color:white}
+.energy-snapshot-nav{justify-content:center;margin:3px 0;gap:0;flex-wrap:nowrap}
+.energy-snapshot-nav button,.energy-snapshot-nav input{padding:0;min-height:46px;background:none;border:0;color:var(--accent-ui);font-weight:650}
+.energy-snapshot-nav button{display:grid;place-items:center;min-width:44px;font-size:28px}
+.energy-snapshot-nav label{flex:1;min-width:0;justify-content:center}
+.energy-snapshot-nav input{width:158px;min-width:0;text-align:center}
+#energy-today:disabled{display:none}
+.sky{isolation:isolate;position:relative;overflow:hidden;padding:18px 42% 32px 18px;margin-bottom:12px;
+ min-height:155px;background:var(--sky);border-radius:25px;color:white;font-size:14px;font-weight:600}
+#daily-sky{touch-action:pan-y pinch-zoom}
+#pv-view-live-content .sky{margin-top:12px}
+.sky>svg,.sky::before{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+.sky::before{content:"";background:radial-gradient(circle at 80.6% 36.5%,#ffd56a 0 28px,#ffdf8733 29px 40px,#ffdf8722 41px 56px,#ffdf8710 57px 75px,transparent 76px)}
+.sky strong,#pv-home-total{display:block;color:white;font-size:clamp(21px,7.8vw,38px);line-height:1.22;letter-spacing:-1px;margin:5px 0 8px;white-space:normal;overflow-wrap:anywhere}
+.sky>span{display:block;color:#b2f5df;font-size:13px;line-height:1.24}
+#pv-home-self{color:var(--ink);font-size:15px;font-weight:600}
+html.embedded[data-view-mode="normal"] #output-panel>h2,
+html.embedded[data-view-mode="normal"] .boiler-quick-state{display:none}
+html.embedded .boiler-page #output-panel{margin:0}
+html.embedded #output-panel>.mode-heading{margin-top:0}
+#energy-date{position:relative;min-height:46px;color:var(--accent-ui);font-weight:650}
+#energy-date input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+#energy-date input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
+#energy-date:focus-within{outline:2px solid var(--accent-ui);border-radius:16px}
+#energy-date .glyph{width:18px}
+#energy-date-text{font-size:14px;text-align:center}
+#home-boiler-command-result:empty{display:none}
+#energy-snapshot-status{margin:0 0 6px}
+#energy-snapshot-status:not(:empty)+#pv-home-day,.comfort-energy-legend .legend-separator{display:none}
+#systeme .overview{display:block}
+#output-error{color:var(--error-ui)}
+#home-boiler-power::-webkit-slider-runnable-track{background:linear-gradient(90deg,var(--boiler-fill) 0 var(--home-level),var(--panel-soft) var(--home-level))}
+#home-boiler-power::-moz-range-track{background:linear-gradient(90deg,var(--boiler-fill) 0 var(--home-level),var(--panel-soft) var(--home-level))}
+#pilotage:has(#lave-linge[hidden]) #washer-link{display:none}
+#pilotage .shortcuts{gap:6px}
+#pilotage .shortcuts a{font-size:13px;padding-inline:10px}
+#go-boiler{gap:5px}
+#go-boiler span{font-size:22px}
+#accueil .boiler-home-heading{align-items:center}
+#systeme #page-inputs .card-meta,#systeme #page-inputs .card-sub,#systeme .tag{font-size:12px}
+#pv-home-day:has(+ #pv-home-status:empty){margin-bottom:6px}
+#pv-home-day{font-size:13px}
+#accueil .boiler-home-entry{margin-top:0}
+#accueil .boiler-home-heading{margin:0}
+#accueil .boiler-home-heading a{font-size:17px;color:var(--accent-ui);padding:0;background:none}
+#pilotage .boiler-home-heading a{pointer-events:none;background:none;color:var(--ink);padding:0;font-size:19px}
+#accueil .boiler-home-entry:not(:has(.is-adjustable)) .home-boiler-gauge,
+#pilotage .boiler-home-heading a span{display:none}
+#accueil #home-boiler-comfort{display:none}
+#accueil .home-boiler-gauge{margin-top:12px}
+#accueil:has(#pv-view-day-content:not([hidden]) #energy-today:enabled) .boiler-home-entry{display:none}
+#accueil #home-boiler-power-value,#pilotage #home-boiler-power-value{white-space:normal}
+#systeme .application-health{margin-block:12px}
+#systeme .section-heading small{margin:0}
+#profil .history-periods button{font-size:14px}
+#profil .history-periods button:first-child,#profil .history-periods button:last-child{font-size:21px}
+#profil .history-periods button:disabled{opacity:.67}
+#profil .chart-controls select,#profil .chart-controls button{font-size:14px}
+#profil .history-periods button{padding:4px}
+#profil .chart-controls .zoom-buttons{display:flex;align-items:center;flex-wrap:wrap}
+#profil .chart-controls .zoom-buttons button{padding-inline:8px}
+#systeme .application-alarm-head{display:none}
+#systeme .application-alarm{grid-template-columns:auto minmax(0,1fr)}
+#systeme .application-alarm>*:nth-child(n+3){grid-column:1/-1}
+.comfort-energy-bar,#pv-accueil-track{height:18px;border:0;border-radius:16px;margin:12px 0;background:var(--panel-soft)}
+.comfort-energy-bar:empty{display:none}
+.ce-segment{font-size:11px;color:#0d1b2a}
+.ce-pv{background:var(--boiler-fill)}
+:root[data-theme="light"] .ce-pv{color:white}
+.ce-house{background:var(--house-fill)}
+.ce-pv-local,.ce-unknown{background:#9eacbf}
+.ce-grid{background:var(--import-fill)}
+.ce-pv-grid,.ce-export{background:var(--pv-grid-fill)}
+.ce-rest{color:white}
+#pv-accueil-track[data-split="true"]{background:linear-gradient(to right,var(--boiler-fill) 0 var(--pv-share),var(--pv-grid-fill) var(--pv-share) 100%)}
+.comfort-energy-legend{display:block;font-size:14px}
+.comfort-energy-legend>span,.flow-row{display:flex;align-items:center;gap:8px;padding:5px 0;line-height:1.32}
+.comfort-energy-legend>span>i,.flow-row i{width:11px;height:11px;flex:none;border-radius:50%}
+.comfort-energy-legend b,.flow-row b{margin-left:auto;white-space:nowrap;font-variant-numeric:tabular-nums}
+.comfort-energy-legend>span:has(.ce-pv-grid){border-top:1px solid var(--border-ui);margin-top:5px;padding-top:10px}
+.comfort-energy-legend .diagnostic-only{color:var(--muted-ui);font-size:12px}
+.comfort-energy-summary{align-items:center;flex-wrap:wrap}
+.energy-coverage-status,#pv-home-day,.comfort-energy .energy-coverage-status{line-height:1.38;font-size:13px}
+.jump,.shortcuts a{display:flex;align-items:center;justify-content:center;gap:10px;text-decoration:none;font-weight:650;min-height:44px}
+#explore{background:none;border:1px solid var(--accent-ui);padding:10px;border-radius:30px}
+#pilotage .boiler-home-entry{margin-bottom:12px}
+#boiler-frame{margin-bottom:8px}
+.boiler-page #output-panel{padding:16px}
+.boiler-page .boiler-quick-state>div,.boiler-page .boiler-auto-options,.boiler-page .decision{border:0;border-radius:16px;background:var(--panel-soft)}
+.boiler-page #output-panel button:not(.mode-switch button){border-radius:24px;padding-inline:14px}
+.boiler-page #output-panel button[type=submit]{background:var(--accent-ui);color:var(--accent-ink);font-weight:650}
+#first-shower-form input:not([type=checkbox]),#manual-settings input:not([type=range]),#auto-user-target{display:block;margin-top:6px;width:100%}
+.boiler-page input[type=checkbox]{min-height:0;width:20px;height:20px;vertical-align:middle;accent-color:var(--accent-ui)}
+#systeme #theme-slot{width:100%;margin:12px 0 0}
+.shortcuts{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:12px}
+.shortcuts a{background:var(--panel-bg);font-size:14px;border-radius:20px;padding:6px 12px}
+.overview #page-inputs{display:block}
+.overview #page-inputs .card{margin-bottom:8px;border-radius:15px}
+.application-health-heading h2{font-size:17px}
+.application-health-icon{width:24px;height:24px}
+#profil .history-periods{flex-wrap:nowrap;gap:0}
+#profil .history-series summary{min-height:42px}
+#profil .chart-controls{flex-wrap:wrap}
+#profil .chart-controls>*{min-width:0;max-width:100%}
+@media(max-width:480px){
+ .app{padding-inline:12px}
+ .panel,.comfort-energy,#output-panel{padding:14px}
+ .sky{padding-left:15px}
+ .sky strong#pv-accueil-pv{font-size:clamp(22px,6.6vw,30px)}
+ #profil{padding:12px}
+ #systeme .theme-choice select{padding-inline:6px}
+}

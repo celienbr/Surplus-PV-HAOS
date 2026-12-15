@@ -48,6 +48,19 @@
  $('history-now').onclick=()=>openLiveRange('6h');$('forecast-view-live').onclick=()=>openLiveRange('future');
  // Swiss calendar day end, not browser local time or noon UTC; DST tested.
  $('history-day').addEventListener('change',e=>{if(!e.target.value)return;rangeEnd=new Date(Math.min(Date.now(),window.SurplusTime.swissDayEnd(e.target.value)));live=rangeEnd.getTime()>=Date.now()-1000;load();});
+ // Follow the selected Swiss day, using the same DST-aware end as the date picker.
+ $('explore')?.addEventListener('click',()=>{
+  const day=$('energy-day');
+  if($('pv-view-day-content').hidden || !day.value || day.value===day.max){
+   openLiveRange('24h');
+  }else{
+   const range=$('chart-range');
+   range.value='24h';
+   range.dispatchEvent(new Event('change'));
+   $('history-day').value=day.value;
+   $('history-day').dispatchEvent(new Event('change'));
+  }
+ });
  async function archives(){
   try{
    const r=await fetch("./api/archives",{cache:"no-store"});

@@ -21,3 +21,9 @@ const midnight=Date.parse('2026-12-05T23:00:01Z');
 const oldDay=reading(9.4,{at:'2026-12-05T22:59:58Z',valid_until:'2026-12-06T00:00:00Z'});
 assert.equal(view({pv_actual:{energy_today:oldDay}},midnight).today,null);
 console.log('Accueil PV : cohérence, fraîcheur, minuit, zéro, montage non confirmé et absence OK');
+
+assert.equal(good.imported,null);
+assert.equal(summary({...flow,grid_w:-800}).imported,0);
+assert.equal(summary({...flow,grid_w:300}).imported,null);
+assert.equal(summary({...flow,grid_w:300,export_w:0,value:3200}).imported,300);
+assert.equal(summary({...flow,grid_w:300,export_w:0,value:3200,status:'STALE'}).imported,null);

@@ -1,31 +1,80 @@
-<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><title>Surplus PV · Tableau de bord</title><link rel="stylesheet" href="./theme.css"><script src="./theme.js"></script><script src="./ui.js" defer></script><script src="./chart.js" defer></script><script src="./history.js" defer></script><script src="./home-boiler.js" defer></script><script src="./home-summary.js" defer></script><script src="./dashboard.js" defer></script><script src="./washer.js" defer></script><script src="./heartbeat_status.js" defer></script></head><body><main class="app dashboard"><header class="head"><div class="brand"><span class="brand-icon" data-icon="house" aria-hidden="true"></span><div><h1>Surplus PV <span>Control</span></h1><p class="subtitle">Régulation prévisionnelle sur 48 h</p></div></div><div class="header-side"><div id="theme-slot"></div><p class="slogan"><span data-icon="leaf" aria-hidden="true"></span>Anticiper demain pour mieux utiliser le soleil aujourd'hui</p></div></header>
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><title>Surplus PV · Tableau de bord</title><link rel="stylesheet" href="./theme.css"><script src="./theme.js"></script><script src="./ui.js" defer></script><script src="./chart.js" defer></script><script src="./history.js" defer></script><script src="./home-boiler.js" defer></script><script src="./home-summary.js" defer></script><script src="./dashboard.js" defer></script><script src="./washer.js" defer></script><script src="./heartbeat_status.js" defer></script></head><body><main class="app dashboard">
+<header class="head">
+ <h1><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-14 0 7 7 0 0 1 14 0M12 1v2M12 21v2M1 12h2M21 12h2M4 4l1 1M19 19l1 1M4 20l1-1M19 5l1-1"/></svg> Surplus PV</h1>
+ <button type="button" id="leave-diagnostic" class="diagnostic-only" aria-label="Quitter le diagnostic"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-7 4 14 3-7h5"/></svg></button>
+ <a href="#systeme" class="state-link" title="État et préférences"><strong id="application-health-state" class="application-badge" role="status">Non vérifiable</strong></a>
+</header>
+<p id="application-action" role="alert"></p>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="skyline" viewBox="0 0 360 160" preserveAspectRatio="none" aria-hidden="true">
+ <path fill="#739cd0" d="M119 160 227 96 238 101 263 75 299 109 335 78 360 86V160Z"/>
+ <path fill="#dbecf7" d="M244 94 263 75 284 96 267 90 263 94 259 87Z"/>
+ <path fill="#497ab0" d="M61 160 173 122 194 125 230 106 259 118 302 91 328 107 360 90V160Z"/>
+ <path fill="#19576c" d="M0 160 151 139 216 122 284 139 360 112V160Z"/>
+ <path fill="#11344b" d="M79 160 212 147 313 120 360 131V160Z"/>
+ <path fill="#102f44" d="M322 129l9-36 8 36zm13 2 9-52 9 52zm10 1 6-27 6 27zm-137 21 7-23 7 23zm13-2 8-30 8 30z"/>
+ <path fill="#f6deb0" d="M257 140v-21l16-14 16 14v17z"/>
+ <path fill="#91aaca" d="M289 136v-18h23v14z"/>
+ <path fill="#0e253b" d="M252 120l20-18h28l18 18h-30l-16-13-16 13zm18 3h7v15h-7z"/>
+ <path fill="#649ad1" d="M277 104h21l13 14h-21z"/>
+ <path stroke="#122c46" d="M284 104l13 14m-6-14 13 14m-21-7h21"/>
+ <path fill="#ffcc32" d="M297 124h7v6h-7z"/>
+</symbol></defs></svg>
+<section id="accueil" data-page class="pv-accueil" aria-label="Énergie">
+ <div class="pv-view-tabs" role="group" aria-label="Période du bilan PV"><button type="button" id="pv-view-day" aria-pressed="true">Par jour</button><button type="button" id="pv-view-live" aria-pressed="false">Maintenant</button></div>
 
-<section id="accueil" class="pv-accueil" aria-labelledby="pv-accueil-title">
- <h2 id="pv-accueil-title">Où va la production solaire&nbsp;?</h2><section class="panel application-health" id="application-health" aria-labelledby="application-health-heading"><div class="application-health-heading"><h2 id="application-health-heading"><span id="application-heartbeat-icon" class="application-health-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path class="heart-shape" d="M12 20.5C4 14 2 11.1 2 8a5.3 5.3 0 0 1 10-2.4A5.3 5.3 0 0 1 22 8c0 3.1-2.1 6-10 12.5z"></path><path class="heart-ecg" d="M2 12h4l2-3.6 3.2 7.6 2.1-4H22"></path></svg></span> État de l'application</h2><div class="application-global"><strong id="application-health-state" class="application-badge" role="status">Non vérifiable</strong></div></div><p id="application-version" class="pv-accueil-muted">Version indisponible</p><p id="application-health-mode" class="diagnostic-only">Diagnostic en attente.</p><p id="application-health-estimate" class="diagnostic-only"></p><p id="application-action" role="alert"></p><details class="diagnostic-only"><summary>Voir les diagnostics</summary><div class="notice"><span class="mode">Surplus PV</span><span>Gestion de l’énergie solaire</span><span id="poll-text" role="status">Connexion…</span><span id="poll-dot" class="statusdot"></span></div><div class="application-alarm-head" aria-hidden="true"><span>ID</span><span>Alarme</span><span>État</span><span>Description</span><span>Horodatage</span></div><div id="application-alarms" class="application-alarms"></div></details></section>
- <section class="boiler-home-entry pv-home" aria-labelledby="pv-home-heading">
-  <h2 id="pv-home-heading">Production photovoltaïque</h2>
-  <div class="pv-view-tabs" role="group" aria-label="Période du bilan PV"><button type="button" id="pv-view-day" aria-pressed="true">Par jour</button><button type="button" id="pv-view-live" aria-pressed="false">Maintenant</button></div>
-  <div id="pv-view-live-content" hidden>
-   <div class="comfort-energy-title"><div><strong id="pv-accueil-pv" class="pv-accueil-power">Indisponible</strong><span class="pv-accueil-muted">Maintenant · Solarman</span></div><div><span class="pv-accueil-muted">Aujourd’hui</span><strong id="pv-accueil-today" class="pv-accueil-value">Indisponible</strong></div></div>
-   <div class="pv-accueil-flow"><div><span>Autoconsommation non attribuée</span><strong id="pv-accueil-local" class="pv-accueil-value">Indisponible</strong></div><div><span>Injectée au réseau</span><strong id="pv-accueil-export" class="pv-accueil-value">Indisponible</strong></div></div>
-   <div id="pv-accueil-track" aria-hidden="true"></div><p id="pv-accueil-share" class="pv-accueil-muted">Répartition indisponible.</p>
+ <div id="pv-view-live-content" hidden>
+  <div class="sky"><svg aria-hidden="true"><use href="#skyline"/></svg>
+   Production actuelle<strong id="pv-accueil-pv">—</strong>
+   <span>Aujourd’hui · <b id="pv-accueil-today">—</b></span>
   </div>
-  <div id="pv-view-day-content">
-  <div class="comfort-energy-title"><span>Compteur Solarman</span><strong id="pv-home-total">—</strong></div>
-  <nav class="energy-snapshot-nav" aria-label="Bilans d’énergie par jour"><button type="button" id="energy-prev" disabled aria-label="Jour précédent">‹</button><label>Jour <input id="energy-day" type="date" disabled></label><button type="button" id="energy-next" disabled aria-label="Jour suivant">›</button><button type="button" id="energy-today" disabled>Aujourd’hui</button></nav><p id="pv-home-day" class="pv-home-day">Aujourd’hui</p>
-  <p id="pv-home-status" class="energy-coverage-status" role="status"></p><p id="pv-home-status-detail" class="energy-coverage-status diagnostic-only"></p>
+  <section class="panel">
+   <h2>Flux instantanés</h2>
+   <div id="pv-accueil-track" aria-hidden="true"></div>
+   <div class="flow-row"><i class="ce-pv"></i>Autoconsommation <b id="pv-accueil-local">—</b></div>
+   <div class="flow-row"><i class="ce-pv-grid"></i>Injection réseau <b id="pv-accueil-export">—</b></div>
+   <div class="flow-row"><i class="ce-grid"></i>Import réseau <b id="pv-accueil-import">—</b></div>
+   <p id="pv-accueil-share" class="pv-accueil-muted"></p>
+   <p class="diagnostic-only">Solarman · Flux du site sans attribution par appareil.</p>
+  </section>
+ </div>
+ <div id="pv-view-day-content">
+  <nav class="energy-snapshot-nav" aria-label="Bilans d’énergie par jour"><button type="button" id="energy-prev" disabled aria-label="Jour précédent">‹</button><label id="energy-date"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v16H4zM8 3v4m8-4v4M4 10h16"/></svg><span id="energy-date-text">Jour</span><input aria-label="Jour" id="energy-day" type="date" disabled></label><button type="button" id="energy-next" disabled aria-label="Jour suivant">›</button><button type="button" id="energy-today" aria-label="Aujourd’hui" disabled><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M10 14h4v3h-4z"/></svg></button></nav>
+  <div class="sky" id="daily-sky"><svg aria-hidden="true"><use href="#skyline"/></svg>
+   Production solaire<strong id="pv-home-total">—</strong>
+   <span id="pv-home-ratio"></span>
+  </div>
+  <section class="panel pv-home">
+   <h2>Répartition solaire</h2>
+   <p id="energy-snapshot-status" class="energy-coverage-status" role="status"></p>
+   <p id="pv-home-day" class="pv-home-day">Aujourd’hui</p>
+   <p id="pv-home-status" class="energy-coverage-status" role="status"></p><p id="pv-home-status-detail" class="energy-coverage-status diagnostic-only"></p>
   <div class="pv-surplus-track" id="pv-surplus-track" hidden><span id="pv-surplus"></span></div>
   <p id="pv-boiler-separate" class="energy-coverage-status" hidden></p>
   <p id="pv-home-self" class="energy-coverage-status"></p>
   <div id="pv-home-bar" class="comfort-energy-bar" aria-label="Production photovoltaïque en kWh"></div>
   <div id="pv-home-legend" class="comfort-energy-legend"></div>
   <p id="pv-home-note" class="diagnostic-only"></p>
-  </div>
+
+  </section>
+  <section class="comfort-energy" aria-label="Énergie de confort"><div class="comfort-energy-title"><strong>Confort</strong><span class="diagnostic-only">Estimations</span></div><div class="comfort-energy-summary"><div><strong id="ce-remaining">—</strong><span id="ce-remaining-label">à fournir</span></div><div>Objectif <b id="ce-reference">—</b><br><span id="ce-provided-label">Déjà fournis</span> <b id="ce-provided">—</b></div></div><p id="ce-status" class="energy-coverage-status" role="status"></p><p id="ce-status-detail" class="energy-coverage-status diagnostic-only"></p><div id="ce-bar" class="comfort-energy-bar" aria-label="Énergie estimée en kWh"></div><div id="ce-legend" class="comfort-energy-legend"></div><p id="ce-note" class="diagnostic-only">Chargement des estimations…</p></section>
+ </div>
+ <div id="energy-boiler"></div>
+ <a id="explore" class="jump" href="#profil"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18l7-7 4 4 9-10M2 12l7-7 4 4 4-4"/></svg> Explorer les courbes</a>
 </section>
-</section>
-<div id="detailled-pages"><div id="pilotage">
-<section class="boiler-home-entry" aria-label="Boiler : puissance et commande manuelle"><div class="boiler-home-heading"><div><strong>Boiler</strong><span id="home-boiler-mode">Mode en attente…</span></div><strong id="home-boiler-temperature">— °C</strong><span id="home-boiler-comfort">Confort : chargement…</span></div><div class="home-boiler-gauge"><div class="home-boiler-gauge-head"><label for="home-boiler-power" id="home-boiler-power-label">Puissance demandée</label><output id="home-boiler-power-value" for="home-boiler-power">—</output></div><input id="home-boiler-power" type="range" min="0" max="100" step="1" value="0" disabled aria-describedby="home-boiler-power-hint" style="--home-level:0%"><div class="home-boiler-gauge-scale" aria-hidden="true"><span>0 %</span><span>25</span><span>50</span><span>75</span><span>100 %</span></div><p id="home-boiler-power-hint" class="home-boiler-power-hint">Lecture de la commande…</p><p id="home-boiler-command-result" role="status" aria-live="polite"></p></div><section class="comfort-energy" aria-label="Énergie de confort"><p id="energy-snapshot-status" class="energy-coverage-status" role="status"></p><div class="comfort-energy-title"><strong>Énergie de confort</strong><span class="diagnostic-only">Estimations</span></div><div class="comfort-energy-summary"><div><strong id="ce-remaining">—</strong><span id="ce-remaining-label">à fournir</span></div><div>Objectif <b id="ce-reference">—</b><br><span id="ce-provided-label">Déjà fournis</span> <b id="ce-provided">—</b></div></div><p id="ce-status" class="energy-coverage-status" role="status"></p><p id="ce-status-detail" class="energy-coverage-status diagnostic-only"></p><div id="ce-bar" class="comfort-energy-bar" aria-label="Énergie estimée en kWh"></div><div id="ce-legend" class="comfort-energy-legend"></div><p id="ce-note" class="diagnostic-only">Chargement des estimations…</p></section></section>
-<section class="boiler-home-entry washer-card" id="lave-linge" aria-labelledby="washer-title" hidden>
+<section id="pilotage" data-page hidden aria-label="Maison">
+ <section class="boiler-home-entry" id="quick-boiler" aria-label="Boiler : puissance et commande manuelle"><div class="boiler-home-heading"><div><a href="#pilotage" id="go-boiler">Boiler <span> ›</span></a><span id="home-boiler-mode">Mode en attente…</span></div><strong id="home-boiler-temperature">— °C</strong><span id="home-boiler-comfort">Confort : chargement…</span></div><div class="home-boiler-gauge"><div class="home-boiler-gauge-head"><label for="home-boiler-power" id="home-boiler-power-label">Puissance demandée</label><output id="home-boiler-power-value" for="home-boiler-power">—</output></div><input id="home-boiler-power" type="range" min="0" max="100" step="1" value="0" disabled aria-describedby="home-boiler-power-hint" style="--home-level:0%"><div class="home-boiler-gauge-scale" aria-hidden="true"><span>0 %</span><span>25</span><span>50</span><span>75</span><span>100 %</span></div><p id="home-boiler-power-hint" class="home-boiler-power-hint">Lecture de la commande…</p><p id="home-boiler-command-result" role="status" aria-live="polite"></p></div></section>
+ <nav class="shortcuts" aria-label="Réglages de la maison">
+  <a href="#first-shower-card">Première douche</a>
+  <a href="#comfort-settings-form">Confort du soir</a>
+  <a href="#lave-linge" id="washer-link">Lave-linge</a>
+ </nav>
+ <iframe id="boiler-frame" title="Commande complète du boiler" src="./boiler.html?embed=1" scrolling="no"></iframe>
+ <details class="panel calculation" id="calcul"><summary>Planification et calculs de confort</summary><section class="comfort-plan" aria-labelledby="comfort-heading"><div class="section-heading"><h3 id="comfort-heading">Planification du confort</h3><span class="tag" id="comfort-status" role="status">En attente</span></div>
+<p id="comfort-reason" class="decision">Aucun plan reçu.</p>
+<dl class="comfort-metrics"><div><dt>Échéance · heure suisse</dt><dd id="comfort-deadline">—</dd></div><div><dt>Dernier départ prudent</dt><dd id="comfort-start">—</dd></div><div><dt>Besoin thermique estimé</dt><dd id="comfort-need">—</dd></div><div><dt>Surplus prévu avant l’échéance</dt><dd id="comfort-solar">—</dd></div><div><dt>Complément réseau estimé</dt><dd id="comfort-backup-energy">—</dd></div><div><dt>Puissance d’appoint demandée</dt><dd id="comfort-backup-power">—</dd></div></dl>
+<p id="comfort-feasibility" class="muted">Faisabilité non évaluée.</p><p id="comfort-forecast" class="muted">Couverture des prévisions non évaluée.</p>
+<p class="note">Modèle thermique avec hypothèses : la prévision ne garantit pas l’eau chaude. La consigne effective reste soumise aux mesures valides et aux limites thermiques. Le secours matériel S2 peut chauffer sur le réseau indépendamment de l’autorisation logicielle.</p></section></details>
+ <section class="boiler-home-entry washer-card" id="lave-linge" aria-labelledby="washer-title" hidden>
  <div class="washer-heading"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="2.5" width="16" height="19" rx="2"/><path d="M4 7h16m-13-2h1m2 0h1"/><circle cx="12" cy="14" r="4.2"/><path d="M8 14q2.3-2 4 0t4 0"/></svg><div><h3 id="washer-title">Lave-linge</h3><span class="diagnostic-only">Home Connect · aperçu seulement</span></div><strong id="washer-status" role="status">En attente…</strong></div>
  <div id="washer-plan" hidden>
    <p class="washer-note">Programme sélectionné : <strong id="washer-selected">—</strong> · <span id="washer-duration">Durée indisponible</span></p>
@@ -51,7 +100,113 @@
 </section>
 
 
-<section class="panel diagnostic-only balance-diag" id="balance-diagnostic" aria-labelledby="balance-diagnostic-heading">
+
+ <footer>Les consignes affichées ne confirment pas l’état physique du chauffage.</footer>
+</section>
+<details class="panel" id="profil" data-page hidden aria-label="Courbes"><summary>Profil, historique et prévisions</summary><div class="section-heading"><span class="step">4</span><svg class="spv-icon b3-icon" viewbox="0 0 24 24" aria-hidden="true" data-variant="A"><path d="M3 3v18h18"></path><polyline points="5,17 9,12 13,14 19,6"></polyline><circle cx="9" cy="12" r="1.3" class="blue-fill"></circle><circle cx="13" cy="14" r="1.3" class="blue-fill"></circle><circle cx="19" cy="6" r="1.5" class="blue-fill"></circle></svg><h2>Courbes</h2><small class="diagnostic-only">Historique réel + prévisions</small></div>
+<div class="chart-controls history-periods" aria-label="Durée et navigation historiques">
+<button id="history-window-prev" type="button" aria-label="Reculer d’une fenêtre">‹</button>
+<button type="button" data-history-hours="6h" aria-pressed="true">6 h</button>
+<button type="button" data-history-hours="24h" aria-pressed="false">24 h</button>
+<button type="button" data-history-hours="48h" aria-pressed="false">48 h</button>
+<button id="history-window-next" type="button" aria-label="Avancer d’une fenêtre" disabled>›</button></div>
+<div class="chart-controls"><label><select aria-label="Affichage" id="chart-layout"><option value="bands" selected>Empilées</option><option value="overlay">Superposées</option></select></label><div class="zoom-buttons" aria-label="Zoom du graphique"><button id="history-out" aria-label="Dézoomer">−</button><button id="history-in" aria-label="Zoomer">+</button><button id="history-reset">Recentrer</button></div><span id="history-scale" class="muted" aria-live="polite">100 %</span></div>
+<details class="history-series"><summary>Séries</summary><div id="chart-legend" class="series-legend" aria-label="Afficher ou masquer les séries"></div></details>
+<div id="chart-tooltip" class="point-detail" aria-live="polite">Touchez une courbe pour lire les relevés proches du curseur.</div>
+<div id="chart-fixed-legend" class="chart-fixed-legend" aria-label="Courbes visibles" hidden></div>
+<div class="chart-frame chart-frame-history"><div id="chart-band-titles" class="chart-band-titles" aria-hidden="true" hidden></div><canvas id="axis-power" class="chart-axis" aria-label="Puissance en kW, zéro signé"></canvas><div id="viewport-power" class="chart-viewport" tabindex="0" aria-label="Graphique : défilement horizontal, zoom à deux doigts, flèches pour sélectionner un point"><canvas id="chart-power" role="img" aria-label="Mesures et prévisions, valeurs accessibles dans le tableau sous le graphique"></canvas></div><canvas id="axis-temp" class="chart-axis" aria-label="Température extérieure en degrés Celsius"></canvas><canvas id="axis-target" class="chart-axis" aria-label="Température projetée et consigne boiler en degrés Celsius" hidden></canvas></div>
+<p class="diagnostic-only screen-sub">Solarman et gPlugK : tracés légèrement lissés. Le curseur, le tableau et les exports conservent les relevés d’origine.</p>
+<p id="history-window" class="muted"></p><p id="forecast-snapshot" class="muted"></p>
+<details class="history-navigation"><summary>Date, prévisions et navigation</summary>
+<div class="chart-controls"><button id="history-prev">← 1 jour</button><button id="history-now">Maintenant</button><button id="history-next">1 jour →</button><label>Fin de période <input type="date" id="history-day"></label><label>Vue <select id="chart-range"><option value="6h" selected>6 h d’historique</option><option value="24h">24 h d’historique</option><option value="48h">48 h d’historique</option><option value="all">48 h passées + 48 h futures</option><option value="future">48 h de prévisions</option></select></label><button id="forecast-view-live">Prévision actuelle</button></div>
+</details>
+<p class="diagnostic-only muted">Pincez avec deux doigts pour zoomer, glissez horizontalement pour vous déplacer, ou utilisez les boutons + et −. En vue empilée, chaque courbe dispose de sa propre échelle. Le curseur indique l’heure de chaque relevé. Réseau : + achat / − injection. Mesures, prévisions et estimations restent identifiées séparément.</p>
+<p id="history-status" class="muted" role="status"></p><p id="history-count" class="muted diagnostic-only"></p><p id="history-grid-diagnostic" class="muted diagnostic-only"></p><p id="source-note" class="muted diagnostic-only"></p>
+<details><summary>Valeurs du graphique (tableau accessible)</summary><div class="table-scroll"><table id="chart-table"><thead><tr><th>Horodatage suisse</th><th>Série</th><th>Valeur</th></tr></thead><tbody></tbody></table></div><p class="diagnostic-only muted">Points du graphique sélectionné ; l’export CSV conserve toutes les mesures originales.</p></details>
+<details class="exports" id="historic"><summary><svg class="spv-icon b3-icon" viewbox="0 0 24 24" aria-hidden="true" data-variant="A"><path d="M3 7V4h6l2.3 2H20a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 1-2z"></path><path d="M10 14h10m-4-4 4 4-4 4" class="blue-stroke"></path></svg> Historique et exports</summary><div class="preview"><h3>Archives et journaux</h3>
+<p class="diagnostic-only">Les 48 dernières heures restent dans la base active ; les données antérieures sont archivées et restent consultables. Les logs techniques sont conservés 7 jours.</p>
+<div class="chart-controls">
+<select id="archive-day" aria-label="Sélectionner une date archivée" style="background:var(--input-bg);color:var(--ink);border:1px solid var(--border-ui);padding:10px;border-radius:9px;min-height:44px"><option value="">Jour archivé (UTC)…</option></select>
+<button type="button" id="archive-open" class="secondary" style="width:auto;padding:8px">Consulter</button>
+<button type="button" id="archive-download" class="secondary" style="width:auto;padding:8px">CSV</button>
+</div>
+<p id="archive-status" class="screen-sub">Recherche d'archives…</p>
+<section class="preview" style="margin-top:14px;border:1px solid var(--border-ui);background:var(--panel-soft)">
+<h3>Exporter l'historique vers Excel</h3>
+<p class="diagnostic-only">Export des données enregistrées sans réduction du nombre de points. Pour le réseau, il comprend les 48 h récentes <strong>et les données archivées</strong>, avec la date, l'heure suisse, le réseau signé, l'achat, l'injection, les défauts la demande de chauffe et les anciennes valeurs virtuelles archivées.</p>
+<div class="chart-controls" aria-label="Périodes d'exportation">
+<button type="button" class="secondary" id="csv-48h" style="width:auto;padding:9px">48 dernières heures</button>
+<button type="button" class="secondary" id="csv-7d" style="width:auto;padding:9px">7 derniers jours</button>
+</div>
+<div class="chart-controls" style="align-items:end">
+<label for="csv-from" style="display:grid;gap:5px;font-size:12px;flex:1;min-width:120px">Du (jour suisse)
+<input type="date" id="csv-from" style="min-height:44px;padding:7px;border-radius:9px;background:var(--input-bg);color:var(--ink);border:1px solid var(--border-ui)"></label>
+<label for="csv-to" style="display:grid;gap:5px;font-size:12px;flex:1;min-width:120px">Au (inclus)
+<input type="date" id="csv-to" style="min-height:44px;padding:7px;border-radius:9px;background:var(--input-bg);color:var(--ink);border:1px solid var(--border-ui)"></label>
+</div>
+<div class="chart-controls">
+<label for="csv-dataset" class="screen-sub">Données</label>
+<select id="csv-dataset" aria-label="Données historiques à exporter" style="padding:9px;min-height:44px;max-width:100%;background:var(--input-bg);color:var(--ink);border:1px solid var(--border-ui);border-radius:9px">
+<option value="network">Réseau réel et demandes de chauffe</option>
+<option value="forecasts">Prévisions PV / météo / PAC archivées</option>
+<option value="logs">Logs techniques (7 jours)</option>
+</select>
+</div><div class="chart-controls">
+<label for="csv-format" class="screen-sub">Format</label>
+<select id="csv-format" aria-label="Format du fichier CSV" style="padding:9px;min-height:44px;max-width:100%;background:var(--input-bg);color:var(--ink);border:1px solid var(--border-ui);border-radius:9px">
+<option value="excel">Excel CH (séparateur ;, décimales ,)</option>
+<option value="standard">CSV standard (séparateur ,, décimales .)</option>
+</select>
+</div>
+<button type="button" class="primary" id="csv-custom" style="width:100%">Télécharger la période sélectionnée (CSV)</button>
+<p id="csv-export-info" class="screen-sub" aria-live="polite">Période maximale : 31 jours par export. Les périodes sans mesures restent vides.</p>
+<p class="diagnostic-only screen-sub">Excel : ouvrir le CSV directement ou utiliser <strong>Données → À partir d'un fichier texte/CSV</strong>. Les puissances signées sont numériques ; une injection correspond à une valeur négative. Les colonnes de chauffe indiquent des demandes ou des estimations, pas des mesures.</p>
+</section>
+<button type="button" class="diagnostic-only secondary" id="history-logs">Afficher / masquer les logs (7 jours)</button>
+<pre id="logs-view" class="diagnostic-only" hidden style="overflow:auto;white-space:pre-wrap;color:var(--ink);font-size:11px;max-height:320px"></pre>
+</div>
+</details></details>
+<section id="systeme" data-page hidden aria-label="Système">
+ <section class="panel"><h2>Préférences</h2><div id="theme-slot"></div></section>
+ <section class="panel application-health" id="application-health" aria-labelledby="application-health-heading"><div class="application-health-heading"><h2 id="application-health-heading"><span id="application-heartbeat-icon" class="application-health-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path class="heart-shape" d="M12 20.5C4 14 2 11.1 2 8a5.3 5.3 0 0 1 10-2.4A5.3 5.3 0 0 1 22 8c0 3.1-2.1 6-10 12.5z"></path><path class="heart-ecg" d="M2 12h4l2-3.6 3.2 7.6 2.1-4H22"></path></svg></span> État de l'application</h2><div class="application-global"><strong id="system-state" class="application-badge">Non vérifiable</strong></div></div><p id="application-version" class="pv-accueil-muted">Version indisponible</p><p id="application-health-mode" class="diagnostic-only">Diagnostic en attente.</p><p id="application-health-estimate" class="diagnostic-only"></p><details class="diagnostic-only"><summary>Voir les diagnostics</summary><div class="notice"><span class="mode">Surplus PV</span><span>Gestion de l’énergie solaire</span><span id="poll-text" role="status">Connexion…</span><span id="poll-dot" class="statusdot"></span></div><div class="application-alarm-head" aria-hidden="true"><span>ID</span><span>Alarme</span><span>État</span><span>Description</span><span>Horodatage</span></div><div id="application-alarms" class="application-alarms"></div></details></section>
+
+ <nav aria-label="Diagnostic" class="diagnostic-only shortcuts">
+  <a href="#sorties">Sortie</a><a href="#balance-diagnostic">Bilan PV</a>
+  <a href="#auto-ramp-settings">Paramètres Auto</a><a href="#historic">Archives et logs</a>
+ </nav>
+ <div class="overview"><section class="panel" id="entrees"><div class="section-heading"><span class="step">3</span><svg class="spv-icon b3-icon" viewbox="0 0 24 24" aria-hidden="true" data-variant="A"><path d="M11 4H20V20H11"></path><path d="M2 12H15M10 7l5 5-5 5" class="green-stroke"></path></svg><h2>Entrées</h2><small>Sources et hypothèses</small></div><div id="page-inputs"> <details class="card" id="card-grid"><summary><span class="leading" aria-hidden="true"><svg class="spv-icon b3-icon" viewbox="0 0 24 24" aria-hidden="true" data-variant="C"><path d="M10 2 5 15M10 2l5 13M7 7h6M5.5 11H14.5M4.8 15h10.5M6.5 7l7.7 8M13.2 7l-7 8"></path><rect x="10" y="14" width="13" height="8" rx="2" class="icon-bg"></rect><text x="16.5" y="19.5" font-size="5.6" fill="currentColor" stroke="none" text-anchor="middle" font-weight="800">Pi/Po</text></svg></span><span class="card-body"><span class="card-title">gPlugK Pi / Po</span><div class="card-sub">Mesure réseau en temps réel</div><span class="tag" id="grid-tag">Vérification…</span><div class="at-glance" id="grid-headline">— W</div><div class="card-meta" id="grid-meta">Pi = achat · Po = injection</div></span><span class="arrow" aria-hidden="true">›</span></summary>
+ <div class="detail"><dl><dt>Importation Pi</dt><dd id="g-pi">—</dd><dt>Injection Po</dt><dd id="g-po">—</dd><dt>Bilan réseau signé</dt><dd id="g-grid">—</dd></dl>
+ <p id="g-fresh">En attente du diagnostic.</p><p class="note diagnostic-only">Communication confirmée si Pi OU Po présente un rapport récent. Une valeur zéro peut rester inchangée.</p></div></details>
+
+ <details class="card" id="card-boiler"><summary><span class="leading" aria-hidden="true"><svg class="spv-icon b3-icon" viewbox="0 0 24 24" aria-hidden="true" data-variant="B"><rect x="5.5" y="3" width="13" height="18" rx="4.5"></rect><path d="M8.5 21v2M15.5 21v2"></path><path d="M8.3 16.7c-1.9-2.1 1.9-3.3 0-5.4s1.9-3.3 0-5.2M12 16.7c-1.9-2.1 1.9-3.3 0-5.4s1.9-3.3 0-5.2M15.7 16.7c-1.9-2.1 1.9-3.3 0-5.4s1.9-3.3 0-5.2" class="orange-stroke"></path></svg></span><span class="card-body"><span class="card-title">Boiler</span><div class="card-sub">Température mesurée</div><div class="at-glance" id="boiler-headline">— °C</div></span><span class="arrow" aria-hidden="true">›</span></summary>
+ <div class="detail"><dl><dt>Température réelle de l’eau</dt><dd id="input-water">—</dd></dl><p class="note">Mesure issue de la sonde du boiler configurée dans Home Assistant.</p></div></details>
+
+ <details class="card" id="card-solarman"><summary><span class="leading" aria-hidden="true"><svg class="spv-icon b3-icon" viewBox="0 0 24 24" data-variant="B"><path d="M4.3 8.5h14.4l2.4 10H2l2.3-10Z"></path><path d="M8.4 8.5 7 18.5M13.4 8.5l1.4 10M3.5 13.5h16.2M9 21h6M12 18.5V21"></path><path d="m18 1.5-3.2 4.7h3.5L16.5 9" class="orange-stroke"></path></svg></span><span class="card-body"><span class="card-title">Solarman · Sofar Solar</span><div class="card-sub">Production photovoltaïque AC instantanée</div><span class="tag" id="solarman-tag">Vérification…</span><div class="at-glance" id="summary-pv-actual">—</div><div class="card-meta" id="summary-pv-actual-today">Aujourd’hui : —</div></span><span class="arrow" aria-hidden="true">›</span></summary><div class="detail"><dl><dt>Puissance instantanée</dt><dd id="solarman-power-detail">—</dd><dt>Production aujourd’hui</dt><dd id="solarman-energy-detail">—</dd></dl><p id="summary-pv-actual-source" class="muted">Source en attente…</p><p class="note">Exemples de capteurs Home Assistant : sensor.inverter_power (W) et sensor.inverter_today_production (kWh), selon la configuration. La disponibilité, les unités et la date des capteurs configurés sont vérifiées.</p></div></details>
+
+ <details class="card" id="card-solar"><summary><span class="leading" aria-hidden="true"><svg class="spv-icon b3-icon" viewBox="0 0 24 24" data-variant="A"><circle cx="9" cy="8.5" r="3.5" class="orange-stroke"></circle><path d="M9 2v2M9 13v1.5M2.5 8.5h2M13.5 8.5h1.8M4.3 3.8l1.5 1.5M13.7 3.8l-1.4 1.5M4.3 13.2l1.5-1.4" class="orange-stroke" stroke-dasharray="2 1.5"></path><circle cx="16" cy="16" r="5.5"></circle><path d="M16 12.5v4l2.6 1.5"></path></svg></span><span class="card-body"><span class="card-title">Forecast.Solar</span><div class="card-sub">Prévisions PV aujourd’hui et demain</div><span class="tag" id="pv-tag">Vérification…</span><div class="at-glance" id="pv-headline">Aujourd’hui — · demain —</div><div class="card-meta">Production prévue en kWh (non mesurée)</div></span><span class="arrow" aria-hidden="true">›</span></summary>
+ <div class="detail"><dl><dt>PV restant aujourd’hui</dt><dd id="pv-today">—</dd><dt>PV prévu demain</dt><dd id="pv-tomorrow">—</dd></dl>
+ <p id="pv-message">En attente des prévisions.</p><p class="note">Production prévue brute, pas surplus garanti après consommation.</p></div></details>
+
+ <details class="card" id="card-weather"><summary><span class="leading" aria-hidden="true"><svg class="spv-icon b3-icon" viewbox="0 0 24 24" aria-hidden="true" data-variant="B"><circle cx="16.3" cy="7.2" r="3.5" class="orange-stroke"></circle><path d="M16.3 1.1v1.5M20.2 3.3l1.1-1.1M21.9 7.2h1.4M20.2 11.1l1.1 1.1M16.3 11.8v1.5M12.4 11.1l-1.1 1.1M10.7 7.2H9.3M12.4 3.3l-1.1-1.1" class="orange-stroke"></path><path class="meteo-cloud" d="M6.5 20H19a4.3 4.3 0 0 0 0-8.6h-.7a6.1 6.1 0 0 0-11.7 2A3.4 3.4 0 0 0 6.5 20Z"></path></svg></span><span class="card-body"><span class="card-title">Open-Meteo</span><div class="card-sub">Météo — <span id="weather-entity">weather.maison</span></div><span class="tag" id="meteo-tag">Vérification…</span><div class="at-glance" id="weather-headline">Actuelle — °C · demain — °C</div><div class="card-meta" id="weather-meta">Température actuelle mesurée par Home Assistant et prévision pour demain</div></span><span class="arrow" aria-hidden="true">›</span></summary>
+ <div class="detail"><dl><dt>Température actuelle</dt><dd id="meteo-current">—</dd><dt>Température moyenne prévue demain</dt><dd id="meteo-temp">—</dd><dt>Source de prévision</dt><dd id="meteo-method">—</dd></dl>
+ <p id="meteo-message">En attente de la source météo.</p><p class="note">Actuelle : état de weather.maison ; demain : moyenne des prévisions horaires ou approximation min/max, non une mesure.</p></div></details>
+
+ <details class="card" id="card-settings" hidden><summary><span class="leading" data-icon="settings" aria-hidden="true"></span><span class="card-body">
+ <span class="card-title">Paramètres utilisateur</span><div class="card-sub">Réglages de la stratégie</div>
+ <div class="at-glance" id="settings-headline">Min — °C · Max — °C</div><div class="card-meta" id="settings-summary">Réserves et hypothèses : lecture…</div><div class="pillwrap"><span class="mini-pill">T° mini</span><span class="mini-pill">T° maxi</span><span class="mini-pill">Heure de confort</span><span class="mini-pill">Météo ON/OFF</span><span class="mini-pill">PAC ON/OFF</span><span class="mini-pill">Appoint autorisé</span></div>
+ </span><span class="arrow" aria-hidden="true">›</span></summary>
+ <div class="detail"><p>Modifier ces réglages dans les options de l’application Home Assistant, puis redémarrer l’application.</p><p id="settings-migration" role="status"></p>
+ <dl><dt>Réserve réseau</dt><dd id="setting-reserve">—</dd><dt>Réserve autres usages</dt><dd id="setting-extra">—</dd><dt>Heure de confort</dt><dd id="setting-time">—</dd><dt>Stratégie météo</dt><dd id="setting-weather">—</dd><dt>Modèle PAC</dt><dd id="setting-pac">—</dd><dt>Appoint réseau</dt><dd id="setting-backup">—</dd></dl>
+ <p class="note">Les réglages et l’identifiant Forecast.Solar se modifient dans Home Assistant → Application Surplus PV → Configuration.</p></div></details>
+
+ <details class="card" id="card-pac"><summary><span class="leading" aria-hidden="true"><svg class="spv-icon b3-icon" viewbox="0 0 24 24" aria-hidden="true" data-variant="A"><rect x="2.5" y="4" width="19" height="16" rx="2"></rect><circle cx="11.5" cy="12" r="5.4"></circle><circle cx="11.5" cy="12" r="1.1"></circle><path d="M11 11.2C7 6.1 5.4 12.5 10 12.9M12.6 11.7c5.8-2.9 2.3-6.3-.3-.7M12 13.1c-.8 6.2 6.6 4.2 1.3.4"></path><path d="M19 7.5h1M19 10.5h1"></path></svg></span><span class="card-body"><span class="card-title">PAC — estimation</span><div class="card-sub">Consommation estimée selon la température</div><span class="tag warn" id="pac-tag">Estimation</span><div class="at-glance" id="pac-headline">Restant aujourd’hui — kWh · demain — kWh</div><div class="card-meta">Aucune commande physique</div></span><span class="arrow" aria-hidden="true">›</span></summary>
+ <div class="detail"><dl><dt>Consommation restante estimée aujourd’hui</dt><dd id="pac-today">—</dd><dt>Consommation prévue demain</dt><dd id="pac-kwh">—</dd><dt>COP supposé</dt><dd id="pac-cop">—</dd><dt>Référence à 7 °C</dt><dd id="pac-reference">—</dd></dl>
+ <p id="pac-message">Modèle simplifié, non étalonné.</p><p class="note">La PAC est déjà comprise dans la mesure instantanée gPlugK. Sa consommation n’est déduite que des prévisions futures, sans double comptage.</p></div></details>
+
+</div><button id="expand-all" class="secondary">Voir les détails des entrées</button></section>
+</div>
+ <section class="panel diagnostic-only" id="sorties" aria-labelledby="outputs-heading"><div class="section-heading"><span class="step">2</span><svg class="spv-icon b3-icon" viewbox="0 0 24 24" aria-hidden="true" data-variant="C"><rect x="2.5" y="4" width="19" height="15.5" rx="2.5"></rect><path d="M2.5 8H21.5M8 22h8M12 19.5V22"></path><path d="M5 13h3l1.5-3.2 3 7 1.7-3.8H19" class="green-stroke"></path></svg><h2 id="outputs-heading">Sortie / diagnostics</h2></div><section id="heartbeat-status" aria-labelledby="heartbeat-heading"><h3 id="heartbeat-heading">Battement de cœur <span id="heartbeat-light" class="heartbeat-light" aria-hidden="true"><svg viewBox="0 0 24 24" data-variant="A"><path class="heart-shape" d="M12 20.5C4 14 2 11.1 2 8a5.3 5.3 0 0 1 10-2.4A5.3 5.3 0 0 1 22 8c0 3.1-2.1 6-10 12.5z"/><path class="heart-ecg" d="M2 12h4l2-3.6 3.2 7.6 2.1-4H22"/></svg></span></h3><p id="heartbeat-state" role="status">En attente</p><p id="heartbeat-last">Aucune impulsion logicielle reçue.</p><p>Consigne de puissance : <strong id="calc-heat">—</strong> · <span id="calc-heat-state">État non confirmé</span></p><p class="note">Impulsions produites par le logiciel ; aucun retour matériel GPIO n’est disponible.</p><details><summary><svg class="spv-icon b3-icon" viewbox="0 0 24 24" aria-hidden="true" data-variant="A"><path d="M12 2.5C9 4.8 6 5.5 3.5 5.5v7C3.5 17 7 20 12 21.5c5-1.5 8.5-4.5 8.5-9v-7c-2.5 0-5.5-.7-8.5-3z"></path><path d="m7.7 12 2.9 3 5.9-6.2" class="green-stroke"></path></svg> État et protections</summary><p>Les protections thermiques indépendantes restent nécessaires. La position physique du relais n’est pas mesurée.</p></details></section></section>
+ <section class="panel diagnostic-only balance-diag" id="balance-diagnostic" aria-labelledby="balance-diagnostic-heading">
   <h2 id="balance-diagnostic-heading">Bilan PV — diagnostic de répartition</h2>
   <p class="note">Lecture seule : explique pourquoi les parts « Énergie de confort » et « Production photovoltaïque » sont disponibles ou refusées. Aucun réglage ni commande du boiler n’est effectué.</p>
   <p id="indicative-coverage-detail" class="note">Estimation indicative : en attente de relevés.</p>
@@ -164,103 +319,13 @@
   </div>
 </section>
 
-<div class="b3-top"><section aria-labelledby="pilotage-heading"><div class="section-heading"><span class="step">1</span><svg class="spv-icon b3-icon" viewbox="0 0 24 24" aria-hidden="true" data-variant="C"><rect x="2.5" y="3" width="19" height="18" rx="3"></rect><path d="M6 8h12M6 12h12M6 16h12"></path><circle cx="10" cy="8" r="1.6" class="icon-bg"></circle><circle cx="15" cy="12" r="1.6" class="icon-bg"></circle><circle cx="8.5" cy="16" r="1.6" class="icon-bg"></circle></svg><h2 id="pilotage-heading">Pilotage</h2></div><iframe id="boiler-frame" title="Commande complète du boiler" src="./boiler.html?embed=1" scrolling="no"></iframe></section><section class="panel diagnostic-only" id="sorties" aria-labelledby="outputs-heading"><div class="section-heading"><span class="step">2</span><svg class="spv-icon b3-icon" viewbox="0 0 24 24" aria-hidden="true" data-variant="C"><rect x="2.5" y="4" width="19" height="15.5" rx="2.5"></rect><path d="M2.5 8H21.5M8 22h8M12 19.5V22"></path><path d="M5 13h3l1.5-3.2 3 7 1.7-3.8H19" class="green-stroke"></path></svg><h2 id="outputs-heading">Sortie / diagnostics</h2></div><section id="heartbeat-status" aria-labelledby="heartbeat-heading"><h3 id="heartbeat-heading">Battement de cœur <span id="heartbeat-light" class="heartbeat-light" aria-hidden="true"><svg viewBox="0 0 24 24" data-variant="A"><path class="heart-shape" d="M12 20.5C4 14 2 11.1 2 8a5.3 5.3 0 0 1 10-2.4A5.3 5.3 0 0 1 22 8c0 3.1-2.1 6-10 12.5z"/><path class="heart-ecg" d="M2 12h4l2-3.6 3.2 7.6 2.1-4H22"/></svg></span></h3><p id="heartbeat-state" role="status">En attente</p><p id="heartbeat-last">Aucune impulsion logicielle reçue.</p><p>Consigne de puissance : <strong id="calc-heat">—</strong> · <span id="calc-heat-state">État non confirmé</span></p><p class="note">Impulsions produites par le logiciel ; aucun retour matériel GPIO n’est disponible.</p><details><summary><svg class="spv-icon b3-icon" viewbox="0 0 24 24" aria-hidden="true" data-variant="A"><path d="M12 2.5C9 4.8 6 5.5 3.5 5.5v7C3.5 17 7 20 12 21.5c5-1.5 8.5-4.5 8.5-9v-7c-2.5 0-5.5-.7-8.5-3z"></path><path d="m7.7 12 2.9 3 5.9-6.2" class="green-stroke"></path></svg> État et protections</summary><p>Les protections thermiques indépendantes restent nécessaires. La position physique du relais n’est pas mesurée.</p></details></section></section></div>
-</div><div class="b3-bottom"><div class="overview"><section class="panel" id="entrees"><div class="section-heading"><span class="step">3</span><svg class="spv-icon b3-icon" viewbox="0 0 24 24" aria-hidden="true" data-variant="A"><path d="M11 4H20V20H11"></path><path d="M2 12H15M10 7l5 5-5 5" class="green-stroke"></path></svg><h2>Entrée</h2><small>Sources et hypothèses</small></div><div id="page-inputs"> <details class="card" id="card-grid"><summary><span class="leading" aria-hidden="true"><svg class="spv-icon b3-icon" viewbox="0 0 24 24" aria-hidden="true" data-variant="C"><path d="M10 2 5 15M10 2l5 13M7 7h6M5.5 11H14.5M4.8 15h10.5M6.5 7l7.7 8M13.2 7l-7 8"></path><rect x="10" y="14" width="13" height="8" rx="2" class="icon-bg"></rect><text x="16.5" y="19.5" font-size="5.6" fill="currentColor" stroke="none" text-anchor="middle" font-weight="800">Pi/Po</text></svg></span><span class="card-body"><span class="card-title">gPlugK Pi / Po</span><div class="card-sub">Mesure réseau en temps réel</div><span class="tag" id="grid-tag">Vérification…</span><div class="at-glance" id="grid-headline">— W</div><div class="card-meta" id="grid-meta">Pi = achat · Po = injection</div></span><span class="arrow" aria-hidden="true">›</span></summary>
- <div class="detail"><dl><dt>Importation Pi</dt><dd id="g-pi">—</dd><dt>Injection Po</dt><dd id="g-po">—</dd><dt>Bilan réseau signé</dt><dd id="g-grid">—</dd></dl>
- <p id="g-fresh">En attente du diagnostic.</p><p class="note diagnostic-only">Communication confirmée si Pi OU Po présente un rapport récent. Une valeur zéro peut rester inchangée.</p></div></details>
 
- <details class="card" id="card-boiler"><summary><span class="leading" aria-hidden="true"><svg class="spv-icon b3-icon" viewbox="0 0 24 24" aria-hidden="true" data-variant="B"><rect x="5.5" y="3" width="13" height="18" rx="4.5"></rect><path d="M8.5 21v2M15.5 21v2"></path><path d="M8.3 16.7c-1.9-2.1 1.9-3.3 0-5.4s1.9-3.3 0-5.2M12 16.7c-1.9-2.1 1.9-3.3 0-5.4s1.9-3.3 0-5.2M15.7 16.7c-1.9-2.1 1.9-3.3 0-5.4s1.9-3.3 0-5.2" class="orange-stroke"></path></svg></span><span class="card-body"><span class="card-title">Boiler</span><div class="card-sub">Température mesurée</div><div class="at-glance" id="boiler-headline">— °C</div></span><span class="arrow" aria-hidden="true">›</span></summary>
- <div class="detail"><dl><dt>Température réelle de l’eau</dt><dd id="input-water">—</dd></dl><p class="note">Mesure issue de la sonde du boiler configurée dans Home Assistant.</p></div></details>
-
- <details class="card" id="card-solarman"><summary><span class="leading" aria-hidden="true"><svg class="spv-icon b3-icon" viewBox="0 0 24 24" data-variant="B"><path d="M4.3 8.5h14.4l2.4 10H2l2.3-10Z"></path><path d="M8.4 8.5 7 18.5M13.4 8.5l1.4 10M3.5 13.5h16.2M9 21h6M12 18.5V21"></path><path d="m18 1.5-3.2 4.7h3.5L16.5 9" class="orange-stroke"></path></svg></span><span class="card-body"><span class="card-title">Solarman · Sofar Solar</span><div class="card-sub">Production photovoltaïque AC instantanée</div><span class="tag" id="solarman-tag">Vérification…</span><div class="at-glance" id="summary-pv-actual">—</div><div class="card-meta" id="summary-pv-actual-today">Aujourd’hui : —</div></span><span class="arrow" aria-hidden="true">›</span></summary><div class="detail"><dl><dt>Puissance instantanée</dt><dd id="solarman-power-detail">—</dd><dt>Production aujourd’hui</dt><dd id="solarman-energy-detail">—</dd></dl><p id="summary-pv-actual-source" class="muted">Source en attente…</p><p class="note">Exemples de capteurs Home Assistant : sensor.inverter_power (W) et sensor.inverter_today_production (kWh), selon la configuration. La disponibilité, les unités et la date des capteurs configurés sont vérifiées.</p></div></details>
-
- <details class="card" id="card-solar"><summary><span class="leading" aria-hidden="true"><svg class="spv-icon b3-icon" viewBox="0 0 24 24" data-variant="A"><circle cx="9" cy="8.5" r="3.5" class="orange-stroke"></circle><path d="M9 2v2M9 13v1.5M2.5 8.5h2M13.5 8.5h1.8M4.3 3.8l1.5 1.5M13.7 3.8l-1.4 1.5M4.3 13.2l1.5-1.4" class="orange-stroke" stroke-dasharray="2 1.5"></path><circle cx="16" cy="16" r="5.5"></circle><path d="M16 12.5v4l2.6 1.5"></path></svg></span><span class="card-body"><span class="card-title">Forecast.Solar</span><div class="card-sub">Prévisions PV aujourd’hui et demain</div><span class="tag" id="pv-tag">Vérification…</span><div class="at-glance" id="pv-headline">Aujourd’hui — · demain —</div><div class="card-meta">Production prévue en kWh (non mesurée)</div></span><span class="arrow" aria-hidden="true">›</span></summary>
- <div class="detail"><dl><dt>PV restant aujourd’hui</dt><dd id="pv-today">—</dd><dt>PV prévu demain</dt><dd id="pv-tomorrow">—</dd></dl>
- <p id="pv-message">En attente des prévisions.</p><p class="note">Production prévue brute, pas surplus garanti après consommation.</p></div></details>
-
- <details class="card" id="card-weather"><summary><span class="leading" aria-hidden="true"><svg class="spv-icon b3-icon" viewbox="0 0 24 24" aria-hidden="true" data-variant="B"><circle cx="16.3" cy="7.2" r="3.5" class="orange-stroke"></circle><path d="M16.3 1.1v1.5M20.2 3.3l1.1-1.1M21.9 7.2h1.4M20.2 11.1l1.1 1.1M16.3 11.8v1.5M12.4 11.1l-1.1 1.1M10.7 7.2H9.3M12.4 3.3l-1.1-1.1" class="orange-stroke"></path><path class="meteo-cloud" d="M6.5 20H19a4.3 4.3 0 0 0 0-8.6h-.7a6.1 6.1 0 0 0-11.7 2A3.4 3.4 0 0 0 6.5 20Z"></path></svg></span><span class="card-body"><span class="card-title">Open-Meteo</span><div class="card-sub">Météo — <span id="weather-entity">weather.maison</span></div><span class="tag" id="meteo-tag">Vérification…</span><div class="at-glance" id="weather-headline">Actuelle — °C · demain — °C</div><div class="card-meta" id="weather-meta">Température actuelle mesurée par Home Assistant et prévision pour demain</div></span><span class="arrow" aria-hidden="true">›</span></summary>
- <div class="detail"><dl><dt>Température actuelle</dt><dd id="meteo-current">—</dd><dt>Température moyenne prévue demain</dt><dd id="meteo-temp">—</dd><dt>Source de prévision</dt><dd id="meteo-method">—</dd></dl>
- <p id="meteo-message">En attente de la source météo.</p><p class="note">Actuelle : état de weather.maison ; demain : moyenne des prévisions horaires ou approximation min/max, non une mesure.</p></div></details>
-
- <details class="card" id="card-settings" hidden><summary><span class="leading" data-icon="settings" aria-hidden="true"></span><span class="card-body">
- <span class="card-title">Paramètres utilisateur</span><div class="card-sub">Réglages de la stratégie</div>
- <div class="at-glance" id="settings-headline">Min — °C · Max — °C</div><div class="card-meta" id="settings-summary">Réserves et hypothèses : lecture…</div><div class="pillwrap"><span class="mini-pill">T° mini</span><span class="mini-pill">T° maxi</span><span class="mini-pill">Heure de confort</span><span class="mini-pill">Météo ON/OFF</span><span class="mini-pill">PAC ON/OFF</span><span class="mini-pill">Appoint autorisé</span></div>
- </span><span class="arrow" aria-hidden="true">›</span></summary>
- <div class="detail"><p>Modifier ces réglages dans les options de l’application Home Assistant, puis redémarrer l’application.</p><p id="settings-migration" role="status"></p>
- <dl><dt>Réserve réseau</dt><dd id="setting-reserve">—</dd><dt>Réserve autres usages</dt><dd id="setting-extra">—</dd><dt>Heure de confort</dt><dd id="setting-time">—</dd><dt>Stratégie météo</dt><dd id="setting-weather">—</dd><dt>Modèle PAC</dt><dd id="setting-pac">—</dd><dt>Appoint réseau</dt><dd id="setting-backup">—</dd></dl>
- <p class="note">Les réglages et l’identifiant Forecast.Solar se modifient dans Home Assistant → Application Surplus PV → Configuration.</p></div></details>
-
- <details class="card" id="card-pac"><summary><span class="leading" aria-hidden="true"><svg class="spv-icon b3-icon" viewbox="0 0 24 24" aria-hidden="true" data-variant="A"><rect x="2.5" y="4" width="19" height="16" rx="2"></rect><circle cx="11.5" cy="12" r="5.4"></circle><circle cx="11.5" cy="12" r="1.1"></circle><path d="M11 11.2C7 6.1 5.4 12.5 10 12.9M12.6 11.7c5.8-2.9 2.3-6.3-.3-.7M12 13.1c-.8 6.2 6.6 4.2 1.3.4"></path><path d="M19 7.5h1M19 10.5h1"></path></svg></span><span class="card-body"><span class="card-title">PAC — estimation</span><div class="card-sub">Consommation estimée selon la température</div><span class="tag warn" id="pac-tag">Estimation</span><div class="at-glance" id="pac-headline">Restant aujourd’hui — kWh · demain — kWh</div><div class="card-meta">Aucune commande physique</div></span><span class="arrow" aria-hidden="true">›</span></summary>
- <div class="detail"><dl><dt>Consommation restante estimée aujourd’hui</dt><dd id="pac-today">—</dd><dt>Consommation prévue demain</dt><dd id="pac-kwh">—</dd><dt>COP supposé</dt><dd id="pac-cop">—</dd><dt>Référence à 7 °C</dt><dd id="pac-reference">—</dd></dl>
- <p id="pac-message">Modèle simplifié, non étalonné.</p><p class="note">La PAC est déjà comprise dans la mesure instantanée gPlugK. Sa consommation n’est déduite que des prévisions futures, sans double comptage.</p></div></details>
-
-</div><button id="expand-all" class="secondary">Voir les détails des entrées</button></section>
-<details class="panel calculation" id="calcul" hidden><summary>Planification et calculs de confort</summary><section class="comfort-plan" aria-labelledby="comfort-heading"><div class="section-heading"><h3 id="comfort-heading">Planification du confort</h3><span class="tag" id="comfort-status" role="status">En attente</span></div>
-<p id="comfort-reason" class="decision">Aucun plan reçu.</p>
-<dl class="comfort-metrics"><div><dt>Échéance · heure suisse</dt><dd id="comfort-deadline">—</dd></div><div><dt>Dernier départ prudent</dt><dd id="comfort-start">—</dd></div><div><dt>Besoin thermique estimé</dt><dd id="comfort-need">—</dd></div><div><dt>Surplus prévu avant l’échéance</dt><dd id="comfort-solar">—</dd></div><div><dt>Complément réseau estimé</dt><dd id="comfort-backup-energy">—</dd></div><div><dt>Puissance d’appoint demandée</dt><dd id="comfort-backup-power">—</dd></div></dl>
-<p id="comfort-feasibility" class="muted">Faisabilité non évaluée.</p><p id="comfort-forecast" class="muted">Couverture des prévisions non évaluée.</p>
-<p class="note">Modèle thermique avec hypothèses : la prévision ne garantit pas l’eau chaude. La consigne effective reste soumise aux mesures valides et aux limites thermiques. Le secours matériel S2 peut chauffer sur le réseau indépendamment de l’autorisation logicielle.</p></section></details></div>
-<details class="panel" id="profil"><summary>Profil, historique et prévisions</summary><div class="section-heading"><span class="step">4</span><svg class="spv-icon b3-icon" viewbox="0 0 24 24" aria-hidden="true" data-variant="A"><path d="M3 3v18h18"></path><polyline points="5,17 9,12 13,14 19,6"></polyline><circle cx="9" cy="12" r="1.3" class="blue-fill"></circle><circle cx="13" cy="14" r="1.3" class="blue-fill"></circle><circle cx="19" cy="6" r="1.5" class="blue-fill"></circle></svg><h2>Courbes historiques</h2><small class="diagnostic-only">Historique réel + prévisions</small></div>
-<div class="chart-controls history-periods" aria-label="Durée et navigation historiques">
-<button id="history-window-prev" type="button" aria-label="Reculer d’une fenêtre">‹</button>
-<button type="button" data-history-hours="6h" aria-pressed="true">6 h</button>
-<button type="button" data-history-hours="24h" aria-pressed="false">24 h</button>
-<button type="button" data-history-hours="48h" aria-pressed="false">48 h</button>
-<button id="history-window-next" type="button" aria-label="Avancer d’une fenêtre" disabled>›</button></div>
-<div class="chart-controls"><label><select aria-label="Affichage" id="chart-layout"><option value="bands" selected>Empilées</option><option value="overlay">Superposées</option></select></label><div class="zoom-buttons" aria-label="Zoom du graphique"><button id="history-out" aria-label="Dézoomer">−</button><button id="history-in" aria-label="Zoomer">+</button><button id="history-reset">Recentrer</button></div><span id="history-scale" class="muted" aria-live="polite">100 %</span></div>
-<details class="history-series"><summary>Séries</summary><div id="chart-legend" class="series-legend" aria-label="Afficher ou masquer les séries"></div></details>
-<div id="chart-tooltip" class="point-detail" aria-live="polite">Touchez une courbe pour lire les relevés proches du curseur.</div>
-<div id="chart-fixed-legend" class="chart-fixed-legend" aria-label="Courbes visibles" hidden></div>
-<div class="chart-frame chart-frame-history"><div id="chart-band-titles" class="chart-band-titles" aria-hidden="true" hidden></div><canvas id="axis-power" class="chart-axis" aria-label="Puissance en kW, zéro signé"></canvas><div id="viewport-power" class="chart-viewport" tabindex="0" aria-label="Graphique : défilement horizontal, zoom à deux doigts, flèches pour sélectionner un point"><canvas id="chart-power" role="img" aria-label="Mesures et prévisions, valeurs accessibles dans le tableau sous le graphique"></canvas></div><canvas id="axis-temp" class="chart-axis" aria-label="Température extérieure en degrés Celsius"></canvas><canvas id="axis-target" class="chart-axis" aria-label="Température projetée et consigne boiler en degrés Celsius" hidden></canvas></div>
-<p class="diagnostic-only screen-sub">Solarman et gPlugK : tracés légèrement lissés. Le curseur, le tableau et les exports conservent les relevés d’origine.</p>
-<p id="history-window" class="muted"></p><p id="forecast-snapshot" class="muted"></p>
-<details class="history-navigation"><summary>Date, prévisions et navigation</summary>
-<div class="chart-controls"><button id="history-prev">← 1 jour</button><button id="history-now">Maintenant</button><button id="history-next">1 jour →</button><label>Fin de période <input type="date" id="history-day"></label><label>Vue <select id="chart-range"><option value="6h" selected>6 h d’historique</option><option value="24h">24 h d’historique</option><option value="48h">48 h d’historique</option><option value="all">48 h passées + 48 h futures</option><option value="future">48 h de prévisions</option></select></label><button id="forecast-view-live">Prévision actuelle</button></div>
-</details>
-<p class="diagnostic-only muted">Pincez avec deux doigts pour zoomer, glissez horizontalement pour vous déplacer, ou utilisez les boutons + et −. En vue empilée, chaque courbe dispose de sa propre échelle. Le curseur indique l’heure de chaque relevé. Réseau : + achat / − injection. Mesures, prévisions et estimations restent identifiées séparément.</p>
-<p id="history-status" class="muted" role="status"></p><p id="history-count" class="muted diagnostic-only"></p><p id="history-grid-diagnostic" class="muted diagnostic-only"></p><p id="source-note" class="muted diagnostic-only"></p>
-<details><summary>Valeurs du graphique (tableau accessible)</summary><div class="table-scroll"><table id="chart-table"><thead><tr><th>Horodatage suisse</th><th>Série</th><th>Valeur</th></tr></thead><tbody></tbody></table></div><p class="diagnostic-only muted">Points du graphique sélectionné ; l’export CSV conserve toutes les mesures originales.</p></details>
-<details class="exports" id="historic"><summary><svg class="spv-icon b3-icon" viewbox="0 0 24 24" aria-hidden="true" data-variant="A"><path d="M3 7V4h6l2.3 2H20a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 1-2z"></path><path d="M10 14h10m-4-4 4 4-4 4" class="blue-stroke"></path></svg> Historique et exports</summary><div class="preview"><h3>Archives et journaux</h3>
-<p class="diagnostic-only">Les 48 dernières heures restent dans la base active ; les données antérieures sont archivées et restent consultables. Les logs techniques sont conservés 7 jours.</p>
-<div class="chart-controls">
-<select id="archive-day" aria-label="Sélectionner une date archivée" style="background:var(--input-bg);color:var(--ink);border:1px solid var(--border-ui);padding:10px;border-radius:9px;min-height:44px"><option value="">Jour archivé (UTC)…</option></select>
-<button type="button" id="archive-open" class="secondary" style="width:auto;padding:8px">Consulter</button>
-<button type="button" id="archive-download" class="secondary" style="width:auto;padding:8px">CSV</button>
-</div>
-<p id="archive-status" class="screen-sub">Recherche d'archives…</p>
-<section class="preview" style="margin-top:14px;border:1px solid var(--border-ui);background:var(--panel-soft)">
-<h3>Exporter l'historique vers Excel</h3>
-<p class="diagnostic-only">Export des données enregistrées sans réduction du nombre de points. Pour le réseau, il comprend les 48 h récentes <strong>et les données archivées</strong>, avec la date, l'heure suisse, le réseau signé, l'achat, l'injection, les défauts la demande de chauffe et les anciennes valeurs virtuelles archivées.</p>
-<div class="chart-controls" aria-label="Périodes d'exportation">
-<button type="button" class="secondary" id="csv-48h" style="width:auto;padding:9px">48 dernières heures</button>
-<button type="button" class="secondary" id="csv-7d" style="width:auto;padding:9px">7 derniers jours</button>
-</div>
-<div class="chart-controls" style="align-items:end">
-<label for="csv-from" style="display:grid;gap:5px;font-size:12px;flex:1;min-width:120px">Du (jour suisse)
-<input type="date" id="csv-from" style="min-height:44px;padding:7px;border-radius:9px;background:var(--input-bg);color:var(--ink);border:1px solid var(--border-ui)"></label>
-<label for="csv-to" style="display:grid;gap:5px;font-size:12px;flex:1;min-width:120px">Au (inclus)
-<input type="date" id="csv-to" style="min-height:44px;padding:7px;border-radius:9px;background:var(--input-bg);color:var(--ink);border:1px solid var(--border-ui)"></label>
-</div>
-<div class="chart-controls">
-<label for="csv-dataset" class="screen-sub">Données</label>
-<select id="csv-dataset" aria-label="Données historiques à exporter" style="padding:9px;min-height:44px;max-width:100%;background:var(--input-bg);color:var(--ink);border:1px solid var(--border-ui);border-radius:9px">
-<option value="network">Réseau réel et demandes de chauffe</option>
-<option value="forecasts">Prévisions PV / météo / PAC archivées</option>
-<option value="logs">Logs techniques (7 jours)</option>
-</select>
-</div><div class="chart-controls">
-<label for="csv-format" class="screen-sub">Format</label>
-<select id="csv-format" aria-label="Format du fichier CSV" style="padding:9px;min-height:44px;max-width:100%;background:var(--input-bg);color:var(--ink);border:1px solid var(--border-ui);border-radius:9px">
-<option value="excel">Excel CH (séparateur ;, décimales ,)</option>
-<option value="standard">CSV standard (séparateur ,, décimales .)</option>
-</select>
-</div>
-<button type="button" class="primary" id="csv-custom" style="width:100%">Télécharger la période sélectionnée (CSV)</button>
-<p id="csv-export-info" class="screen-sub" aria-live="polite">Période maximale : 31 jours par export. Les périodes sans mesures restent vides.</p>
-<p class="diagnostic-only screen-sub">Excel : ouvrir le CSV directement ou utiliser <strong>Données → À partir d'un fichier texte/CSV</strong>. Les puissances signées sont numériques ; une injection correspond à une valeur négative. Les colonnes de chauffe indiquent des demandes ou des estimations, pas des mesures.</p>
 </section>
-<button type="button" class="diagnostic-only secondary" id="history-logs">Afficher / masquer les logs (7 jours)</button>
-<pre id="logs-view" class="diagnostic-only" hidden style="overflow:auto;white-space:pre-wrap;color:var(--ink);font-size:11px;max-height:320px"></pre>
-</div>
-</details></details></div>
-<footer>Les consignes affichées ne confirment pas l’état physique du chauffage.</footer></div></main><nav class="bottom" aria-label="Navigation"><a href="./#accueil" class="nav-button">Accueil</a><a href="./#pilotage" class="nav-button">Pilotage</a><a href="./#sorties" class="nav-button diagnostic-only">Sortie</a><a href="./#entrees" class="nav-button">Entrée</a><a href="./#profil" class="nav-button">Profil 48 h</a></nav></body></html>
+</main>
+<nav class="bottom" aria-label="Navigation">
+ <a href="#accueil" class="nav-button"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17h18M5 20h14M6 14a6 6 0 1 1 12 0M12 2v2M2 6l2 2M22 6l-2 2M1 13h2M21 13h2"/></svg>Énergie</a>
+ <a href="#pilotage" class="nav-button"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10 12 3l9 7v11h-6v-7H9v7H3z"/></svg>Maison</a>
+ <a href="#profil" class="nav-button"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18l7-7 4 4 9-10M2 12l7-7 4 4 4-4"/></svg>Courbes</a>
+ <a href="#systeme" class="nav-button"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4m4 0h10M3 12h11m4 0h3M3 18h4m4 0h10M7 4v4h4V4zM14 10v4h4v-4zM7 16v4h4v-4z"/></svg>Système</a>
+</nav>
+</body></html>
