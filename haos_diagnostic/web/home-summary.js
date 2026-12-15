@@ -41,6 +41,16 @@
    'local':watts(m.local),'export':watts(m.exported),'import':watts(m.imported),'share':m.note,
    'unallocated':watts(m.local),'allocation':m.allocation,
   })){const el=doc.getElementById('pv-accueil-'+id);if(el)el.textContent=value;}
+  if(doc.getElementById('live-clock')&&doc.createElement){
+   const power=doc.getElementById('pv-accueil-pv');
+   if(m.pv!==null){
+    const unit=doc.createElement('small');unit.textContent=' kW';
+    power.replaceChildren((m.pv/1000).toLocaleString('fr-CH',{minimumFractionDigits:2,maximumFractionDigits:3}),unit);
+   }
+   for(const [key,v] of [['import',m.imported],['export',m.exported],['local',m.local]]){
+    if(v!==null)doc.getElementById('pv-accueil-'+key).textContent=(v/1000).toLocaleString('fr-CH',{minimumFractionDigits:2,maximumFractionDigits:3})+' kW';
+   }
+  }
   const row=doc.getElementById('pv-accueil-remainder');if(row)row.hidden=!(m.local>0);
   const track=doc.getElementById('pv-accueil-track');if(track)track.style.setProperty('--pv-share',(m.ratio??0)+'%');
   if(track)track.dataset.split=String(m.ratio!==null);

@@ -13,3 +13,59 @@
  document.querySelectorAll('[data-icon]').forEach(el=>{const shape=icons[el.dataset.icon];if(shape)el.innerHTML='<svg class="icon" viewBox="0 0 64 64" aria-hidden="true">'+shape+'</svg>';});
  document.querySelectorAll('.bottom a').forEach(a=>{if(a.pathname===location.pathname&&(!a.hash||a.hash===location.hash))a.setAttribute('aria-current','page');});
 })();
+
+// Compact rows share the same monochrome symbols in both themes.
+(()=>{
+ const paths={
+  drop:'M12 2C8 7 5 10 5 14a7 7 0 1 0 14 0C19 10 16 7 12 2ZM8 14q0 3 3 4',
+  sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2',
+  tune:'M2 6h11m4 0h5M2 12h4m4 0h12M2 18h12m4 0h4M15 4v4M8 10v4m8 2v4',
+  shower:'M12 2v3M5 12a7 7 0 0 1 14 0ZM8 15v1m4-1v1m4-1v1m-8 3v1m4-1v1m4-1v1',
+  moon:'M16 2a10 10 0 1 0 0 20a12 12 0 0 1 0-20Z',
+  washer:'M5 2h14v20H5ZM7 5h1m3 0h1M17 14a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM8 15l6-5',
+  check:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM7 12l3 3 7-7',
+  graph:'M2 16l6-8 5 4 6-9m-2 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0Zm0 2 4 4',
+  heart:'M3 9V4h18v5M3 16v4h18v-4M1 12h6l3-5 4 10 3-5h6',
+  logs:'M5 3h14v18H5Zm4 5h6m-6 4h6m-6 4h4',
+  folder:'M2 5h8l2 2h10v13H2Zm0 5h20',
+  layers:'M2 9l10-6 10 6-10 6ZM2 14l10 6 10-6'
+ };
+ for(const el of document.querySelectorAll('[data-glyph]')){
+  el.setAttribute('aria-hidden','true');
+  el.innerHTML='<svg class="glyph" viewBox="0 0 24 24"><path d="'+paths[el.dataset.glyph]+'"/></svg>';
+ }
+ // The original input owns validation, precision, permissions and submission.
+ window.SurplusStepper=(input,label,unit)=>{
+  const root=document.createElement('div');
+  root.className='stepper';
+  const line=document.createElement('div'),range=document.createElement('input');
+  range.type='range';range.setAttribute('aria-label',label);
+  line.className='adjust';
+  const step=(direction)=>{
+   const b=document.createElement('button');
+   b.type='button';b.textContent=direction<0?'⊖':'⊕';
+   b.setAttribute('aria-label',(direction<0?'Diminuer ':'Augmenter ')+label);
+   b.onclick=()=>{input.stepUp(direction);input.dispatchEvent(new Event('input',{bubbles:true}));};
+   return b;
+  };
+  const less=step(-1),more=step(1);
+  line.append(less,range,more);
+  const top=document.createElement('div');
+  top.className='metric';top.append(label);
+  const current=document.createElement('b');
+  top.append(current);
+  input.setAttribute('aria-label',label);
+  const holder=input.closest('label');
+  if(holder)holder.replaceWith(root);else input.replaceWith(root);
+  current.append(input,' '+unit);root.append(top,line);
+  range.oninput=()=>{input.value=range.value;input.dispatchEvent(new Event('input',{bubbles:true}));};
+  const sync=()=>{
+   for(const key of ['min','max','step','value'])range[key]=input[key];
+   range.disabled=input.disabled||!input.value;
+   less.disabled=range.disabled||Number(input.value)<=Number(input.min);
+   more.disabled=range.disabled||Number(input.value)>=Number(input.max);
+  };
+  input.addEventListener('input',sync);sync();
+  return sync;
+ };
+})();

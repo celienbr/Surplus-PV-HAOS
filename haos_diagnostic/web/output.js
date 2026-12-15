@@ -41,8 +41,7 @@
   state=s;token=s.token||token;window.renderPowerGauge(s);paint(s);paintSummary(s);
   el('output-restore').textContent=s.restore_status||'';
   const manual=selected(s)==='MANUEL_REEL';
-  if(manual&&lastDisplayMode!=='MANUEL_REEL')el('manual-settings').open=true;
-  if(!manual&&lastDisplayMode==='MANUEL_REEL')el('manual-settings').open=false;
+  if(document.body.dataset.form==='manual-settings')el('manual-settings').open=true;
   if(lastDisplayMode!==selected(s))targetDirty=false;
   lastDisplayMode=selected(s);
   el('manual-controls').hidden=!manual;
@@ -52,6 +51,7 @@
   el('manual-target').max=s.thermal_ceiling_c;
   if(manual&&!targetDirty)el('manual-target').value=s.target_c??s.saved_manual_target_c??s.thermal_ceiling_c;
   else if(!manual&&Number(el('manual-target').value)>s.thermal_ceiling_c)el('manual-target').value=s.thermal_ceiling_c;
+  window.syncRanges?.();
   if(!editing&&!busy){const percent=s.startup_pending?s.saved_manual_percent??0:s.manual_percent;el('manual-power').value=percent;el('manual-percent').textContent=percent+' %';}
   const communication=s.dac.communication==='INACTIVE'?'inactif — non initialisé':s.dac.communication==='ACK'?'dernier échange acquitté':s.dac.communication;
   const test=s.startup_self_test||{};
@@ -68,7 +68,7 @@
   if(busy)return;busy=true;el('output-error').textContent='';
   try{while(queue.length){const pending=queue.shift();const r=await fetch('./api/output',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,command:pending})});if(!r.ok){let detail='';try{detail=(await r.json()).error||'';}catch(_e){}throw Error('Commande refusée (HTTP '+r.status+')'+(detail?' : '+detail:''));}if(pending.action==='manual_target' && Number(el('manual-target').value)===pending.target_c)targetDirty=false;}}
   catch(e){queue=[];el('output-error').textContent=String(e);if(state)paint(state,true);}
-  finally{busy=false;editing=false;await refresh();}
+  finally{busy=false;editing=false;await refresh();if(parent!==window)parent.surplusRefreshDashboard?.();}
  }
  document.querySelectorAll('[data-output-mode]').forEach(b=>b.addEventListener('click',()=>{if(busy||!state||b.dataset.outputMode===selected(state))return;mode.value=b.dataset.outputMode;mode.dispatchEvent(new Event('change'));}));
  mode.addEventListener('focus',()=>{selecting=true;});

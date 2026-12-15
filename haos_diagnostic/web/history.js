@@ -45,7 +45,7 @@
  $('history-window-next').onclick=()=>navigate(windowHours()*HOUR);
  function now(){live=true;rangeEnd=new Date();$('history-day').value='';load();}
  const openLiveRange=value=>{const select=$('chart-range');select.value=value;select.dispatchEvent(new Event('change'));now();};
- $('history-now').onclick=()=>openLiveRange('6h');$('forecast-view-live').onclick=()=>openLiveRange('future');
+ $('history-now').onclick=()=>openLiveRange('24h');$('forecast-view-live').onclick=()=>openLiveRange('future');
  // Swiss calendar day end, not browser local time or noon UTC; DST tested.
  $('history-day').addEventListener('change',e=>{if(!e.target.value)return;rangeEnd=new Date(Math.min(Date.now(),window.SurplusTime.swissDayEnd(e.target.value)));live=rangeEnd.getTime()>=Date.now()-1000;load();});
  // Follow the selected Swiss day, using the same DST-aware end as the date picker.
@@ -124,15 +124,28 @@
  };
  $("csv-from").value=swissDay(new Date(Date.now()-DAY));
  $("csv-to").value=swissDay(new Date());
- $("csv-48h").addEventListener("click",()=>{
-  const now=new Date();
-  downloadCsv(new Date(now.getTime()-48*HOUR).toISOString(),now.toISOString());
- });
- $("csv-7d").addEventListener("click",()=>{
-  const now=new Date();
-  downloadCsv(new Date(now.getTime()-7*DAY).toISOString(),now.toISOString());
- });
+ // Choosing a preset changes the interval. Only Export downloads the selection.
+ let duration=null;
+ function selectInterval(hours){
+  duration=hours;
+  for(const [id,value] of [['csv-48h',48],['csv-7d',168]])
+   $(id).setAttribute('aria-pressed',String(value===duration));
+  if(hours){
+   $('csv-from').value=swissDay(new Date(Date.now()-hours*HOUR));
+   $('csv-to').value=swissDay(new Date());
+  }
+  label('csv-export-info',hours?(hours===48?'48 heures':'7 jours')+' glissants jusqu’à maintenant.':
+   'Dates suisses incluses. Maximum 31 jours par export.');
+ }
+ $('csv-48h').onclick=()=>selectInterval(48);
+ $('csv-7d').onclick=()=>selectInterval(168);
+ for(const id of ['csv-from','csv-to'])$(id).addEventListener('input',()=>selectInterval(null));
  $("csv-custom").addEventListener("click",()=>{
+  if(duration){
+   const now=new Date();
+   downloadCsv(new Date(now.getTime()-duration*HOUR).toISOString(),now.toISOString());
+   return;
+  }
   const from=$("csv-from").value,to=$("csv-to").value;
   const fromDate=new Date(from+"T00:00:00Z"),toDate=new Date(to+"T00:00:00Z");
   if(!/^\d{4}-\d{2}-\d{2}$/.test(from)||!/^\d{4}-\d{2}-\d{2}$/.test(to)||
