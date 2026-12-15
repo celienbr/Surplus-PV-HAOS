@@ -519,7 +519,7 @@
     draw(el('pv-home-bar'), el('pv-home-legend'), parts, valid(self) && valid(exported) ? self + exported : null);
     if (el('pv-home-self')) el('pv-home-self').textContent =
       valid(self) ? 'Autoconsommation sur la période affichée : ' + kwh(self) : '';
-    el('pv-home-status').textContent = byIndex ? 'Index réseau jusqu’à ' + when(index.through) + ' · périmètre distinct de l’origine boiler' :
+    el('pv-home-status').textContent = byIndex ? 'Index réseau jusqu’à ' + when(index.through) + ' · barre : ' + kwh(self + exported) + ' · périmètre distinct de l’origine boiler' :
       validSite ? 'Série partielle : ' + kwh(self + exported) + ' · périmètre distinct de l’origine boiler' : allocation ?
       (allocation.boiler_only_export ? 'Origine boiler seule : période distincte' :
        'Bilan partiel : ' + kwh(self + exported) + ' sur les périodes qualifiées · jusqu’à ' + when(allocation.through)) :
@@ -633,7 +633,7 @@
       new Date(data.production_through).toLocaleTimeString('fr-CH',{timeZone:'Europe/Zurich',hour:'2-digit',minute:'2-digit'}) : '';
     const indexThrough = byIndex ? new Date(index.through).toLocaleTimeString('fr-CH',
       {timeZone:'Europe/Zurich',hour:'2-digit',minute:'2-digit',second:'2-digit'}) : '';
-    const pvStatus = complete ? '' : byIndex ? 'Index réseau · jusqu’à ' + indexThrough :
+    const pvStatus = complete ? '' : byIndex ? 'Index réseau · jusqu’à ' + indexThrough + ' · barre : ' + kwh(barTotal) :
       (aligned || showSite || oldPartial) ?
       'Bilan partiel : ' + kwh(barTotal) + ' sur les périodes couvertes' : 'Répartition indisponible';
     el('pv-home-status').textContent = [pvStatus, fallbackAt ? 'PV relevé à ' + fallbackAt : ''].filter(Boolean).join(' · ');
