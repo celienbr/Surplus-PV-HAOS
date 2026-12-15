@@ -34,11 +34,52 @@
    allocation:local===null?'Aucune part par appareil vérifiée.':local===0?
     'Aucun flux solaire à répartir sur place.':'Aucune part solaire par appareil mesurée.'};
  }
+ // /api/status retains a qualified meter reading even if an unrelated
+ // thermal/planner check fails. Use its age, coverage and Pi/Po reports;
+ // never infer the unobserved direction from an old zero.
+ function gridView(status,now=Date.now()){
+  const unknown={imported:null,exported:null,expiry:null};
+  const w=status?.meter_w, age=status?.meter_age_s, max=status?.options?.max_age_seconds;
+  const updated=stamp(status?.updated_at);
+  if(status?.communication_healthy!==true||!Number.isFinite(w)||!nonnegative(age)||
+     !nonnegative(max)||max===0||!Number.isFinite(updated)||updated>now+2000)return unknown;
+  // Age is rounded to tenths on the server. Expire conservatively.
+  let expiry=updated+(max-age-.05)*1000;
+  if(expiry<=now)return unknown;
+  const sensors=status.sensors||{};
+  const recent=s=>s?.health==='FRESH'&&nonnegative(s.kw)&&
+   Number.isFinite(stamp(s.reported_at))&&stamp(s.reported_at)<=now&&stamp(s.reported_at)+max*1000>now;
+  const pi=recent(sensors.pi),po=recent(sensors.po);
+  if(status.measurement_coverage==='TWO_RECENT'){
+   if(sensors.pi||sensors.po){
+    if(!pi||!po||(sensors.pi.kw>0&&sensors.po.kw>0)||
+       Math.abs(w-(sensors.pi.kw-sensors.po.kw)*1000)>.500001)return unknown;
+    expiry=Math.min(expiry,stamp(sensors.pi.reported_at)+max*1000,stamp(sensors.po.reported_at)+max*1000);
+   }
+   return {imported:Math.max(0,w),exported:Math.max(0,-w),expiry};
+  }
+  if(status.measurement_coverage!=='ONE_RECENT')return unknown;
+  if(pi===po)return unknown;
+  const observed=pi?sensors.pi:sensors.po, other=pi?sensors.po:sensors.pi;
+  if(other?.health!=='STALE'||other.kw!==0||!Number.isFinite(stamp(other.reported_at))||
+     stamp(other.reported_at)>now||Math.abs(w-(pi?1:-1)*observed.kw*1000)>.500001)return unknown;
+  expiry=Math.min(expiry,stamp(observed.reported_at)+max*1000);
+  return {imported:pi?Math.abs(w):null,exported:po?Math.abs(w):null,expiry};
+ }
+ function renderGrid(doc,status,now){
+  const m=gridView(status,now);
+  for(const [id,v] of [['import',m.imported],['export',m.exported]]){
+   const el=doc.getElementById('pv-accueil-'+id);
+   if(el)el.textContent=v===null?'Indisponible':(v/1000).toLocaleString('fr-CH',
+     {minimumFractionDigits:2,maximumFractionDigits:3})+' kW';
+  }
+  return m.expiry;
+ }
  function render(doc,data,now){
   const m=view(data,now);
   for(const [id,value] of Object.entries({
    'pv':watts(m.pv),'today':m.today===null?'Indisponible':fmt(m.today,2)+' kWh',
-   'local':watts(m.local),'export':watts(m.exported),'import':watts(m.imported),'share':m.note,
+   'local':watts(m.local),'share':m.note,
    'unallocated':watts(m.local),'allocation':m.allocation,
   })){const el=doc.getElementById('pv-accueil-'+id);if(el)el.textContent=value;}
   if(doc.getElementById('live-clock')&&doc.createElement){
@@ -47,7 +88,7 @@
     const unit=doc.createElement('small');unit.textContent=' kW';
     power.replaceChildren((m.pv/1000).toLocaleString('fr-CH',{minimumFractionDigits:2,maximumFractionDigits:3}),unit);
    }
-   for(const [key,v] of [['import',m.imported],['export',m.exported],['local',m.local]]){
+   for(const [key,v] of [['local',m.local]]){
     if(v!==null)doc.getElementById('pv-accueil-'+key).textContent=(v/1000).toLocaleString('fr-CH',{minimumFractionDigits:2,maximumFractionDigits:3})+' kW';
    }
   }
@@ -56,7 +97,7 @@
   if(track)track.dataset.split=String(m.ratio!==null);
   return m.expiry;
  }
- const api={view,render};
+ const api={view,render,gridView,renderGrid};
  if(typeof module!=='undefined')module.exports=api;
  if(root){
   root.SurplusHomeSummary=api;

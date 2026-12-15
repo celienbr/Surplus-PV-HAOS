@@ -25,13 +25,74 @@
     hint.textContent = explanation;
   }
 
-  function render(output = {}, status = {}) {
-    if (busy || editing) return;
+  // The POST response is only an acceptance. Correlate the subsequent
+  // status with the session, revision and write counter observed before it.
+  // No identifier in this API can prove physical current or heating.
+  let latest = null, attempt = null, resultTimer, acceptedOutcome = false;
+  const unproved = 'Commande acceptée ; acquittement DAC non confirmé. Chauffe non vérifiée.';
+  function finish(message) {
+    clearTimeout(resultTimer);
+    attempt = null;
+    result.textContent = message;
+  }
+  function expire(message, delay) {
+    clearTimeout(resultTimer);
+    resultTimer = setTimeout(() => finish(message), Math.max(0, delay));
+  }
+  function invalid(output,status) {
+    if(output.error || output.dac?.error || output.dac?.communication==='FAULT' ||
+       status.heartbeat?.state==='DEFAUT' || status.application_health?.alarms?.some(a=>a.id==='A002'&&a.state==='DEFAUT'))
+      return 'Défaut actif : commande non confirmée.';
+    if(output.startup_pending || output.dac_recovery?.pending)
+      return 'Reprise en attente : commande non confirmée.';
+    if(output.mode==='AUTO')return 'ARRÊT : commande manuelle non confirmée.';
+    if(output.mode!=='MANUEL_REEL')return 'Mode manuel quitté : commande non confirmée.';
+    if(status.boiler_temperature_diagnostic?.status!=='FRESH')
+      return 'Mesure non validée : commande non confirmée.';
+    return null;
+  }
+  function reconcile(output,status,requestStarted) {
+    if(!valid(requestStarted))return;
+    const fault=invalid(output,status);
+    if(!attempt){
+      if(acceptedOutcome&&fault){acceptedOutcome=false;finish(fault);}
+      return;
+    }
+    if(requestStarted<attempt.sent)return;
+    if(fault){acceptedOutcome=false;finish(fault);return;}
+    if(status.weather_toggle_token!==attempt.token){acceptedOutcome=false;finish('Session modifiée : commande non confirmée.');return;}
+    // A poll issued before the POST completed may describe an earlier state.
+    if(!valid(attempt.accepted)||requestStarted<attempt.accepted)return;
+    const old=attempt.before, now=performance.now();
+    const age=output.last_ack_age_s, max=status.options?.max_age_seconds;
+    const expected=attempt.percent===0?0:4+16*attempt.percent/100;
+    const matches=output.enabled===true&&output.requested_mode==='MANUEL'&&
+      output.manual_percent===attempt.percent&&output.requested_ma===expected;
+    const proof=matches&&old&&attempt.beforeToken===attempt.token&&Number.isSafeInteger(old.revision)&&Number.isSafeInteger(old.i2c_writes)&&
+      output.revision===old.revision+1&&output.i2c_writes===old.i2c_writes+1&&
+      output.last_i2c?.result==='ACK'&&valid(old.last_i2c?.end_ns)&&
+      valid(output.last_i2c.end_ns)&&output.last_i2c.end_ns>old.last_i2c.end_ns&&
+      output.dac?.driver==='gp8600'&&output.dac.ready===true&&output.dac.communication==='ACK'&&
+      output.dac.last_acknowledged_ma===expected&&valid(age)&&age>=0&&valid(max)&&max>0&&
+      age*1000<=now-attempt.sent&&age*1000+now-requestStarted<max*1000;
+    if(!proof){
+      finish(matches?unproved:'Commande acceptée ; état manuel différent ou non confirmé. Chauffe non vérifiée.');
+      return;
+    }
+    result.textContent='Consigne acceptée · DAC acquitté (I²C) ; chauffe non vérifiée.';
+    expire(unproved,max*1000-age*1000-(now-requestStarted));
+  }
+
+  function render(output = {}, status = {}, requestStarted) {
+    latest = {output,status};
+    reconcile(output,status,requestStarted);
+    if ((busy || editing) && !invalid(output,status)) return;
+    if(invalid(output,status))editing=false;
     token = output.token || status.weather_toggle_token || token;
     const manual = output.mode === 'MANUEL_REEL';
     canAdjust = manual && !output.startup_pending && !output.error && !output.dac_recovery?.pending &&
       status.boiler_temperature_diagnostic?.status === 'FRESH' && !!token;
-    slider.disabled = !canAdjust;
+    slider.disabled = busy || !canAdjust;
     slider.classList.toggle('is-adjustable', canAdjust);
     slider.setAttribute('aria-label', manual ? 'Régler la commande manuelle du DAC, en pourcentage' : 'Puissance demandée, lecture seule');
     label.textContent = manual ? 'Commande demandée' : 'Puissance demandée';
@@ -66,7 +127,8 @@
   slider.addEventListener('input', () => {
     if (!canAdjust || busy) return;
     editing = true;
-    result.textContent = '';
+    acceptedOutcome=false;
+    finish('');
     const percent = clamp(Number(slider.value));
     paint(percent, Math.round(percent) + ' % DAC', 'Relâchez pour appliquer cette consigne manuelle.');
   });
@@ -76,19 +138,32 @@
     editing = true;
     slider.disabled = true;
     const percent = clamp(Number(slider.value));
+    acceptedOutcome=false;
+    const current = attempt = {percent, token, before:latest?.output,
+      beforeToken:latest?.status.weather_toggle_token,sent:performance.now()};
     result.textContent = 'Envoi de la consigne…';
+    expire('Réponse tardive : commande non confirmée.',12000);
+    let rejected=false;
     try {
       const response = await fetch('./api/output', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({token, command: {action: 'manual', percent}})
       });
       if (!response.ok) {
+        rejected=true;
         const error = await response.json().catch(() => ({}));
         throw new Error(error.error || 'Commande refusée');
       }
-      result.textContent = 'Commande acceptée ; état en cours de vérification.';
+      if(attempt===current){
+        current.accepted=performance.now();
+        acceptedOutcome=true;
+        result.textContent = 'Commande acceptée ; état en cours de vérification.';
+        expire(unproved,12000);
+      }
     } catch (error) {
-      result.textContent = 'Réglage refusé ou non confirmé : ' + error.message;
+      const message='Réglage refusé ou non confirmé : '+error.message;
+      if(attempt===current)finish(message);
+      else if(rejected)result.textContent+=' · '+message;
     } finally {
       busy = false;
       editing = false;
@@ -102,7 +177,9 @@
     editing = false;
     slider.disabled = true;
     slider.classList.remove('is-adjustable');
-    result.textContent = 'Communication indisponible : commande non confirmée.';
+    latest=null;
+    acceptedOutcome=false;
+    finish('Communication indisponible : commande non confirmée.');
     paint(null, '—', 'Communication indisponible : réglage désactivé.');
   }
   window.SurplusHomeBoiler = {render, offline};

@@ -27,3 +27,31 @@ assert.equal(summary({...flow,grid_w:-800}).imported,0);
 assert.equal(summary({...flow,grid_w:300}).imported,null);
 assert.equal(summary({...flow,grid_w:300,export_w:0,value:3200}).imported,300);
 assert.equal(summary({...flow,grid_w:300,export_w:0,value:3200,status:'STALE'}).imported,null);
+
+// gPlugK status is independent of the PV calculation and each direction
+// must either be qualified by two reports or by its own fresh report.
+const {gridView}=require('../haos_diagnostic/web/home-summary.js');
+const sensor=(kw,age,health=age<60?'FRESH':'STALE')=>({kw,health,reported_at:new Date(now-age*1000).toISOString()});
+const status={updated_at:at,meter_age_s:5,meter_w:2355,communication_healthy:true,measurement_coverage:'ONE_RECENT',
+ options:{max_age_seconds:60},sensors:{pi:sensor(2.355,10),po:sensor(0,90)}};
+const pair=m=>[m.imported,m.exported];
+const grid=(fields={},time=now)=>gridView({...status,...fields},time);
+assert.deepEqual(pair(grid()),[2355,null]);
+assert.equal(grid().expiry,now+49950);
+assert.deepEqual(pair(grid({status:'FAULT'})),[2355,null]); // unrelated thermal fault
+assert.deepEqual(pair(grid({meter_w:-800,sensors:{pi:sensor(0,90),po:sensor(.8,10)}})),[null,800]);
+assert.deepEqual(pair(grid({meter_w:0,sensors:{pi:sensor(0,10),po:sensor(0,90)}})),[0,null]);
+assert.deepEqual(pair(grid({meter_w:0,sensors:{pi:sensor(0,90),po:sensor(0,10)}})),[null,0]);
+assert.deepEqual(pair(grid({meter_w:0,measurement_coverage:'TWO_RECENT',sensors:{pi:sensor(0,10),po:sensor(0,10)}})),[0,0]);
+assert.deepEqual(pair(grid({measurement_coverage:'TWO_RECENT',sensors:{pi:sensor(2.355,10),po:sensor(0,11)}})),[2355,0]);
+for(const fields of [
+ {meter_w:null}, {communication_healthy:false}, {meter_age_s:61}, {updated_at:'invalid'},
+ {measurement_coverage:'NONE'}, {sensors:{pi:sensor(2.355,-3),po:sensor(0,90)}},
+ {sensors:{pi:sensor(2.355,10),po:sensor(.8,90)}},
+ {sensors:{pi:sensor(2.355,10),po:sensor(0,90,'INVALID')}},
+ {sensors:{pi:sensor(2.355,61,'FRESH'),po:sensor(0,90)}},
+ {measurement_coverage:'TWO_RECENT',sensors:{pi:sensor(2.355,10),po:sensor(.8,10)}},
+ {meter_w:-2355}, {meter_age_s:null}, {options:{}}
+])assert.deepEqual(pair(grid(fields)),[null,null],JSON.stringify(fields));
+assert.deepEqual(pair(grid({},now+49951)),[null,null]);
+console.log('#126: import/export independently qualified, zero, ambiguity and expiry OK');

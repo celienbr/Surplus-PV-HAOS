@@ -1,3 +1,10 @@
+# 1.1.2 — Affichage réseau et pictogrammes
+
+- Énergie affiche les mesures réseau gPlugK validées et fraîches indépendamment de Solarman. Un canal périmé ou non vérifiable reste indisponible. Le réseau seul n’établit pas l’autoconsommation.
+- Maison distingue l’acceptation de la consigne manuelle et l’acquittement I²C récent, corrélé à la commande. La chauffe physique reste non vérifiée ; les défauts et refus restent visibles.
+- Pictogrammes des entrées rétablis, soleils jaunes et boiler représentant l’eau chauffée dans les thèmes clair et sombre.
+- Régulation, protections, accès, stockage, configuration et parcours inchangés.
+
 # 1.1.1 — Parcours mobiles et réglages en tiroirs
 
 - Maison regroupe les modes du boiler, les consignes, les rendez-vous et le lave-linge en lecture seule. Les réglages mémorisés restent distincts de la commande active.
