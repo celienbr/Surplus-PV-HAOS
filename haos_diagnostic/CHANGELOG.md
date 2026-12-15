@@ -1,3 +1,8 @@
+# 1.0.0-alpha.80 — Périmètre du bargraphe photovoltaïque (#115)
+
+- Indiquer l’énergie réellement représentée par la barre fondée sur les index réseau, en distinguant l’heure de couverture de celle du compteur Solarman. Ne pas soustraire des totaux de périodes différentes.
+- Conserver les enregistrements figés, le correctif #118 et le pilotage sans changement.
+
 # 1.0.0-alpha.79 — Origine réseau du boiler (#118)
 
 - Pour le bilan du boiler seulement, considérer Solarman indisponible ou périmé comme 0 W par convention. Afficher la part réseau estimée à partir des relevés réseau et de la puissance du boiler valides.
