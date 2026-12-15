@@ -1,3 +1,10 @@
+# 1.1.1 — Parcours mobiles et réglages en tiroirs
+
+- Maison regroupe les modes du boiler, les consignes, les rendez-vous et le lave-linge en lecture seule. Les réglages mémorisés restent distincts de la commande active.
+- Courbes s’ouvre sur 24 h superposées. Sélection des séries, tableau, archives et exports dans des tiroirs.
+- Système rassemble état, diagnostic, apparence et entrées dépliables. Énergie distingue les puissances en kW et les bilans en kWh.
+- Régulation, protections, accès, stockage et configuration inchangés.
+
 # 1.1.0 — Énergie, Maison, Courbes et Système
 
 - Navigation mobile à quatre onglets, thème sombre ardoise et bleu glacier, thème clair et choix automatique.

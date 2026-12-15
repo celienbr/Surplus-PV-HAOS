@@ -52,7 +52,7 @@ function renderFineSettings(options,status){
 }
 function render(p){
  text("application-version", typeof p.version === "string" && p.version.trim() ? "Version " + p.version : "Version indisponible");
- currentData=p;
+ currentData=p; renderTiles(p);
  renderApplicationHealth(p);
  const o=p.options||{},w=p.weather||{},s=p.sensors||{},prof=p.profile||{};
  renderRampSettings(o);
@@ -65,7 +65,7 @@ function render(p){
  const age=(Date.now()-measuredAt)/1000;
  const measured=p.temperature_source==='HOME_ASSISTANT'&&isnum(output.temperature_c)&&
   Number.isFinite(age)&&age>=-2&&age<=(o.boiler_temperature_max_age_seconds??60);
- text('home-boiler-temperature',measured?celsius(output.temperature_c):'— °C');
+ text("tile-temp",measured?celsius(output.temperature_c):"—");text('home-boiler-temperature',measured?celsius(output.temperature_c):'— °C');
  text('input-water',measured?celsius(output.temperature_c):'Inconnue · aucune mesure valide');
  text('boiler-headline',measured?celsius(output.temperature_c):'Température inconnue');
  const today=typeof w.gross_today_remaining_kwh==="number"?w.gross_today_remaining_kwh:prof.daily_today_remaining_kwh;
@@ -92,7 +92,7 @@ function render(p){
  else tag("pv-tag","bad","Indisponible");
  text("pv-today",kwh(today));
  text("pv-tomorrow",kwh(tomorrow));
- text("pv-headline","Aujourd’hui "+kwh(today)+" · demain "+kwh(tomorrow));
+ text("pv-headline",isnum(today)?"+ "+kwh(today):"Indisponible");
  text("pv-message",prof.solar_error||w.pv_error||"Prévisions horaires Forecast.Solar disponibles.");
  text("profile-today",kwh(today));
  text("profile-tomorrow",kwh(tomorrow));
@@ -100,7 +100,7 @@ function render(p){
  else tag("meteo-tag","bad","À vérifier");
  text("meteo-temp",celsius(tomorrowTemp));
  text("meteo-current",celsius(prof.current_temperature_c));
- text("weather-headline","Actuelle "+celsius(prof.current_temperature_c)+" · demain "+celsius(tomorrowTemp));
+ text("weather-headline",celsius(prof.current_temperature_c));
  text("weather-meta",o.weather_entity_migrated?"Ancienne option weather.home corrigée en mémoire → weather.maison":"Température prévue · "+(o.pac_weather_entity||"weather.maison"));
  const method=w.pac_forecast_method==="HOURLY_MEAN"?"Moyenne horaire":
   w.pac_forecast_method==="DAILY_MIDPOINT_APPROX"?"Min/max (approximation)":
@@ -109,9 +109,9 @@ function render(p){
  text("meteo-message",[prof.current_temperature_error,prof.meteo_error,w.pac_error].filter(Boolean).join(" · ")||"Température actuelle et prévision récupérées indépendamment.");
  text("setting-min",celsius(o.weather_min_c));
  text("setting-max",o.boiler_ceiling_configured?celsius(o.boiler_max_temp_c):"Non configuré");
- text("settings-headline","Min "+celsius(o.weather_min_c)+" · Max "+(o.boiler_ceiling_configured?celsius(o.boiler_max_temp_c):"inconnu"));
+ text("settings-headline",celsius(o.weather_min_c)+" – "+(o.boiler_ceiling_configured?celsius(o.boiler_max_temp_c):"inconnu"));
  text("settings-summary","Réserve "+watts(o.target_export_w)+" + "+watts(o.weather_reserve_w));
- $("card-settings").hidden = !o.legacy_settings_active;
+ $("card-settings").hidden = false;
  text("setting-extra",watts(o.weather_reserve_w));
  text("setting-time",(o.comfort_time||"—")+" · Europe/Zurich");
  text("setting-weather",o.weather_enabled?"Activée":"Désactivée");
@@ -124,7 +124,7 @@ function render(p){
  else tag("pac-tag","bad","Estimation indisponible");
  text("pac-kwh",kwh(w.pac_electric_tomorrow_kwh));
  text("pac-today",kwh(prof.pac_today_remaining_kwh));
- text("pac-headline",o.pac_enabled?"Restant aujourd’hui "+kwh(prof.pac_today_remaining_kwh)+" · demain "+kwh(w.pac_electric_tomorrow_kwh):"Estimation PAC désactivée");
+ text("pac-headline",o.pac_enabled?kwh(prof.pac_today_remaining_kwh):"Estimation PAC désactivée");
  text("pac-cop",isnum(w.pac_cop_assumed)?String(w.pac_cop_assumed):"—");
  text("pac-reference",kwh(o.pac_reference_electric_kwh));
  text("pac-message",w.pac_error||(!o.pac_enabled?
@@ -295,7 +295,7 @@ async function update(){
  try{const response=await fetch("./api/status",{cache:"no-store",signal:AbortSignal.timeout(12000)});
  if(!response.ok)throw Error('HTTP '+response.status);render(await response.json());
  document.body.classList.remove('disconnected');
- }catch(error){document.body.classList.add('disconnected');text('application-version','Version non vérifiable · hors connexion');text('poll-text','Connexion perdue · valeurs précédentes périmées');
+ }catch(error){document.body.classList.add('disconnected');renderTiles({});text("tile-temp","—");text('application-version','Version non vérifiable · hors connexion');text('poll-text','Connexion perdue · valeurs précédentes périmées');
  renderApplicationHealth({application_health:{state:'NON_VERIFIABLE',alarms:(currentData?.application_health?.alarms||[]).map(a=>({...a,state:'NON_VERIFIABLE'}))}});
  text('application-health-mode','Connexion perdue · état actuel non confirmé.');
  window.SurplusHomeBoiler?.offline();text('home-boiler-mode','État inconnu · connexion perdue');
@@ -307,7 +307,7 @@ async function update(){
  text('boiler-headline','État inconnu · connexion perdue');
  }finally{updating=false;}
 }
-$('expand-all').onclick=()=>{expanded=!expanded;document.querySelectorAll('#page-inputs details').forEach(e=>e.open=expanded);text('expand-all',expanded?'Masquer les détails':'Voir les détails des entrées');};
+$('expand-all').onclick=()=>{expanded=!expanded;document.querySelectorAll('#page-inputs details').forEach(e=>e.open=expanded);text('expand-all',expanded?'Replier':'Tout ouvrir');};
 window.surplusRefreshDashboard=update;
 let solarExpiry=null,solarBusy=false;
 const swissDateFormatter=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Zurich',
@@ -362,87 +362,239 @@ async function updateSolarActual(){
 updateSolarActual();setInterval(updateSolarActual,30000);
 update();setInterval(update,5000);
 if(/\/profil(?:\.html)?$/.test(location.pathname)&&!location.hash)location.hash='profil';
-const boilerFrame=$('boiler-frame');
-let resizeBoilerFrame=null;
-function syncBoilerFrameView(){
- try{
-  // The iframe can finish loading after the parent has already changed mode.
-  // Synchronize at load AND on every change so NORMAL never keeps DIAGNOSTIC
-  // contents, and DIAGNOSTIC always exposes the calibration panel.
-  const child=boilerFrame.contentWindow;
-  if(child?.SurplusViewMode&&window.SurplusViewMode)
-   child.SurplusViewMode.set(window.SurplusViewMode.selected());
- }catch(_error){/* An inaccessible frame cannot receive UI commands. */}
+// Mount the navigation only once the full document and theme controls are ready.
+document.addEventListener('DOMContentLoaded',mountNavigation);
+let tune=[];
+const tile=(id,value)=>$(id).querySelector('small').textContent=value;
+function renderTiles(p){
+ const o=p.options||{}, s=p.output_control||{}, f=p.first_shower_options||{};
+ text('plan-network',p.communication_healthy===true&&isnum(p.meter_w)?(p.meter_w>0?'+':'')+watts(p.meter_w):'—');
+ const target=s.mode==='MANUEL_REEL'?s.target_c:p.auto_applied?.target_c;
+ $('house-target').hidden=s.mode==='AUTO';
+ text('active-target',s.startup_pending||s.error||s.dac_recovery?.pending?'—':celsius(target));
+ tile('auto-link',(o.predictive_target_enabled===true?'Prévision':o.predictive_target_enabled===false?'Utilisateur':'—')+' · Plafond '+celsius(o.auto_target_c??o.boiler_max_temp_c));
+ tile('manual-link','Mémoire · '+celsius(o.manual_target_c)+' · '+(isnum(o.manual_percent)?o.manual_percent+' %':'—'));
+ tile('shower-link',p.first_shower?.status==='STATE_UNAVAILABLE'?'Indisponible':
+  f.enabled===false?'Désactivée':f.enabled?(f.time||'—')+' · '+celsius(f.target_c)+' · '+(f.grid_enabled?'Appoint':'Solaire'):'—');
+ tile('evening-link',(o.comfort_time||'—')+' · '+celsius(o.weather_min_c)+(o.grid_backup_enabled===true?' · Appoint':o.grid_backup_enabled===false?' · Solaire':''));
+ const age=(Date.now()-Date.parse(s.temperature_at))/1000;
+ const gap=p.temperature_source==='HOME_ASSISTANT'&&isnum(s.temperature_c)&&isnum(o.weather_min_c)&&age>=-2&&age<=(o.boiler_temperature_max_age_seconds??60)?o.weather_min_c-s.temperature_c:null;
+ text('evening-gap',gap===null?'Écart non vérifiable':gap>0?'Écart au minimum du soir · '+celsius(gap):'Minimum du soir atteint à la sonde.');
+ text('health-text',({OK:'Fonctionnement normal',ALARME:'Attention'})[p.application_health?.state]||'Non vérifiable');
+ text('health-version',p.version?'Surplus PV · '+p.version:'Version indisponible');
+ requestAnimationFrame(()=>tune.forEach(sync=>sync()));
 }
-boilerFrame.addEventListener('load',()=>{
- try{
-  const doc=boilerFrame.contentDocument,main=doc.querySelector('main');
-  const resize=()=>{boilerFrame.style.height=Math.ceil(main.getBoundingClientRect().height+4)+'px';};
-  resizeBoilerFrame=resize;
-  syncBoilerFrameView();
-  new ResizeObserver(resize).observe(main);resize();
- }catch(e){boilerFrame.style.height='900px';}
-});
-window.addEventListener('surplus-view-change',()=>{
- syncBoilerFrameView();
- if(resizeBoilerFrame)requestAnimationFrame(resizeBoilerFrame);
-});
 
-// Share one document, one set of forms and one polling cycle across all four views.
-const pages = [...document.querySelectorAll('[data-page]')];
-const aliases = {
- energie:'accueil', maison:'pilotage', courbes:'profil', preferences:'theme-slot',
- 'pv-accueil-title':'accueil', 'pv-home-heading':'accueil', 'pilotage-heading':'pilotage',
- 'detailled-pages':'pilotage', diagnostic:'systeme'
-};
-const boilerAnchors=new Set(['first-shower-card','first-shower-form','comfort-settings-form',
- 'comfort-settings','manual-settings','boiler-auto-options','output-panel']);
-function revealBoiler(id){
- const target=boilerFrame.contentDocument?.getElementById(id);
- if(!target || $('pilotage').hidden)return;
- for(let node=target;node;node=node.parentElement){
-  if(node.tagName==='DETAILS')node.open=true;
- }
- resizeBoilerFrame?.();
- target.scrollIntoView({block:'start'});
+function mountNavigation(){
+// Native sheets. Keep each form, the command controller and all polling cycles
+// mounted once, including when history returns to a previous tab.
+const boilerFrame=$('boiler-frame'), drawer=$('drawer'), content=$('sheet-body');
+const pages=[...document.querySelectorAll('[data-page]')];
+const groups=[
+ ['pilotage','Consigne Auto','boiler-auto-options'],
+ ['pilotage','Réglages manuels','manual-settings'],
+ ['pilotage','Première douche','first-shower-card'],
+ ['pilotage','Confort du soir','comfort-settings-form'],
+ ['pilotage','Diagnostic du boiler','output-panel',true],
+ ['pilotage','Plan de confort','calcul'],
+ ['pilotage','Lave-linge','lave-linge'],
+ ['profil','Séries','series'],['profil','Tableau · Zurich','values'],
+ ['profil','Archives et exports','historic'],
+ ['systeme','Journal technique','journal',true],
+ ['systeme','Diagnostic du bilan','balance-diagnostic',true],
+ ['systeme','Paramètres Auto','auto-ramp-settings',true],
+ ['systeme','Sortie et état','sorties',true],
+ ['systeme','État de l’application','application-health']
+];
+const sheets=new Map();
+for(const [page,title,id,diagnostic] of groups){
+ const node=$(id);
+ sheets.set(id,{page,title,node,diagnostic});
+ if(node){node.hidden=true;content.append(node);}
 }
-boilerFrame.addEventListener('load',()=>{
- const id=location.hash.slice(1);
- if(boilerAnchors.has(id))revealBoiler(id);
+const aliases={energie:'accueil',maison:'pilotage',courbes:'profil','theme-slot':'preferences',
+ 'pv-accueil-title':'accueil','pv-home-heading':'accueil','pilotage-heading':'pilotage',
+ 'detailled-pages':'pilotage',diagnostic:'systeme','first-shower-form':'first-shower-card',
+ 'comfort-settings':'comfort-settings-form','manual-target':'manual-settings',
+ 'auto-settings-form':'boiler-auto-options','history-logs':'journal'};
+
+tune=[['auto-ramp-up','Montée','W'],['auto-ramp-down','Descente','W'],
+ ['auto-fine-deadband','Bande morte ±','W'],['auto-fine-gain','Gain','%'],['auto-fine-step','Pas fin maximal','W']]
+ .map(([id,label,unit])=>window.SurplusStepper($(id),label,unit));
+$('page-inputs').append($('card-settings'));
+const watcher=new MutationObserver(()=>{
+ const card=$('lave-linge');
+ $('laundry-row').hidden=card.dataset.available!=='yes';
+ tile('washer-link',($('washer-plan').hidden?'':$('washer-selected').textContent+' · ')+$('washer-status').textContent);
 });
+watcher.observe($('lave-linge'),{attributes:true,childList:true,subtree:true});
+function adjust(delta){
+ const slider=$('home-boiler-power');
+ if(slider.disabled)return;
+ const old=slider.value;slider.stepUp(delta);
+ if(old!==slider.value)for(const type of ['input','change'])slider.dispatchEvent(new Event(type,{bubbles:true}));
+}
+document.querySelectorAll('#quick-boiler .adjust button').forEach((b,i)=>b.onclick=()=>adjust(i?1:-1));
+const modeButtons=document.querySelectorAll('#modes button');
+function syncController(){
+ const doc=boilerFrame.contentDocument;
+ for(const btn of modeButtons){
+  const source=doc?.querySelector('[data-output-mode="'+btn.dataset.mode+'"]');
+  btn.disabled=!source?.hasAttribute('aria-pressed');
+  btn.setAttribute('aria-pressed',source?.getAttribute('aria-pressed')||'false');
+  btn.onclick=()=>source?.click();
+ }
+ const alert=doc?.getElementById('boiler-alert');
+ text('mode-error',doc?.getElementById('output-error')?.textContent||(!alert?.hidden&&alert?.textContent)||'');
+}
+function syncBoilerFrameView(){
+ const child=boilerFrame.contentWindow;
+ if(child?.SurplusViewMode)child.SurplusViewMode.set(window.SurplusViewMode.selected());
+}
+function resizeBoilerFrame(){
+ const main=boilerFrame.contentDocument?.querySelector('main');
+ if(main&&!boilerFrame.hidden)boilerFrame.style.height=Math.ceil(main.getBoundingClientRect().height+4)+'px';
+}
+function setupFrame(){
+ const doc=boilerFrame.contentDocument;
+ if(!doc?.getElementById('output-panel')||doc.body.dataset.linked)return;
+ doc.body.dataset.linked='true';
+ syncBoilerFrameView();
+ new ResizeObserver(resizeBoilerFrame).observe(doc.querySelector('main'));
+ const observer=new MutationObserver(syncController);
+ for(const node of doc.querySelectorAll('#output-error,#boiler-alert,[data-output-mode]'))
+  observer.observe(node,{attributes:true,childList:true,subtree:true});
+ doc.addEventListener('keydown',e=>{if(e.key==='Escape')dismiss();});
+ syncController();
+ if(drawer.open&&!boilerFrame.hidden)showForm(drawer.dataset.active);
+}
+function showForm(id){
+ const child=boilerFrame.contentWindow;
+ child?.showBoilerForm?.(id);
+ resizeBoilerFrame();
+}
+boilerFrame.addEventListener('load',setupFrame);
+setupFrame();
+let activePage='',focusOrigin=null,scrollOrigin=0;
+function dismiss(){
+ if(!drawer.open)return;
+ if(history.state?.sheet)history.back();
+ else {history.replaceState(null,'','#'+activePage);openLinkedDetails();}
+}
+$('close-drawer').onclick=dismiss;
+drawer.addEventListener('cancel',e=>{e.preventDefault();dismiss();});
+drawer.addEventListener('click',e=>{
+ if(e.target===drawer&&e.clientY<drawer.getBoundingClientRect().top)dismiss();
+});
+let dragStart;
+drawer.addEventListener('pointerdown',e=>{
+ if(e.target.closest('.handle,header')&&!e.target.closest('button')){
+  dragStart=e.clientY;drawer.setPointerCapture(e.pointerId);
+ }
+});
+drawer.addEventListener('pointerup',e=>{
+ if(dragStart!=null&&e.clientY-dragStart>55)dismiss();
+ dragStart=null;
+});
+drawer.addEventListener('pointercancel',()=>{dragStart=null;});
 function openLinkedDetails(){
  let id=location.hash.slice(1);
- try{id=decodeURIComponent(id);}catch(_error){id='';}
- if(!id)id=/\/entrees$/.test(location.pathname)?'entrees':/\/profil(?:\.html)?$/.test(location.pathname)?'profil':'accueil';
- const target=$(Object.hasOwn(aliases,id)?aliases[id]:id);
- const page=boilerAnchors.has(id) || target?.closest('#quick-boiler') ? $('pilotage') :
-  target?.closest('[data-page]') || $('accueil');
+ try{id=decodeURIComponent(id);}catch(_){id='';}
+ if(!id)id=/\/entrees$/.test(location.pathname)?'entrees':'accueil';
+ if(Object.hasOwn(aliases,id))id=aliases[id];
+ const target=$(id);
+ const key=sheets.has(id)?id:[...sheets].find(([,s])=>s.node?.contains(target))?.[0];
+ const sheet=sheets.get(key);
+ const destination=sheet?(history.state?.parentPage||sheet.page):target?.closest('[data-page]')?.id;
+ const page=pages.find(p=>p.id===destination)||$('accueil');
+ const switched=activePage!==page.id;
+ activePage=page.id;
  for(const panel of pages)panel.hidden=panel!==page;
- // Keep one manual slider and its confirmation state across both views.
- const home=page===$('accueil');
- const slot=home?$('energy-boiler'):$('pilotage');
- if($('quick-boiler').parentElement!==slot)slot.prepend($('quick-boiler'));
- $('go-boiler').tabIndex=home?0:-1;
- for(const link of document.querySelectorAll('.bottom a')){
-  if(link.hash==='#'+page.id)link.setAttribute('aria-current','page');
-  else link.removeAttribute('aria-current');
+ const slot=page.id==='accueil'?$('energy-boiler'):$('house-boiler');
+ if($('quick-boiler').parentElement!==slot){
+  if(page.id==='accueil')slot.append($('quick-boiler'));else $('mode-error').before($('quick-boiler'));
  }
- // Deep links never enable Diagnostic or change a device setting.
- if(target){
-  for(let node=target;node;node=node.parentElement){
-   if(node.tagName==='DETAILS')node.open=true;
+ for(const a of document.querySelectorAll('.bottom a')){
+  if(a.hash==='#'+page.id)a.setAttribute('aria-current','page');
+  else a.removeAttribute('aria-current');
+ }
+ if(switched)scrollTo(0,0);
+ for(const child of content.children)child.hidden=true;
+ if(sheet&&(!sheet.diagnostic||window.SurplusViewMode.selected()==='diagnostic')){
+  if(!drawer.open){scrollOrigin=scrollY;focusOrigin=document.activeElement;}
+  text('drawer-title',sheet.title);
+  drawer.dataset.active=key;
+  const view=sheet.node||boilerFrame;
+  view.hidden=false;
+  if(view.tagName==='DETAILS')view.open=true;
+  if(!drawer.open)drawer.showModal();
+  if(view===boilerFrame)showForm(key);
+  if(key==='historic')$('archive-day').setAttribute('aria-label','Jour à consulter (UTC)');
+  if(key==='lave-linge'&&$('lave-linge').dataset.available!=='yes'){
+   text('washer-status','Non disponible');
+   $('washer-plan').hidden=true;$('washer-details').hidden=true;
   }
+  if(key==='journal'&&$('logs-view').hidden)$('history-logs').click();
+  if(key==='application-health')view.querySelector('details').open=true;
+  drawer.scrollTop=0;
+  if(target&&target!==view)target.scrollIntoView({block:'nearest'});
+ }else{
+  if(drawer.open){
+   drawer.close();focusOrigin?.focus({preventScroll:true});
+   if(!switched)scrollTo(0,scrollOrigin);
+  }else if(target&&target!==page&&page.contains(target)){
+   for(let node=target;node;node=node.parentElement)if(node.tagName==='DETAILS')node.open=true;
+   target.scrollIntoView({block:'start'});
+  }else scrollTo(0,0);
  }
- requestAnimationFrame(()=>{
-  if(page.hidden)return;
-  if(page===$('profil'))window.dispatchEvent(new Event('resize'));
-  if(page===$('pilotage'))resizeBoilerFrame?.();
-  if(boilerAnchors.has(id))return revealBoiler(id);
-  if(target && target!==page && target.getClientRects().length)target.scrollIntoView({block:'start'});
-  else window.scrollTo(0,0);
- });
+ if(page.id==='profil')requestAnimationFrame(()=>window.dispatchEvent(new Event('resize')));
 }
-$('leave-diagnostic').onclick=()=>window.SurplusViewMode.set('normal');
+document.addEventListener('click',e=>{
+ const link=e.target.closest('a[href^="#"]');
+ if(!link||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;
+ e.preventDefault();
+ const hash=link.hash;
+ if(hash!==location.hash)history.pushState(sheets.has(hash.slice(1))?{sheet:true,parentPage:activePage}:null,'',hash);
+ openLinkedDetails();
+});
+
 window.addEventListener('hashchange',openLinkedDetails);
+$('archive-open').addEventListener('click',()=>{if($('archive-day').value)dismiss();});
+$('leave-diagnostic').onclick=()=>window.SurplusViewMode.set('normal');
+$('diagnostic-switch').onclick=()=>window.SurplusViewMode.set(window.SurplusViewMode.selected()==='normal'?'diagnostic':'normal');
+window.addEventListener('surplus-view-change',()=>{
+ $('diagnostic-switch').setAttribute('aria-checked',String(window.SurplusViewMode.selected()==='diagnostic'));
+ syncBoilerFrameView();
+ if(drawer.open&&sheets.get(drawer.dataset.active)?.diagnostic&&window.SurplusViewMode.selected()==='normal')dismiss();
+});
+function segments(){
+ for(const row of document.querySelectorAll('[data-select]')){
+  const id=row.dataset.select,select=$(id);
+  const values=id==='theme-picker'?['auto','light','dark']:[...select.options].map(opt=>opt.value);
+  for(const v of values){
+   const button=document.createElement('button');
+   button.textContent=({auto:'Système',excel:'Excel CH',standard:'CSV standard'})[v]||[...select.options].find(o=>o.value===v).text;
+   button.onclick=()=>{select.value=v;select.dispatchEvent(new Event('change'));};
+   button.dataset.value=v;row.append(button);
+  }
+  const sync=()=>{for(const b of row.children)b.setAttribute('aria-pressed',String(b.dataset.value===select.value));};
+  select.addEventListener('change',sync);
+  if(id==='theme-picker')window.addEventListener('surplus-theme-change',sync);
+  sync();
+ }
+ $('diagnostic-switch').setAttribute('aria-checked',String(window.SurplusViewMode.selected()==='diagnostic'));
+}
+segments();
+function liveClock(){
+ const t=new Date(),zone={timeZone:'Europe/Zurich'};
+ const day=t.toLocaleDateString('fr-CH',{...zone,weekday:'short',day:'numeric',month:'long',year:'numeric'});
+ text('live-clock',day+'   •   '+t.toLocaleTimeString('fr-CH',{...zone,hour:'2-digit',minute:'2-digit'})+'   ·   Zurich');
+}
+liveClock();setInterval(liveClock,15000);
+$('copy-day').onclick=()=>{
+ $('balance-diag-copy-frozen').click();
+};
+new MutationObserver(()=>text('day-copy-message',$('balance-diag-copy-result').textContent))
+ .observe($('balance-diag-copy-result'),{childList:true});
 openLinkedDetails();
-$('profil').addEventListener('toggle',()=>window.dispatchEvent(new Event('resize')));
+}

@@ -53,14 +53,25 @@
     }
     if (el('plan-note').textContent !== note) el('plan-note').textContent = note;
   }
+  // Preserve the existing local-time validation, including DST overlaps.
+  const day=el('finish-day'),time=el('finish-time');
+  for(const input of [day,time])input.addEventListener('input',()=>{
+    el('target').value=day.value&&time.value?day.value+'T'+time.value:'';
+    preview();
+  });
   el('target')?.addEventListener('input',preview);
   el('minutes')?.addEventListener('input',preview);
   function render(data) {
-    if (data.status === 'disabled') { card.hidden = true; return; }
+    if (data.status === 'disabled') {
+      card.dataset.available = 'no';
+      el('plan').hidden = el('details').hidden = el('progress').hidden = true;
+      el('status').textContent = 'Désactivé';
+      return;
+    }
     if (data.status === 'pending') return;
     if (data.status !== 'unavailable') configured = true;
     if (!configured) return;
-    card.hidden = false;
+    card.dataset.available = 'yes';
     const online = data.status === 'online';
     const hint = {
       invalid:'Vérifie le préfixe dans la configuration de Surplus PV.',
@@ -79,7 +90,7 @@
       selected = nextSelected;
       el('minutes').value = '';
     }
-    el('target').disabled = !selected;
+    day.disabled=time.disabled=el('target').disabled = !selected;
     el('minutes').disabled = !selected;
     const percent = online && Number.isFinite(data.progress) && data.progress >= 0 && data.progress <= 100 ? data.progress : null;
     el('progress').hidden = percent === null;

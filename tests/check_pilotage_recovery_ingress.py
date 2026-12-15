@@ -27,7 +27,7 @@ def check(browser, width):
                                       service_workers='block')
         page = context.new_page()
         frame = page.frame_locator('#boiler-frame')
-        picker = page.get_by_label('Mode d’affichage', exact=True)
+        picker = page.locator('#diagnostic-switch')
         stage = 'outage'
         blocked = []
         responses = []
@@ -90,7 +90,7 @@ def check(browser, width):
 
             stage = 'online'
             page.clock.fast_forward(30000)  # status and energy polls; no reload or manual retry
-            pv('3,2 kW', '3 200 W', 'Mesure disponible')
+            pv('3,20 kW', '3 200 W', 'Mesure disponible')
             expect(page.locator('#home-boiler-temperature')).to_have_text('21 °C')
             expect(page.locator('#input-water')).to_have_text('21 °C')
             expect(page.locator('#home-boiler-comfort')).to_contain_text('55 °C')
@@ -104,7 +104,7 @@ def check(browser, width):
             page.locator('#card-grid > summary').click()
             comment = page.locator('#card-grid').get_by_text('Communication confirmée si Pi OU Po', exact=False)
             for mode in ('diagnostic', 'normal'):
-                picker.select_option(mode)
+                picker.click()
                 expect(frame.locator('html')).to_have_attribute('data-view-mode', mode)
                 expect(page.locator('html')).to_have_attribute('data-view-mode', mode)
                 for key, value in [('g-pi','0 kW'), ('g-po','0,8 kW'), ('g-grid','-800 W')]:
@@ -114,15 +114,23 @@ def check(browser, width):
                 expect(action).to_be_visible()
                 expect(action).to_contain_text('A003 : Température boiler — défaut')
                 expect(page.locator('#application-health-state')).to_contain_text('ALARME')
-                for note in (page.locator('#application-health-mode'), comment):
+                if mode=='diagnostic':
+                    expect(comment).to_be_visible()
+                else:
+                    expect(comment).to_be_hidden()
+                page.locator('a[href="#application-health"]').click()
+                for note in (page.locator('#application-health-mode'),):
                     if mode == 'diagnostic':
                         expect(note).to_be_visible()
                     else:
                         expect(note).to_be_hidden()
 
+                page.locator('#close-drawer').click()
                 page.locator('.bottom [href="#pilotage"]').click()
                 if mode == 'diagnostic':
+                    page.locator('a[href="#output-panel"]').click()
                     expect(frame.locator('#boiler-brief')).to_be_visible()
+                    page.locator('#close-drawer').click()
                 else:
                     expect(frame.locator('#boiler-brief')).to_be_hidden()
                 page.locator('.bottom [href="#systeme"]').click()
@@ -139,7 +147,7 @@ def check(browser, width):
             fixture.pv_w = 0
             fixture.meter_w = 0
             refresh()
-            pv('0 W', '0 W', 'Mesure disponible')
+            pv('0,00 kW', '0 W', 'Mesure disponible')
             expect(page.locator('#grid-headline')).to_have_text('0 W')
             assert not blocked, blocked
             print(f'{width}px: 503 → 200, Normal/Diagnostic, raw readings, alert, stale/missing/zero OK')

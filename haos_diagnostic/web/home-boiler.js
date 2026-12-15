@@ -17,7 +17,11 @@
     const safe = valid(percent) ? clamp(percent) : 0;
     slider.value = String(Math.round(safe));
     slider.style.setProperty('--home-level', safe + '%');
+    const setting=document.getElementById('dac-setting-value');
+    if(setting)setting.textContent=valid(percent)?Math.round(percent)+' %':'—';
     value.textContent = text;
+    const demand=document.getElementById('tile-demand');
+    if(demand)demand.textContent=text.split(' · ')[0];
     hint.textContent = explanation;
   }
 
@@ -30,7 +34,7 @@
     slider.disabled = !canAdjust;
     slider.classList.toggle('is-adjustable', canAdjust);
     slider.setAttribute('aria-label', manual ? 'Régler la commande manuelle du DAC, en pourcentage' : 'Puissance demandée, lecture seule');
-    label.textContent = manual ? 'Commande manuelle du DAC' : 'Puissance demandée au boiler';
+    label.textContent = manual ? 'Commande demandée' : 'Puissance demandée';
     if (manual) {
       const accepted = output.enabled === true && !output.error && !output.startup_pending &&
         !output.dac_recovery?.pending && valid(output.manual_percent) ? clamp(output.manual_percent) : null;
@@ -675,8 +679,20 @@
     displayedSnapshot = snapshot;
     if (frozenCopyButton) frozenCopyButton.disabled = !snapshot;
     if (stamp) stamp.textContent = message;
+    const frozen = el('freeze-time');
+    if(frozen){
+      frozen.textContent=snapshot?'Figé à '+new Date(snapshot.captured_at).toLocaleTimeString('fr-CH',
+        {timeZone:'Europe/Zurich',hour:'2-digit',minute:'2-digit'}):'';
+      stamp.hidden=!!snapshot&&!live?.energy_snapshot_error;
+      el('copy-day').disabled=!snapshot;
+      el('origin-day').textContent=snapshot?'Origine des apports estimés du '+new Date(snapshot.day+'T12:00:00Z')
+        .toLocaleDateString('fr-CH',{weekday:'short',day:'numeric',month:'long',timeZone:'Europe/Zurich'})+'.':'';
+      el('pv-view-day-content').classList?.toggle('missing',!!selected&&!snapshot);
+    }
     if (pvDay) pvDay.textContent = message || 'Aujourd’hui · cumul en cours';
     render(message ? {...data, archive_message:message} : data);
+    const ratio=el('pv-home-ratio');
+    if(ratio&&!el('pv-home-status')?.textContent)ratio.textContent=ratio.textContent.replace(' sur la part ventilée','');
     const dateText = el('energy-date-text');
     if (dateText && today) {
       const day = new Date((selected || today) + 'T12:00:00Z');
@@ -687,6 +703,19 @@
       dayInput.value = selected || today;
       dayInput.max = today;
       dayInput.disabled = !today;
+    }
+    if(el('origin-day')){
+      const self=el('pv-home-self'), pair=self.textContent.split(' : ');
+      if(pair.length===2){
+        const n=document.createElement('b');n.textContent=pair[1];self.replaceChildren(pair[0],n);
+      }
+      const total=el('pv-home-total');
+      if(total.textContent.endsWith(' kWh')){
+        const unit=document.createElement('small');unit.textContent=' kWh';
+        total.replaceChildren(total.textContent.slice(0,-4),unit);
+      }
+      const provided=el('ce-provided'),reference=el('ce-reference');
+      if(reference.textContent.endsWith(' kWh'))provided.textContent=provided.textContent.replace(/ kWh$/,'');
     }
     if (previous) previous.disabled = !today;
     if (next) next.disabled = !selected || selected >= today;

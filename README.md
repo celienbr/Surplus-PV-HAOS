@@ -1,5 +1,22 @@
 # Surplus PV — Canal de distribution Home Assistant OS
 
+## 1.1.1 • Parcours mobiles
+
+Cette version conserve la configuration de 1.1.0, les droits et les protections. Surplus PV reste expérimental sur Home Assistant OS **ARM64**.
+
+- **Énergie** — Glisser sur le paysage pour changer de jour. « Maintenant » indique les flux en kW. Un bilan figé reste daté et les apports dont l’origine est inconnue restent séparés.
+- **Maison** — Les modes du boiler sont accessibles directement. Ouvrir les réglages, Première douche, Confort du soir ou le plan dans un tiroir. La mémorisation ne constitue pas une commande active. Le lave-linge, si configuré, permet de calculer un horaire sans envoyer de commande.
+- **Courbes** — La vue initiale superpose 24 h de mesures. Toucher pour lire, pincer pour zoomer, ouvrir Séries ou le tableau. Dans Archives et exports, choisir la période, les données et le format avant d’utiliser « Exporter le CSV ».
+- **Système** — Consulter l’état et les entrées, choisir le thème ou activer Diagnostic pour les réglages fins et le journal. Le bouton de diagnostic en haut permet de quitter ce mode.
+
+Pour revenir à l’écran précédent, fermer le tiroir avec la croix, faire glisser sa poignée vers le bas ou utiliser le retour du navigateur.
+
+**Mise à jour** — Sauvegarder l’application et ses données avant de sélectionner « Mettre à jour » dans Supervisor lorsque la version 1.1.1 apparaît. Conserver les réglages, puis vérifier la version et les alertes dans Système. En cas de problème, restaurer la sauvegarde de 1.1.0. La mise à jour habituelle passe par ce dépôt. Le ZIP joint permet de vérifier les sources.
+
+[Guide de l’application](haos_diagnostic/DOCS.md) · [Historique](haos_diagnostic/CHANGELOG.md)
+
+Les vérifications sur doubles et en émulation ARM64 ne constituent pas une validation physique.
+
 ## 1.1.0 • Interface mobile
 
 Surplus PV reste une application expérimentale pour Home Assistant OS sur **ARM64**. La version 1.1.0 réorganise les écrans sans modifier la régulation, les protections, les droits ni les réglages de la version 1.0.0-alpha.80.
