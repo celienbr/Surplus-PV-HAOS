@@ -35,6 +35,10 @@ def check(browser, base, diag):
         if path == 'api/output' and req.method == 'POST':
             cmd = req.post_data_json['command']
             commands.append(cmd)
+            if cmd.get('action') == 'manual_target' and not refuse:
+                assert cmd['revision'] == accepted['revision']
+                accepted.update(target_c=cmd['target_c'],revision=accepted['revision']+1)
+                return route.fulfill(json=accepted)
             if refuse or cmd != {'action': 'manual', 'percent': 25}:
                 return route.fulfill(status=409, json={'error': 'Réglage refusé (double)'})
             accepted.update(manual_percent=25, heat_requested=True, revision=accepted['revision']+1)
@@ -75,10 +79,31 @@ def check(browser, base, diag):
 
     context.route('**/*', route_request)
     try:
-        page.goto(base)
+        page.goto(base+'#pilotage')
         expect(summary).to_be_visible()
+        expect(page.locator('html')).to_have_attribute('data-view-mode','normal')
+        target = frame.locator('#manual-target')
+        apply = frame.locator('#manual-apply-target')
+        expect(apply).to_be_visible()
+        target.fill('56')
+        page.wait_for_timeout(1300)  # allow one output poll
+        expect(target).to_have_value('56')
+        assert not commands
+        apply.click()
+        expect(frame.locator('#manual-target-result')).to_contain_text('56 °C')
+        refuse = True
+        target.fill('54')
+        apply.click()
+        expect(error).to_be_visible()
+        expect(error).to_contain_text('Réglage refusé')
+        expect(target).to_have_value('54')
+        assert [c['action'] for c in commands] == ['manual_target','manual_target']
+        commands.clear()
+        refuse = False
+        page.locator('.bottom [href="#systeme"]').click()
         page.get_by_label('Mode d’affichage').select_option('diagnostic')
         expect(calc).to_be_visible()
+        page.locator('.bottom [href="#pilotage"]').click()
         expect(gauge).to_be_visible()
         manual(0, 0)
         refresh(manual_percent=24, heat_requested=True)
@@ -89,7 +114,10 @@ def check(browser, base, diag):
             refresh(manual_percent=percent)
             manual(percent, watts)
         page.reload()
+        page.locator('.bottom [href="#systeme"]').click()
         page.get_by_label('Mode d’affichage').select_option('diagnostic')
+        expect(calc).to_be_visible()
+        page.locator('.bottom [href="#pilotage"]').click()
         manual(100, 3200)
         refresh(max_power_w=4800, manual_percent=75)
         manual(75, 3600)

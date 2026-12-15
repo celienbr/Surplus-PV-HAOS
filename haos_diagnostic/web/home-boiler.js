@@ -395,6 +395,12 @@
     segment.clientWidth >= segment.firstChild.getBoundingClientRect().width + 8);
   const resize = new ResizeObserver(entries => entries.forEach(({target}) => fits(target)));
 
+  function solarShare(self, covered) {
+    const ratio = el('pv-home-ratio');
+    if (ratio) ratio.textContent = valid(self) && covered > 0 && self <= covered ?
+      Math.round(100 * self / covered) + ' % autoconsommés sur la part ventilée' : '';
+  }
+
   function draw(bar, legend, parts, denominator) {
     for (const segment of bar.children) resize.unobserve(segment);
     bar.replaceChildren();
@@ -417,7 +423,12 @@
         const detail = document.createElement('span'); detail.className = 'diagnostic-only';
         detail.textContent = comment; item.append(detail);
       }
-      item.append(document.createTextNode(' : ' + kwh(value)));
+      const amount = document.createElement('b');
+      const separator = document.createElement('span');
+      separator.className = 'legend-separator';
+      separator.textContent = ' : ';
+      amount.textContent = kwh(value);
+      item.append(separator, amount);
       legend.append(item);
     }
   }
@@ -516,6 +527,7 @@
       ...((byIndex || validSite || allocation?.boiler_only_export) && valid(solar) ? [] : [['pv','Vers le boiler',null]]), ['pv-local','Autoconsommation non attribuée',self],
       ['pv-grid','Injection réseau',exported]
     ];
+    solarShare(self, valid(self) && valid(exported) ? self + exported : null);
     draw(el('pv-home-bar'), el('pv-home-legend'), parts, valid(self) && valid(exported) ? self + exported : null);
     if (el('pv-home-self')) el('pv-home-self').textContent =
       valid(self) ? 'Autoconsommation sur la période affichée : ' + kwh(self) : '';
@@ -626,6 +638,7 @@
       barTotal = valid(total) ? total : null;
       partsPV = [['unknown','Production PV non ventilée',barTotal]];
     }
+    solarShare(autoconsumed, barTotal);
     draw(el('pv-home-bar'),el('pv-home-legend'),partsPV,barTotal);
     if (el('pv-home-self')) el('pv-home-self').textContent =
       valid(autoconsumed) ? 'Autoconsommation : ' + kwh(autoconsumed) : '';
@@ -664,6 +677,12 @@
     if (stamp) stamp.textContent = message;
     if (pvDay) pvDay.textContent = message || 'Aujourd’hui · cumul en cours';
     render(message ? {...data, archive_message:message} : data);
+    const dateText = el('energy-date-text');
+    if (dateText && today) {
+      const day = new Date((selected || today) + 'T12:00:00Z');
+      dateText.textContent = (selected ? '' : 'Aujourd’hui, ') + day.toLocaleDateString('fr-CH',
+        {timeZone:'Europe/Zurich',day:'numeric',month:'long',...(selected ? {year:'numeric'} : {})});
+    }
     if (dayInput) {
       dayInput.value = selected || today;
       dayInput.max = today;

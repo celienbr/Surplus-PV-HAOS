@@ -100,6 +100,7 @@ def check(browser, width):
             for path in ('home-summary.js', 'dashboard.js', 'boiler.html?embed=1'):
                 assert (path, 200) in responses, path
 
+            page.locator('.bottom [href="#systeme"]').click()
             page.locator('#card-grid > summary').click()
             comment = page.locator('#card-grid').get_by_text('Communication confirmée si Pi OU Po', exact=False)
             for mode in ('diagnostic', 'normal'):
@@ -113,11 +114,18 @@ def check(browser, width):
                 expect(action).to_be_visible()
                 expect(action).to_contain_text('A003 : Température boiler — défaut')
                 expect(page.locator('#application-health-state')).to_contain_text('ALARME')
-                for note in (page.locator('#application-health-mode'), frame.locator('#boiler-brief'), comment):
+                for note in (page.locator('#application-health-mode'), comment):
                     if mode == 'diagnostic':
                         expect(note).to_be_visible()
                     else:
                         expect(note).to_be_hidden()
+
+                page.locator('.bottom [href="#pilotage"]').click()
+                if mode == 'diagnostic':
+                    expect(frame.locator('#boiler-brief')).to_be_visible()
+                else:
+                    expect(frame.locator('#boiler-brief')).to_be_hidden()
+                page.locator('.bottom [href="#systeme"]').click()
 
             stage = 'stale'
             refresh()

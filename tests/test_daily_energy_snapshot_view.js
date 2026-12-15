@@ -94,7 +94,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   assert.equal(el('pv-home-bar').children.length,1);
   assert.equal(el('pv-home-bar').children[0].className,'ce-segment ce-unknown');
   assert.equal(el('pv-home-bar').children[0].style.width,'100%');
-  assert.equal(el('pv-home-legend').children[0].children.at(-1).textContent,' : 2,2 kWh');
+  assert.equal(el('pv-home-legend').children[0].children.at(-1).textContent,'2,2 kWh');
   live = {...live,energy_snapshot_error:true,energy_snapshot:null};
   await refresh();
   assert.match(total.textContent,/2,2 kWh/);
@@ -134,11 +134,22 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   await refresh();
   assert.match(el('pv-home-total').textContent,/0 Wh/);
   assert.equal(el('pv-home-bar').children.length,0);
-  assert.equal(el('pv-home-legend').children[0].children.at(-1).textContent,' : 0 Wh');
+  assert.equal(el('pv-home-legend').children[0].children.at(-1).textContent,'0 Wh');
   live = {...live, production_kwh:null}; await refresh();
   assert.equal(total.textContent,'—');
   assert.equal(el('pv-home-bar').children.length,0);
-  assert.equal(el('pv-home-legend').children[0].children.at(-1).textContent,' : —');
+  assert.equal(el('pv-home-legend').children[0].children.at(-1).textContent,'—');
   assert.equal(el('energy-day').value,'2026-12-04');
+  // Freeze and revisit: the independent 14 Wh must remain outside the site bar.
+  const frozen = {day:'2026-12-04', captured_at:'2026-12-04T13:00:00+00:00', data:{
+    production_kwh:1.1, counter_pv:{seconds:300,production_kwh:1.1,export_kwh:.4,through:'2026-12-04T12:45:00Z'},
+    boiler_total:{kwh:6.7,seconds:10000,source_seconds:{estimated:10000}},
+    boiler_attribution:{seconds:540,total_kwh:.014,boiler_kwh:.014,grid_kwh:0,unknown_kwh:0,other_kwh:.03,export_kwh:.018,through:'2026-12-04T12:41:35Z'}}};
+  live = {local_day:'2026-12-04',energy_snapshot:frozen}; await refresh();
+  const separate=el('pv-boiler-separate');
+  assert.equal(separate.hidden,false); assert.match(separate.textContent,/hors de la barre.*14 Wh.*9 min/);
+  el('energy-prev').handlers.click(); await tick();
+  el('energy-today').handlers.click();
+  assert.equal(separate.hidden,false); assert.match(separate.textContent,/hors de la barre.*14 Wh.*9 min/);
   console.log('Daily display snapshots and archive navigation: OK');
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -1,3 +1,10 @@
+# 1.1.0 — Énergie, Maison, Courbes et Système
+
+- Navigation mobile à quatre onglets, thème sombre ardoise et bleu glacier, thème clair et choix automatique.
+- Bilan solaire et confort du jour sélectionné regroupés. Flux instantanés distincts, import jaune et injection verte avec libellés.
+- Commandes du boiler et lave-linge dans Maison. Apparence, entrées et diagnostic dans Système. Historique et exports dans Courbes.
+- Aucun changement de régulation, d’accès, de stockage ou de configuration.
+
 # 1.0.0-alpha.80 — Périmètre du bargraphe photovoltaïque (#115)
 
 - Indiquer l’énergie réellement représentée par la barre fondée sur les index réseau, en distinguant l’heure de couverture de celle du compteur Solarman. Ne pas soustraire des totaux de périodes différentes.

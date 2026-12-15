@@ -220,7 +220,11 @@ function renderApplicationHealth(p){
  const important=rows.filter(row=>row.state==='DEFAUT'||row.state==='NON_VERIFIABLE');
  text('application-action',important.map(row=>row.id+' : '+row.name+(row.state==='DEFAUT'?' — défaut':' — à vérifier')).join(' · '));
  const globalBadge=$('application-health-state'), healthPanel=$('application-health');
- if(globalBadge)globalBadge.dataset.state=health.state||'NON_VERIFIABLE';
+ if(globalBadge){
+  globalBadge.dataset.state=health.state||'NON_VERIFIABLE';
+  text('system-state',globalBadge.textContent);
+  if($('system-state'))$('system-state').dataset.state=globalBadge.dataset.state;
+ }
  if(healthPanel)healthPanel.dataset.state=health.state||'NON_VERIFIABLE';
  text('application-health-mode',p.output_control?.dac_recovery?.pending ?
   'Récupération automatique du DAC à 0 mA · chauffe suspendue.' :
@@ -384,19 +388,61 @@ window.addEventListener('surplus-view-change',()=>{
  if(resizeBoilerFrame)requestAnimationFrame(resizeBoilerFrame);
 });
 
+// Share one document, one set of forms and one polling cycle across all four views.
+const pages = [...document.querySelectorAll('[data-page]')];
+const aliases = {
+ energie:'accueil', maison:'pilotage', courbes:'profil', preferences:'theme-slot',
+ 'pv-accueil-title':'accueil', 'pv-home-heading':'accueil', 'pilotage-heading':'pilotage',
+ 'detailled-pages':'pilotage', diagnostic:'systeme'
+};
+const boilerAnchors=new Set(['first-shower-card','first-shower-form','comfort-settings-form',
+ 'comfort-settings','manual-settings','boiler-auto-options','output-panel']);
+function revealBoiler(id){
+ const target=boilerFrame.contentDocument?.getElementById(id);
+ if(!target || $('pilotage').hidden)return;
+ for(let node=target;node;node=node.parentElement){
+  if(node.tagName==='DETAILS')node.open=true;
+ }
+ resizeBoilerFrame?.();
+ target.scrollIntoView({block:'start'});
+}
+boilerFrame.addEventListener('load',()=>{
+ const id=location.hash.slice(1);
+ if(boilerAnchors.has(id))revealBoiler(id);
+});
 function openLinkedDetails(){
  let id=location.hash.slice(1);
  try{id=decodeURIComponent(id);}catch(_error){id='';}
  if(!id)id=/\/entrees$/.test(location.pathname)?'entrees':/\/profil(?:\.html)?$/.test(location.pathname)?'profil':'accueil';
+ const target=$(Object.hasOwn(aliases,id)?aliases[id]:id);
+ const page=boilerAnchors.has(id) || target?.closest('#quick-boiler') ? $('pilotage') :
+  target?.closest('[data-page]') || $('accueil');
+ for(const panel of pages)panel.hidden=panel!==page;
+ // Keep one manual slider and its confirmation state across both views.
+ const home=page===$('accueil');
+ const slot=home?$('energy-boiler'):$('pilotage');
+ if($('quick-boiler').parentElement!==slot)slot.prepend($('quick-boiler'));
+ $('go-boiler').tabIndex=home?0:-1;
  for(const link of document.querySelectorAll('.bottom a')){
-  if(link.hash==='#'+id)link.setAttribute('aria-current','page');
+  if(link.hash==='#'+page.id)link.setAttribute('aria-current','page');
   else link.removeAttribute('aria-current');
  }
- const target=document.getElementById(id);
+ // Deep links never enable Diagnostic or change a device setting.
  if(target){
-  for(let node=target;node;node=node.parentElement){if(node.tagName==='DETAILS')node.open=true;}
-  if(location.hash)requestAnimationFrame(()=>target.scrollIntoView({block:'start'}));
+  for(let node=target;node;node=node.parentElement){
+   if(node.tagName==='DETAILS')node.open=true;
+  }
  }
+ requestAnimationFrame(()=>{
+  if(page.hidden)return;
+  if(page===$('profil'))window.dispatchEvent(new Event('resize'));
+  if(page===$('pilotage'))resizeBoilerFrame?.();
+  if(boilerAnchors.has(id))return revealBoiler(id);
+  if(target && target!==page && target.getClientRects().length)target.scrollIntoView({block:'start'});
+  else window.scrollTo(0,0);
+ });
 }
-window.addEventListener('hashchange',openLinkedDetails);openLinkedDetails();
-document.querySelector('#profil').addEventListener('toggle',()=>window.dispatchEvent(new Event('resize')));
+$('leave-diagnostic').onclick=()=>window.SurplusViewMode.set('normal');
+window.addEventListener('hashchange',openLinkedDetails);
+openLinkedDetails();
+$('profil').addEventListener('toggle',()=>window.dispatchEvent(new Event('resize')));

@@ -26,7 +26,9 @@
   const local=consistent?flow.value:null, exported=consistent?flow.export_w:null;
   const ratio=consistent&&pv>0?100*local/pv:null;
   const expiry=consistent?stamp(flow.valid_until):null;
-  return {pv,today,local,exported,ratio,expiry,
+  const imported=consistent && Number.isFinite(flow.grid_w) &&
+   Math.abs(Math.max(0,-flow.grid_w)-exported)<.05 ? Math.max(0,flow.grid_w) : null;
+  return {pv,today,local,exported,imported,ratio,expiry,
    note:pv===0?'Pas de production en cours.':ratio===null?'Répartition indisponible.':
     Math.round(ratio)+' % de la production utilisée sur place',
    allocation:local===null?'Aucune part par appareil vérifiée.':local===0?
@@ -36,7 +38,7 @@
   const m=view(data,now);
   for(const [id,value] of Object.entries({
    'pv':watts(m.pv),'today':m.today===null?'Indisponible':fmt(m.today,2)+' kWh',
-   'local':watts(m.local),'export':watts(m.exported),'share':m.note,
+   'local':watts(m.local),'export':watts(m.exported),'import':watts(m.imported),'share':m.note,
    'unallocated':watts(m.local),'allocation':m.allocation,
   })){const el=doc.getElementById('pv-accueil-'+id);if(el)el.textContent=value;}
   const row=doc.getElementById('pv-accueil-remainder');if(row)row.hidden=!(m.local>0);
@@ -57,6 +59,18 @@
     day.setAttribute('aria-pressed',String(!direct));
     live.setAttribute('aria-pressed',String(direct));
    };
+   const sky=el('daily-sky');
+   let start=null;
+   sky?.addEventListener('pointerdown',event=>{
+    start=event.isPrimary ? {x:event.clientX,y:event.clientY,id:event.pointerId} : null;
+   });
+   sky?.addEventListener('pointercancel',()=>{start=null;});
+   sky?.addEventListener('pointerup',event=>{
+    if(start?.id!==event.pointerId)return;
+    const dx=event.clientX-start.x,dy=event.clientY-start.y;
+    start=null;
+    if(Math.abs(dx)>Math.max(50,2*Math.abs(dy)))el(dx>0?'energy-prev':'energy-next').click();
+   });
    day.addEventListener('click',()=>show(false));
    live.addEventListener('click',()=>show(true));
   }

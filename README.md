@@ -1,5 +1,22 @@
 # Surplus PV — Canal de distribution Home Assistant OS
 
+## 1.1.0 • Interface mobile
+
+Surplus PV reste une application expérimentale pour Home Assistant OS sur **ARM64**. La version 1.1.0 réorganise les écrans sans modifier la régulation, les protections, les droits ni les réglages de la version 1.0.0-alpha.80.
+
+- **Énergie** regroupe le bilan solaire et le confort à la date sélectionnée. « Maintenant » garde les flux instantanés séparés. L’import est indiqué en jaune et l’injection en vert, avec des libellés et le signe du réseau sur les courbes.
+- **Maison** donne accès au boiler, à Première douche, au confort du soir et au lave-linge si configuré. La carte du lave-linge reste en lecture seule.
+- **Courbes** réunit historique, prévisions, archives et téléchargements CSV.
+- **Système** regroupe les entrées, l’état de l’application et les préférences. Choisir le thème clair, sombre ardoise ou automatique. Activer Diagnostic pour les détails et les journaux.
+
+**Mise à jour depuis ce dépôt** — Faire une sauvegarde de l’application et de ses données. Une fois la version 1.1.0 proposée par Supervisor, utiliser « Mettre à jour » sur l’application existante. Conserver la configuration. Vérifier ensuite la version et les alertes dans Système. En cas de régression, restaurer la sauvegarde de la version précédente. Le ZIP accompagne le code source. La mise à jour habituelle passe par ce dépôt.
+
+[Guide de l’application](haos_diagnostic/DOCS.md) · [Historique des versions](haos_diagnostic/CHANGELOG.md)
+
+Les essais sur doubles et sous émulation ARM64 ne constituent pas une validation sur installation physique.
+
+## Notes des versions antérieures
+
 **Alpha.54 — télémétrie sortante optionnelle (expérimentale, ARM64).** Aucun changement de réglage de chauffe ou de protection. Les diagnostics peuvent être envoyés au dépôt privé de télémétrie prévu pour ce projet, sans port entrant ni jeton Home Assistant. Tout envoi est désactivé par défaut. Les autres installations doivent garder l’export désactivé. Sauvegarder Surplus PV avant la mise à jour et laisser l’export désactivé pendant le premier essai. Vérification cloud, pas de recette sur l’installation réelle.
 
 
