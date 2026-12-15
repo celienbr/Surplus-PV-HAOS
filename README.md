@@ -1,5 +1,19 @@
 # Surplus PV — Canal de distribution Home Assistant OS
 
+## 1.1.2 • Affichage réseau et pictogrammes
+
+Surplus PV reste expérimental sur Home Assistant OS **ARM64**. La configuration et les protections de 1.1.1 sont conservées.
+
+- **Énergie** — Import et injection réseau sont affichés à partir des mesures gPlugK qualifiées, même sans production PV disponible. Un canal non vérifiable reste indisponible.
+- **Maison** — Une consigne manuelle acceptée et un acquittement DAC récent sont indiqués séparément. La chauffe physique reste non vérifiée. Les défauts et refus restent visibles.
+- **Ergonomie** — Les pictogrammes des entrées sont rétablis, les soleils sont jaunes et le boiler représente l’eau chauffée, en clair et sombre.
+
+**Mise à jour** — Sauvegarder l’application et ses données. Lorsque Supervisor propose 1.1.2, utiliser « Mettre à jour » sur l’application existante. Conserver la configuration et vérifier la version et les alertes dans Système. En cas de régression, restaurer la sauvegarde de 1.1.1. La mise à jour habituelle passe par ce dépôt ; le ZIP joint permet de vérifier les sources.
+
+[Guide de l’application](haos_diagnostic/DOCS.md) · [Historique](haos_diagnostic/CHANGELOG.md)
+
+Les essais sur doubles et en émulation ARM64 ne constituent pas une validation sur installation physique.
+
 ## 1.1.1 • Parcours mobiles
 
 Cette version conserve la configuration de 1.1.0, les droits et les protections. Surplus PV reste expérimental sur Home Assistant OS **ARM64**.

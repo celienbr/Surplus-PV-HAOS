@@ -624,7 +624,7 @@ body:has(dialog[open]){overflow:hidden}
 #systeme #page-inputs{display:block}
 #systeme .card{box-shadow:none;border:none;background:none;border-radius:0;margin:0;padding:0}
 #systeme .card summary{background:none;display:flex;align-items:center;justify-content:space-between;padding:10px 0;min-height:72px}
-#systeme .card summary .leading,#systeme .card summary .card-sub,#systeme .card summary .card-meta,#systeme .card summary .tag:not(.bad,.warn){display:none}
+#systeme .card summary .card-sub,#systeme .card summary .card-meta,#systeme .card summary .tag:not(.bad,.warn){display:none}
 #systeme .card-body{display:block;min-width:0}
 #systeme .card .card-title{font-size:16px;font-weight:400}
 #systeme .card .at-glance{font-size:16px;font-weight:bold;color:var(--ink);margin:0}
@@ -838,3 +838,16 @@ html.embedded[data-view-mode=diagnostic] [data-form=output-panel] #output-panel 
 }
 #graph-panel .chart-band-titles span{background:var(--chart-bg)}
 #graph-panel .chart-frame canvas{background-color:var(--chart-bg)}
+
+
+/* Navi pictograms. Keep the original source drawings and compact rows.
+   Yellow fills with darker golden outlines remain legible on pale surfaces. */
+:root{--sun-outline:#866200;--sun-fill:#ffcc32;--boiler-steam:#a9550b}
+:root[data-theme="dark"]{--sun-outline:#ffda63;--boiler-steam:#ffc45a}
+.bottom [aria-current] .glyph{--sun-outline:#6c4f00}
+.glyph .sun-stroke,.b3-icon .sun-stroke{stroke:var(--sun-outline)}
+.glyph .sun-disc,.b3-icon .sun-disc{stroke:var(--sun-outline);fill:var(--sun-fill)}
+.boiler-water .steam{stroke:var(--boiler-steam)}
+#systeme #page-inputs .leading{display:grid;place-items:center;flex:0 0 35px;width:35px}
+#systeme #page-inputs .leading svg{width:35px;height:35px}
+.balance-diag-sources .source-icon,.balance-diag-sources .source-icon svg{width:24px;height:24px;vertical-align:middle}

@@ -50,7 +50,15 @@ function renderFineSettings(options,status){
   (trace.new_meter_sample?' · nouvelle correction possible':' · rapport inchangé, correction en attente'):
   'Horodatage de mesure compteur indisponible.');
 }
-function render(p){
+let gridExpiry=null;
+function renderGrid(status){
+ clearTimeout(gridExpiry);
+ const expiry=window.SurplusHomeSummary?.renderGrid(document,status);
+ if(Number.isFinite(expiry))gridExpiry=setTimeout(()=>renderGrid(status),
+  Math.max(10,expiry-Date.now()+10));
+}
+function render(p,requestStarted){
+ renderGrid(p);
  text("application-version", typeof p.version === "string" && p.version.trim() ? "Version " + p.version : "Version indisponible");
  currentData=p; renderTiles(p);
  renderApplicationHealth(p);
@@ -58,7 +66,7 @@ function render(p){
  renderRampSettings(o);
  renderFineSettings(o,p);
  const output=p.output_control||{};
- window.SurplusHomeBoiler?.render(output,p);
+ window.SurplusHomeBoiler?.render(output,p,requestStarted);
  text('home-boiler-mode',output.startup_pending?'Reprise en attente':({AUTO:'ARRÊT',AUTO_REEL:'AUTO',MANUEL_REEL:'MANUEL'})[output.mode]||'Non confirmé');
  text('home-boiler-comfort',isnum(o.weather_min_c)&&o.comfort_time?'Confort '+celsius(o.weather_min_c)+' à '+o.comfort_time:'Confort non confirmé');
  const measuredAt=Date.parse(output.temperature_at||'');
@@ -292,10 +300,11 @@ function renderComfort(plan,options={}){
 let updating=false;
 async function update(){
  if(updating)return;updating=true;
+ const requestStarted=performance.now();
  try{const response=await fetch("./api/status",{cache:"no-store",signal:AbortSignal.timeout(12000)});
- if(!response.ok)throw Error('HTTP '+response.status);render(await response.json());
+ if(!response.ok)throw Error('HTTP '+response.status);render(await response.json(),requestStarted);
  document.body.classList.remove('disconnected');
- }catch(error){document.body.classList.add('disconnected');renderTiles({});text("tile-temp","—");text('application-version','Version non vérifiable · hors connexion');text('poll-text','Connexion perdue · valeurs précédentes périmées');
+ }catch(error){document.body.classList.add('disconnected');renderTiles({});renderGrid({});text("tile-temp","—");text('application-version','Version non vérifiable · hors connexion');text('poll-text','Connexion perdue · valeurs précédentes périmées');
  renderApplicationHealth({application_health:{state:'NON_VERIFIABLE',alarms:(currentData?.application_health?.alarms||[]).map(a=>({...a,state:'NON_VERIFIABLE'}))}});
  text('application-health-mode','Connexion perdue · état actuel non confirmé.');
  window.SurplusHomeBoiler?.offline();text('home-boiler-mode','État inconnu · connexion perdue');
