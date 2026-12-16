@@ -122,8 +122,10 @@
     start=null;
     if(Math.abs(dx)>Math.max(50,2*Math.abs(dy)))el(dx>0?'energy-prev':'energy-next').click();
    });
-   day.addEventListener('click',()=>show(false));
-   live.addEventListener('click',()=>show(true));
+   const remember=direct=>{show(direct);try{sessionStorage.setItem('spv130-home',direct?'live':'day');}catch(_){}};
+   try{if(sessionStorage.getItem('spv130-home')==='day')show(false);}catch(_){}
+   day.addEventListener('click',()=>remember(false));
+   live.addEventListener('click',()=>remember(true));
   }
  }
 })(typeof window==='undefined'?null:window);

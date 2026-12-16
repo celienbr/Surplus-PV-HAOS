@@ -1,3 +1,9 @@
+# 1.1.4 — Jauge et vues par défaut
+
+- Accueil ouvre Maintenant. La jauge de demande instantanée est également visible dans Par jour et Maison, avec un dégradé réparti sur toute l’échelle.
+- Courbes ouvre en mode Empilées et inclut la température du boiler. Les choix explicites restent conservés dans l’onglet pendant la session.
+- Régulation, configuration, protections et bilans inchangés.
+
 # 1.1.3 — Historique manuel et bilans énergétiques
 
 - Accueil : jauge de la demande instantanée du boiler sur 0–6 kW ; indication indisponible en absence de donnée valide.

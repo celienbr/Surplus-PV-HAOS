@@ -1,5 +1,13 @@
 # Surplus PV — Canal de distribution Home Assistant OS
 
+## 1.1.4 • Jauge et vues par défaut
+
+L’accueil ouvre sur Maintenant. La jauge de demande instantanée reste visible dans Par jour et Maison. Les courbes s’ouvrent empilées avec la température du boiler. Les choix de vue restent conservés dans l’onglet pendant sa session.
+
+**Mise à jour** — Sauvegarder l’application et ses données avant de choisir « Mettre à jour » dans Home Assistant. En cas de régression, restaurer la sauvegarde précédente. Les essais sur doubles ne constituent pas une validation sur installation physique.
+
+[Guide de l’application](haos_diagnostic/DOCS.md) · [Historique](haos_diagnostic/CHANGELOG.md)
+
 ## 1.1.3 • Courbe manuelle et demande du boiler
 
 Surplus PV reste expérimental sur Home Assistant OS ARM64.
