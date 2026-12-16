@@ -523,6 +523,10 @@ function openLinkedDetails(){
  if($('quick-boiler').parentElement!==slot){
   if(page.id==='accueil')slot.append($('quick-boiler'));else $('mode-error').before($('quick-boiler'));
  }
+ const gauge=$('boiler-live-gauge');
+ if(gauge && gauge.parentElement!==slot) {
+  if(page.id==='accueil')slot.append(gauge);else $('mode-error').before(gauge);
+ }
  for(const a of document.querySelectorAll('.bottom a')){
   if(a.hash==='#'+page.id)a.setAttribute('aria-current','page');
   else a.removeAttribute('aria-current');

@@ -153,7 +153,17 @@
  // Keep the default view readable; the remaining series stay selectable.
  const compact={grid:'Réseau',pv_actual:'PV mesuré',requested:'Demande boiler',boiler_temp:'Eau',pv:'PV prévu',pac:'PAC estimée',surplus:'Surplus prévu',temperature:'Air prévu',virtual:'Chauffe virtuelle'};
  const seriesOrder=Object.keys(compact);
- const visible=new Set(['pv_actual','grid','requested','pv']);let layout='overlay',drawn=[],start=0,end=0,width=0,selectionTimes=[],plotHeight=320;
+ const visible=new Set(['pv_actual','grid','requested','pv','boiler_temp']);let layout='bands',drawn=[],start=0,end=0,width=0,selectionTimes=[],plotHeight=320;
+ // Only explicitly changed selections in this browser tab override the new defaults.
+ try {
+  const saved=JSON.parse(sessionStorage.getItem('spv130-chart')||'null');
+  if(saved && Array.isArray(saved.visible) && saved.visible.length &&
+     saved.visible.every(id=>definitions.some(s=>s.id===id)) && ['bands','overlay'].includes(saved.layout)) {
+   visible.clear();saved.visible.forEach(id=>visible.add(id));layout=saved.layout;
+  }
+ } catch(_){}
+ $('chart-layout').value=layout;
+ function rememberChart(){try{sessionStorage.setItem('spv130-chart',JSON.stringify({visible:[...visible],layout}));}catch(_){}}
  let legendSignature='',renderQueued=false,pendingCenter=true;
  function schedule(){if(renderQueued)return;renderQueued=true;requestAnimationFrame(()=>{renderQueued=false;draw();});}
  function context(can,w,h){const dpr=Math.min(devicePixelRatio||1,2);can.width=Math.round(w*dpr);can.height=Math.round(h*dpr);can.style.width=w+'px';can.style.height=h+'px';const ctx=can.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);return ctx;}
@@ -320,7 +330,7 @@
  function diagnosticText(text){const span=document.createElement('span');span.className='diagnostic-only';span.textContent=text;return span;}
  function renderLegend(all){const signature=all.map(s=>s.id).join();if(signature!==legendSignature){legendSignature=signature;$('chart-legend').replaceChildren();for(const s of all){const button=document.createElement('button');button.type='button';button.dataset.series=s.id;const sample=document.createElement('i');sample.style.setProperty('--series-color','var(--'+(s.color==='temperature'?'temp':s.color==='network'?'network':s.color==='solarActual'?'solar-actual':s.color)+'-chart)');sample.style.borderTopStyle=s.dash.length?'dashed':'solid';button.append(sample,document.createTextNode((compact[s.id]||s.label)+' ('+s.unit+')'),diagnosticText(' · '+s.kind));button.onclick=()=>{
   if(visible.has(s.id)&&visible.size===1)return;
-  visible.has(s.id)?visible.delete(s.id):visible.add(s.id);button.setAttribute('aria-pressed',String(visible.has(s.id)));selected=null;schedule();};$('chart-legend').append(button);}}$('chart-legend').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(visible.has(b.dataset.series))));}
+  visible.has(s.id)?visible.delete(s.id):visible.add(s.id);rememberChart();button.setAttribute('aria-pressed',String(visible.has(s.id)));selected=null;schedule();};$('chart-legend').append(button);}}$('chart-legend').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(visible.has(b.dataset.series))));}
  function renderTooltip(){
   const box=$('chart-tooltip');
 
@@ -348,7 +358,7 @@
  $('history-in').onclick=()=>setZoom(zoom*1.4);$('history-out').onclick=()=>setZoom(zoom/1.4);$('history-reset').onclick=()=>{zoom=1;selected=null;draw();viewport.scrollLeft=isLive&&range==='all'?Math.max(0,width/2-viewport.clientWidth/2):0;};
  $('chart-range').onchange=e=>{range=e.target.value;if(['future','all'].includes(range)&&!definitions.some(s=>s.source==='forecast'&&visible.has(s.id)))visible.add('pv');selected=null;zoom=1;pendingCenter=true;draw();};
  document.querySelectorAll('[data-history-hours]').forEach(b=>b.onclick=()=>{const select=$('chart-range');select.value=b.dataset.historyHours;select.dispatchEvent(new Event('change'));});
- $('chart-layout').onchange=e=>{const next=e.target.value;if(next===layout)return;const fraction=(viewport.scrollLeft+viewport.clientWidth/2)/Math.max(1,width);layout=next;draw();viewport.scrollLeft=fraction*width-viewport.clientWidth/2;};
+ $('chart-layout').onchange=e=>{const next=e.target.value;if(next===layout)return;const fraction=(viewport.scrollLeft+viewport.clientWidth/2)/Math.max(1,width);layout=next;rememberChart();draw();viewport.scrollLeft=fraction*width-viewport.clientWidth/2;};
  let gesture=null,tap=null,drag=null;
  viewport.style.cursor='grab';
  viewport.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&e.button===0)drag={x:e.clientX,scroll:viewport.scrollLeft,id:e.pointerId};});

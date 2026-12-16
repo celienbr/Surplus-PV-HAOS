@@ -20,9 +20,9 @@
  <path fill="#ffcc32" d="M297 124h7v6h-7z"/>
 </symbol></defs></svg>
 <section id="accueil" data-page class="pv-accueil" aria-label="Énergie">
- <div class="pv-view-tabs" role="group" aria-label="Période du bilan PV"><button type="button" id="pv-view-day" aria-pressed="true">Par jour</button><button type="button" id="pv-view-live" aria-pressed="false">Maintenant</button></div>
+ <div class="pv-view-tabs" role="group" aria-label="Période du bilan PV"><button type="button" id="pv-view-day" aria-pressed="false">Par jour</button><button type="button" id="pv-view-live" aria-pressed="true">Maintenant</button></div>
 
- <div id="pv-view-live-content" hidden>
+ <div id="pv-view-live-content">
   <div id="live-clock" class="hint"></div>
   <div class="sky"><svg aria-hidden="true"><use href="#skyline"/></svg>
    Production actuelle<strong id="pv-accueil-pv">—</strong>
@@ -38,7 +38,7 @@
    <p class="diagnostic-only">Solarman et gPlugK · Flux du site sans attribution par appareil. Un canal réseau périmé reste indisponible.</p>
   </section>
  </div>
- <div id="pv-view-day-content">
+ <div id="pv-view-day-content" hidden>
   <nav class="energy-snapshot-nav" aria-label="Bilans d’énergie par jour"><button type="button" id="energy-prev" disabled aria-label="Jour précédent">‹</button><label id="energy-date"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v16H4zM8 3v4m8-4v4M4 10h16"/></svg><span id="energy-date-text">Jour</span><input aria-label="Jour" id="energy-day" type="date" disabled></label><button type="button" id="energy-next" disabled aria-label="Jour suivant">›</button><button type="button" id="energy-today" aria-label="Aujourd’hui" disabled><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M10 14h4v3h-4z"/></svg></button></nav>
   <div class="sky" id="daily-sky"><svg aria-hidden="true"><use href="#skyline"/></svg>
    Production solaire<strong id="pv-home-total">—</strong>
@@ -61,7 +61,7 @@
   <section class="comfort-energy" aria-label="Énergie de confort"><div class="comfort-energy-title"><strong>Confort</strong><span id="freeze-time" class="hint"></span></div><div class="comfort-energy-summary"><div><strong id="ce-remaining">—</strong> <span id="ce-remaining-label">à fournir</span></div><div class="metric">Fournis / objectif <b><span id="ce-provided">—</span> / <span id="ce-reference">—</span></b></div><div class="diagnostic-only" id="ce-provided-label"></div></div><p id="ce-status-normal" class="energy-coverage-status energy-normal-only" role="status"></p><p id="ce-status" class="energy-coverage-status diagnostic-only" role="status"></p><p id="ce-status-detail" class="energy-coverage-status diagnostic-only"></p><div id="ce-bar" class="comfort-energy-bar" aria-label="Énergie estimée en kWh"></div><div id="ce-legend" class="comfort-energy-legend"></div><div id="origin-day" class="hint diagnostic-only"></div><button id="copy-day" class="plain diagnostic-only">Copier le bilan figé</button><span id="day-copy-message" role="status"></span><p id="ce-note" class="diagnostic-only">Chargement des estimations…</p></section>
  </div>
  <section class="panel" id="energy-boiler"><a class="tile" href="#pilotage" id="go-boiler"><i data-glyph="boiler"></i><span><b>Boiler · <span id="tile-temp">—</span></b><small><span id="home-boiler-mode">—</span></small></span></a>
-<div id="boiler-live-gauge" hidden><div class="boiler-gauge-heading"><span>Demande</span><strong id="boiler-live-value">Indisponible</strong></div><div id="boiler-live-track" class="boiler-live-track" role="meter" aria-label="Puissance demandée au boiler" aria-valuemin="0" aria-valuemax="6000" aria-valuetext="Indisponible"><span id="boiler-live-fill"></span><i id="boiler-live-pointer"></i></div><div class="boiler-gauge-scale"><span>0</span><span>3</span><span>6 kW</span></div></div><span id="home-boiler-comfort" class="diagnostic-only"></span></section>
+<div id="boiler-live-gauge"><div class="boiler-gauge-heading"><span>Maintenant · Demande actuelle</span><strong id="boiler-live-value">Indisponible</strong></div><div id="boiler-live-track" class="boiler-live-track" role="meter" aria-label="Puissance demandée au boiler" aria-valuemin="0" aria-valuemax="6000" aria-valuetext="Indisponible"><span id="boiler-live-fill"></span><i id="boiler-live-pointer"></i></div><div class="boiler-gauge-scale"><span>0</span><span>3</span><span>6 kW</span></div></div><span id="home-boiler-comfort" class="diagnostic-only"></span></section>
  <a id="explore" class="jump" href="#profil"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18l7-7 4 4 9-10M2 12l7-7 4 4 4-4"/></svg> Explorer les courbes</a>
 </section>
 <section id="pilotage" data-page hidden aria-label="Maison">
@@ -150,7 +150,7 @@
 <div class="choices" data-select="chart-layout"></div>
 <div class="text-actions"><button id="history-prev">− 1 jour</button><button id="history-now">Maintenant</button><button id="history-next">+ 1 jour</button></div>
 <a class="plain" href="#values">Tableau accessible</a>
-<div hidden><select id="chart-layout"><option value="overlay" selected>Superposées</option><option value="bands">Empilées</option></select>
+<div hidden><select id="chart-layout"><option value="overlay">Superposées</option><option value="bands" selected>Empilées</option></select>
 <select id="chart-range"><option value="6h">6 h d’historique</option><option value="24h" selected>24 h d’historique</option><option value="48h">48 h d’historique</option><option value="all">48 h passées + 48 h futures</option><option value="future">48 h de prévisions</option></select><button id="forecast-view-live">Prévision actuelle</button></div>
 <p class="diagnostic-only muted">Pincez avec deux doigts pour zoomer, glissez horizontalement pour vous déplacer, ou utilisez les boutons + et −. En vue empilée, chaque courbe dispose de sa propre échelle. Le curseur indique l’heure de chaque relevé. Réseau : + achat / − injection. Mesures, prévisions et estimations restent identifiées séparément.</p>
 <p id="history-status" class="muted" role="status"></p><p id="history-count" class="muted diagnostic-only"></p><p id="history-grid-diagnostic" class="muted diagnostic-only"></p><p id="source-note" class="muted diagnostic-only"></p>

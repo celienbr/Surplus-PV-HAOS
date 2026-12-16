@@ -86,8 +86,6 @@
   function renderLiveGauge(output, status) {
     const gauge=document.getElementById('boiler-live-gauge'), track=document.getElementById('boiler-live-track');
     if(!gauge || !track)return;
-    const live=document.getElementById('pv-view-live');
-    gauge.hidden=live?.getAttribute('aria-pressed')!=='true';
     let n=null;
     const at=Date.parse(status.updated_at), age=Date.now()-at;
     const fresh=Number.isFinite(at) && age>=-2000 && age<=45000;
@@ -107,8 +105,6 @@
     track.setAttribute('aria-valuetext',text);
     if(n===null)track.removeAttribute('aria-valuenow');else track.setAttribute('aria-valuenow',String(Math.round(n)));
   }
-  document.getElementById('pv-view-live')?.addEventListener('click',()=>queueMicrotask(()=>{if(latest)renderLiveGauge(latest.output,latest.status)}));
-  document.getElementById('pv-view-day')?.addEventListener('click',()=>{const g=document.getElementById('boiler-live-gauge');if(g)g.hidden=true});
   function render(output = {}, status = {}, requestStarted) {
     renderLiveGauge(output,status);
     latest = {output,status};

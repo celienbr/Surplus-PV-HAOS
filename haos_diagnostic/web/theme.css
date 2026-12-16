@@ -571,7 +571,7 @@ body:has(dialog[open]){overflow:hidden}
 #freeze-time:not(:empty)::before{content:'▣  '}
 #origin-day{margin-top:4px}
 #accueil #energy-boiler{padding:12px}
-#accueil:has(#pv-view-day-content:not([hidden]) #energy-today:enabled) #energy-boiler{display:none}
+
 .tile,#diagnostic-switch,#accueil #go-boiler{
  display:flex;align-items:center;gap:16px;padding:8px 0;min-height:72px;width:100%;text-decoration:none;color:var(--ink);background:none;border:0;text-align:left;border-radius:12px
 }
@@ -853,4 +853,4 @@ html.embedded[data-view-mode=diagnostic] [data-form=output-panel] #output-panel 
 #systeme #page-inputs .leading svg{width:35px;height:35px}
 .balance-diag-sources .source-icon,.balance-diag-sources .source-icon svg{width:24px;height:24px;vertical-align:middle}
 
-.boiler-gauge-heading,.boiler-gauge-scale{display:flex;justify-content:space-between}.boiler-live-track{height:8px;border-radius:8px;background:var(--border-ui);position:relative;margin:10px 5px 4px}.boiler-live-track span{display:block;height:100%;width:var(--level,0%);background:linear-gradient(90deg,#ffd447,#ff9b32,#dd4634);border-radius:8px}.boiler-live-track i{position:absolute;left:var(--level,0%);top:50%;width:14px;height:14px;border-radius:50%;background:#fff;border:2px solid #303b46;transform:translate(-50%,-50%)}.boiler-live-track[data-unknown="true"] i{display:none}.boiler-gauge-scale{font-size:12px}
+.boiler-gauge-heading,.boiler-gauge-scale{display:flex;justify-content:space-between}.boiler-live-track{height:8px;border-radius:8px;background:var(--border-ui);position:relative;margin:10px 5px 4px}.boiler-live-track span{display:block;height:100%;width:100%;background:linear-gradient(90deg,#ffd447,#ff9b32,#dd4634);clip-path:inset(0 calc(100% - var(--level,0%)) 0 0);border-radius:8px}.boiler-live-track i{position:absolute;left:var(--level,0%);top:50%;width:14px;height:14px;border-radius:50%;background:#fff;border:2px solid #303b46;transform:translate(-50%,-50%)}.boiler-live-track[data-unknown="true"] i{display:none}.boiler-gauge-scale{font-size:12px}
