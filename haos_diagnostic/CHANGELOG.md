@@ -1,3 +1,9 @@
+# 1.1.5 — Diagnostic du bilan boiler
+
+- Le diagnostic des intervalles distingue les relevés, leur provenance et la convention comptable PV absente ou périmée.
+- Les intervalles acceptés par convention sont comptés comme acceptés ; les relevés du diagnostic restent associés à leur tentative, y compris en cas de concurrence.
+- Le calcul d’énergie et les bilans figés sont inchangés. Les origines non établies restent non attribuées.
+
 # 1.1.4 — Jauge et vues par défaut
 
 - Accueil ouvre Maintenant. La jauge de demande instantanée est également visible dans Par jour et Maison, avec un dégradé réparti sur toute l’échelle.

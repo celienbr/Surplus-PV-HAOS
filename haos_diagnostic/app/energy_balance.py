@@ -6,7 +6,7 @@ import json
 from math import isfinite
 import sqlite3
 from collections import Counter, deque
-from threading import Lock
+from threading import Lock, local
 
 from .comfort_energy import ZONE, MAX_GAP
 from .energy_differential import PassiveDifferentialDiagnostic
@@ -18,6 +18,7 @@ from .pv_actual import SYNC_SECONDS
 # The live PV self-consumption display and all control gates retain 15 s.
 BALANCE_SYNC_SECONDS = 30
 CONVENTIONAL_ZERO = "_pv_missing_zero"
+_USE_LOCAL_CONTEXT = object()
 
 # No additional watt tolerance: preserve the three balance identities exactly.
 # Use the existing gPlugK and PV quality gates before comparing powers.
@@ -230,6 +231,7 @@ class DailyEnergyBalance:
         self._diagnostic_last_rejection = None
         self._diagnostic_last_accepted = None
         self._diagnostic_last_inconsistent = None
+        self._diagnostic_context = local()
         self._differential = PassiveDifferentialDiagnostic()
         self._grid_events = deque(maxlen=16)
         self._pv_events = deque(maxlen=12)
@@ -259,28 +261,47 @@ class DailyEnergyBalance:
             event = self._diagnostic_last_event or {}
             return event.get('reason'), event.get('at')
 
-    def reject(self, reason, *, at=None):
+    def reject(self, reason, *, at=None, inputs=_USE_LOCAL_CONTEXT, interval=None):
+        # Diagnostics must never interrupt accounting or influence regulation.
+        try:
+            self._record_diagnostic(reason, at=at, inputs=inputs, interval=interval)
+        except Exception:
+            pass
+
+    def _record_diagnostic(self, reason, *, at, inputs, interval):
+        if inputs is _USE_LOCAL_CONTEXT:
+            inputs = getattr(self._diagnostic_context, 'inputs', None)
         with self._diagnostic_lock:
             self._diagnostic_counts[reason] = min(1000000, self._diagnostic_counts[reason] + 1)
-            checked_at = at.isoformat() if at is not None else (self._diagnostic_inputs or {}).get('checked_at')
-            event = {'reason': reason, 'at': checked_at}
+            checked_at = at.isoformat() if at is not None else (inputs or {}).get('checked_at')
+            event = {'reason': reason, 'at': checked_at,
+                     'interval': deepcopy(interval), 'inputs': deepcopy(inputs)}
             self._diagnostic_last_event = event
-            if reason == 'INTERVAL_ACCEPTED':
+            if reason in ('INTERVAL_ACCEPTED', 'PV_CONVENTION_INTERVAL_ACCEPTED'):
                 self._diagnostic_last_accepted = event
             else:
                 self._diagnostic_last_rejection = event
             if reason == 'BALANCE_INCONSISTENT':
                 # Retain the last *rejected* operands when subsequent attempts
                 # fail a different gate; no measurements or secrets are stored.
-                powers = (self._diagnostic_inputs or {}).get('powers')
+                powers = (inputs or {}).get('powers')
                 self._diagnostic_last_inconsistent = {
                     'checked_at': checked_at,
                     'powers': deepcopy(powers) if powers is not None else None,
                 }
 
     def observe_inputs(self, pv, grid, meter, command, dac_reason, now,
-                       *, sync_limit_seconds=SYNC_SECONDS):
+                       *, sync_limit_seconds=SYNC_SECONDS, pv_convention=False):
         """Record the sources of one attempted balance, without changing gates."""
+        self._diagnostic_context.inputs = None
+        try:
+            return self._observe_inputs(pv, grid, meter, command, dac_reason, now,
+                                        sync_limit_seconds=sync_limit_seconds, pv_convention=pv_convention)
+        except Exception:
+            return None
+
+    def _observe_inputs(self, pv, grid, meter, command, dac_reason, now,
+                        *, sync_limit_seconds, pv_convention):
         sensors = grid.get('sensors') or {}
         pi, po = sensors.get('pi') or {}, sensors.get('po') or {}
         boiler = (diagnostic_report(meter.get('status', 'UNKNOWN'), meter.get('at'), now)
@@ -292,6 +313,7 @@ class DailyEnergyBalance:
             boiler['reason'] = dac_reason
         snapshot = {
             'checked_at': now.isoformat(), 'sync_tolerance_seconds': sync_limit_seconds,
+            'pv_convention': pv_convention,
             'grid_coverage': grid.get('measurement_coverage') or 'UNKNOWN',
             'pv': diagnostic_report(pv.get('status', 'UNKNOWN'), pv.get('at'), now),
             'pi': diagnostic_report(pi.get('health', 'UNKNOWN'), pi.get('reported_at'), now),
@@ -323,6 +345,8 @@ class DailyEnergyBalance:
             if all(report_times) else None)
         with self._diagnostic_lock:
             self._diagnostic_inputs = snapshot
+        self._diagnostic_context.inputs = snapshot
+        return snapshot
 
     def observe_differential_point(self, point):
         """Memory-only telemetry: never feeds back to the allocator or AUTO."""
@@ -357,7 +381,9 @@ class DailyEnergyBalance:
             self._grid_events.append((at, deepcopy(grid), command, dac_reason, command_observed_at))
         if overflow:
             self.previous = None
-            self.reject('GRID_EVENT_QUEUE_OVERFLOW')
+            with self._diagnostic_lock:
+                self._diagnostic_inputs = None
+            self.reject('GRID_EVENT_QUEUE_OVERFLOW', inputs=None)
         return True
 
     def _consume_conventional_zero(self, pv, meter, options, now):
@@ -379,6 +405,10 @@ class DailyEnergyBalance:
                 continue
             estimate = {'status': 'OK', 'value': 0., 'at': at.isoformat(),
                         'valid_until': now.isoformat(), 'observed_at': now.isoformat()}
+            # Record the actual missing/stale PV observation, not the synthetic
+            # accounting zero or the previous event's inputs.
+            self.observe_inputs(pv, grid, meter, command, reason, now,
+                                sync_limit_seconds=BALANCE_SYNC_SECONDS, pv_convention=True)
             def reject(code):
                 self.reject(reason if code == 'DAC_ESTIMATE_UNAVAILABLE' and reason else code, at=now)
             sample = synchronized_sample(estimate, grid, meter, command, options, now, reject,
@@ -407,8 +437,9 @@ class DailyEnergyBalance:
                 self._pv_events.clear()
                 self._grid_events.clear()
                 self._last_pv_event_at = None
+                self._diagnostic_inputs = None
             self.previous = None
-            self.reject('PV_INVALID_OR_STALE', at=now)
+            self.reject('PV_INVALID_OR_STALE', at=now, inputs=None)
             return None
         try:
             pv_at = parse_time(pv['at']) if pv.get('status') == 'OK' else None
@@ -437,6 +468,8 @@ class DailyEnergyBalance:
                 self._grid_events.popleft()
             if not eligible:
                 self.previous = None
+                self.observe_inputs(pv, grid, meter, command, reason, now,
+                                    sync_limit_seconds=BALANCE_SYNC_SECONDS)
                 self.reject('GRID_EVENT_NO_PV_PAIR', at=now)
                 continue
             paired_pv = candidate[1]
@@ -457,34 +490,46 @@ class DailyEnergyBalance:
         return latest_sample
 
     def observe(self, sample):
+        inputs = getattr(self._diagnostic_context, 'inputs', None)
+        interval = None
+        def reject(reason, *, at=None):
+            self.reject(reason, at=at, inputs=inputs, interval=interval)
         previous = self.previous
         self.previous = sample
         if sample is None or previous is None:
             if sample is not None:
-                with self._diagnostic_lock:
-                    self._diagnostic_last_event = {
-                        'reason': 'WAITING_NEXT_SAMPLE',
-                        'at': (self._diagnostic_inputs or {}).get('checked_at')}
+                try:
+                    with self._diagnostic_lock:
+                        self._diagnostic_last_event = {
+                            'reason': 'WAITING_NEXT_SAMPLE',
+                            'at': (inputs or {}).get('checked_at'),
+                            'inputs': deepcopy(inputs), 'interval': None}
+                except Exception:
+                    pass
             return
         end, reports, parts, source, revision, epoch, grid = sample[:7]
         metadata = sample[7] if len(sample) > 7 else {}
         start, old_reports, old_parts, old_source, old_revision, old_epoch, old_grid = previous[:7]
+        try:
+            interval = {'start_at': start.isoformat(), 'end_at': end.isoformat()}
+        except Exception:
+            interval = None
         old_metadata = previous[7] if len(previous) > 7 else {}
         if old_reports == reports and (old_source, old_revision, old_epoch) == (source, revision, epoch):
-            self.reject('TIMESTAMPS_UNCHANGED')
+            reject('TIMESTAMPS_UNCHANGED')
             return
         if not 0 < (end - start).total_seconds() <= MAX_GAP:
-            self.reject('INTERVAL_INVALID_OR_TOO_LONG')
+            reject('INTERVAL_INVALID_OR_TOO_LONG')
             return
         if len(reports) != len(old_reports) or not all(
                 after > before for after, before in zip(reports, old_reports)):
-            self.reject('TIMESTAMP_NOT_ADVANCING')
+            reject('TIMESTAMP_NOT_ADVANCING')
             return
         if source != old_source:
-            self.reject('COMMAND_OR_SOURCE_CHANGED')
+            reject('COMMAND_OR_SOURCE_CHANGED')
             return
         if epoch != old_epoch or grid * old_grid < 0:
-            self.reject('GRID_DIRECTION_OR_EPOCH_CHANGED')
+            reject('GRID_DIRECTION_OR_EPOCH_CHANGED')
             return
 
         left, left_parts = start, old_parts
@@ -496,7 +541,7 @@ class DailyEnergyBalance:
                     or not isinstance(old_revision, tuple) or
                     len(revision) != 2 or len(old_revision) != 2 or
                     revision[0] != old_revision[0]):
-                self.reject('COMMAND_OR_SOURCE_CHANGED')
+                reject('COMMAND_OR_SOURCE_CHANGED')
                 return
             try:
                 changed_at = revision[1]
@@ -512,9 +557,14 @@ class DailyEnergyBalance:
                 if left_parts is None:
                     raise ValueError('Invalid interpolated transition')
             except (ValueError, TypeError, KeyError, ZeroDivisionError):
-                self.reject('COMMAND_TRANSITION_UNCOVERED')
+                reject('COMMAND_TRANSITION_UNCOVERED')
                 return
             left = changed_at
+
+        try:
+            interval = {'start_at': left.isoformat(), 'end_at': end.isoformat()}
+        except Exception:
+            interval = None
 
         # A one-direction zero inference is never presented as two fresh
         # measurements. Keep its provenance in the existing source column.
@@ -528,7 +578,7 @@ class DailyEnergyBalance:
         # Store endpoint powers together so daylight-saving days use elapsed UTC seconds.
         if metadata.get('conventional_zero'):
             if not old_metadata.get('available_at') or not metadata.get('available_at'):
-                self.reject('PV_CONVENTION_RECEIPT_MISSING')
+                reject('PV_CONVENTION_RECEIPT_MISSING')
                 return
             available = max(old_metadata['available_at'], metadata['available_at'])
             with self.store.lock, self.store.db:
@@ -536,7 +586,7 @@ class DailyEnergyBalance:
                     VALUES(?,?,?,?,?,?,?,?)''', (end.isoformat(), left.isoformat(),
                         *(json.dumps([a,b]) for a,b in zip(left_parts, parts)),
                         stored_source + CONVENTIONAL_ZERO, available.astimezone(timezone.utc).isoformat()))
-            self.reject('PV_CONVENTION_INTERVAL_ACCEPTED' if cursor.rowcount else 'INTERVAL_DUPLICATE',
+            reject('PV_CONVENTION_INTERVAL_ACCEPTED' if cursor.rowcount else 'INTERVAL_DUPLICATE',
                         at=end)
             return
         with self.store.lock, self.store.db:
@@ -547,7 +597,7 @@ class DailyEnergyBalance:
                 available = max(old_metadata['available_at'], metadata['available_at'])
                 self.store.db.execute('INSERT INTO strict_interval_receipts_v1 VALUES (?,?)',
                                       (end.isoformat(), available.astimezone(timezone.utc).isoformat()))
-        self.reject('INTERVAL_ACCEPTED' if cursor.rowcount else 'INTERVAL_DUPLICATE')
+        reject('INTERVAL_ACCEPTED' if cursor.rowcount else 'INTERVAL_DUPLICATE')
 
     def daily(self, now, *, known_by=None):
         start = now.astimezone(ZONE).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)

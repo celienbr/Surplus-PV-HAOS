@@ -260,6 +260,8 @@
     GRID_DIRECTION_OR_EPOCH_CHANGED:'Transition import/export ou nouvelle période réseau',
     INTERVAL_DUPLICATE:'Intervalle déjà enregistré',
     INTERVAL_ACCEPTED:'Intervalle accepté',
+    PV_CONVENTION_INTERVAL_ACCEPTED:'Intervalle accepté avec convention PV absente',
+    PV_CONVENTION_RECEIPT_MISSING:'Convention PV : date de réception manquante',
     WAITING_NEXT_SAMPLE:'Premier relevé valide ; attente du suivant'
   };
   const indicativeReason = {
@@ -299,27 +301,46 @@
     return typeof value === 'string' && (value === 'INTERVAL_ACCEPTED' || Object.hasOwn(rejectLabels, value))
       ? value : null;
   }
+  const acceptedReasons = new Set(['INTERVAL_ACCEPTED', 'PV_CONVENTION_INTERVAL_ACCEPTED']);
+  function safeObservation(item, kind) {
+    item = item || {};
+    const statuses = kind === 'grid' ? ['FRESH','STALE','UNAVAILABLE','ERROR','UNKNOWN'] :
+      ['OK','STALE','UNAVAILABLE','ERROR','INVALID','UNKNOWN'];
+    const age = item.age_seconds;
+    return {status:statuses.includes(item.status) ? item.status : null,
+      age_seconds:typeof age === 'number' && Number.isFinite(age) && Math.abs(age) <= 604800 ? age : null};
+  }
   function renderBalanceDiagnostic(data) {
     if (!el('balance-diagnostic')) return;
     if (el('indicative-coverage-detail'))
       el('indicative-coverage-detail').textContent = 'Estimation indicative : ' + indicativeCoverage(data);
     const snapshot = data.balance_diagnostic || {};
-    const inputs = snapshot.inputs || {};
+    const inputs = snapshot.last_event && Object.hasOwn(snapshot.last_event, 'inputs') ?
+      (snapshot.last_event.inputs || {}) : (snapshot.inputs || {});
     const counts = data.balance_diagnostics_since_start || {};
+    const last = snapshot.last_event || {}, evidence = last.inputs || {};
+    const power = evidence.powers?.boiler_w;
     liveDiagnostic = {
       checked_at:liveDate(inputs.checked_at), balance_from:liveDate(data.balance_from),
       balance_through:liveDate(data.balance_through),
       last_event_at:liveDate(snapshot.last_event?.at), last_event_reason:liveReason(snapshot.last_event?.reason),
       last_rejection_at:liveDate(snapshot.last_rejection?.at),
       last_rejection_reason:liveReason(snapshot.last_rejection?.reason),
+      interval_start:liveDate(last.interval?.start_at), interval_end:liveDate(last.interval?.end_at),
+      convention_pv:evidence.pv_convention === true,
+      pv:safeObservation(evidence.pv, 'pv'), pi:safeObservation(evidence.pi, 'grid'),
+      po:safeObservation(evidence.po, 'grid'), boiler:safeObservation(evidence.boiler, 'boiler'),
+      boiler_source:['measured','estimated_dac'].includes(evidence.boiler?.source) ? evidence.boiler.source : null,
+      boiler_w:typeof power === 'number' && Number.isFinite(power) && power >= 0 && power <= 100000 ? power : null,
       counts:Object.fromEntries(Object.entries(counts).filter(([reason, count]) =>
         liveReason(reason) && Number.isSafeInteger(count) && count >= 0))
     };
     if (liveCopyButton) liveCopyButton.disabled = false;
     const totals = Object.entries(counts).filter(([key, count]) =>
-      key !== 'INTERVAL_ACCEPTED' && Number.isSafeInteger(count) && count > 0)
+      !acceptedReasons.has(key) && Number.isSafeInteger(count) && count > 0)
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-    const accepted = Number.isSafeInteger(counts.INTERVAL_ACCEPTED) ? counts.INTERVAL_ACCEPTED : 0;
+    const accepted = [...acceptedReasons].reduce((sum, key) => sum +
+      (Number.isSafeInteger(counts[key]) && counts[key] >= 0 ? counts[key] : 0), 0);
     const rejected = totals.reduce((sum, [, count]) => sum + count, 0);
     const minutes = valid(data.balance_covered_seconds) ?
       (data.balance_covered_seconds / 60).toLocaleString('fr-CH', {maximumFractionDigits:1}) + ' min' : '—';
@@ -343,6 +364,8 @@
     const lastReject = snapshot.last_rejection;
     el('balance-diag-events').textContent = [
       event ? 'Dernier résultat : ' + (rejectLabels[event.reason] || event.reason) + ' · ' + whenSafe(event.at) : null,
+      event?.interval ? 'Bornes du dernier intervalle considéré : ' + whenSafe(event.interval.start_at) + ' → ' + whenSafe(event.interval.end_at) : null,
+      event?.inputs?.pv_convention ? 'Convention comptable PV absente ou périmée' : null,
       lastReject ? 'Dernier refus : ' + (rejectLabels[lastReject.reason] || lastReject.reason) + ' · ' + whenSafe(lastReject.at) : null,
       data.balance_through ? 'Dernière période couverte jusqu’au ' + whenSafe(data.balance_through) : null
     ].filter(Boolean).join(' | ') || 'Aucun contrôle achevé depuis le démarrage.';
@@ -357,9 +380,13 @@
     el('balance-diag-pi').textContent = source('pi');
     el('balance-diag-po').textContent = source('po');
     const boiler = inputs.boiler || {};
+    const boilerPower = inputs.powers?.boiler_w;
     el('balance-diag-boiler').textContent = source('boiler',
       ' · ' + (boiler.source === 'measured' ? 'puissance mesurée' :
-        'puissance estimée via DAC') + (boiler.reason ? ' · ' + (rejectLabels[boiler.reason] || boiler.reason) : ''));
+        'puissance estimée via DAC') +
+      (typeof boilerPower === 'number' && Number.isFinite(boilerPower) && boilerPower >= 0 && boilerPower <= 100000 ?
+        ' · ' + boilerPower.toLocaleString('fr-CH', {maximumFractionDigits:1}) + ' W' : ' · puissance indisponible') +
+      (boiler.reason ? ' · ' + (rejectLabels[boiler.reason] || boiler.reason) : ''));
     // Preserve the last incoherent operands even if the most recent attempt
     // fails another gate. Only values from the same checked attempt are shown.
     const inconsistent = snapshot.last_balance_inconsistent || {};
