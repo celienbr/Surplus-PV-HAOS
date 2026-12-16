@@ -36,6 +36,7 @@ body:has(#page-monitor){max-width:1000px;padding-bottom:35px}.value,.big,.status
 #boiler-frame{display:block;width:100%;min-height:300px;border:0;overflow:hidden}
 html.embedded .head,html.embedded .bottom{display:none}
 html[data-view-mode="normal"] .diagnostic-only{display:none!important}
+html:not([data-view-mode="normal"]) .energy-normal-only{display:none!important}
 .auto-ramp-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
 .auto-ramp-fields label{display:grid;gap:5px;font-weight:600}
 .auto-ramp-fields input{width:100%}
@@ -851,3 +852,5 @@ html.embedded[data-view-mode=diagnostic] [data-form=output-panel] #output-panel 
 #systeme #page-inputs .leading{display:grid;place-items:center;flex:0 0 35px;width:35px}
 #systeme #page-inputs .leading svg{width:35px;height:35px}
 .balance-diag-sources .source-icon,.balance-diag-sources .source-icon svg{width:24px;height:24px;vertical-align:middle}
+
+.boiler-gauge-heading,.boiler-gauge-scale{display:flex;justify-content:space-between}.boiler-live-track{height:8px;border-radius:8px;background:var(--border-ui);position:relative;margin:10px 5px 4px}.boiler-live-track span{display:block;height:100%;width:var(--level,0%);background:linear-gradient(90deg,#ffd447,#ff9b32,#dd4634);border-radius:8px}.boiler-live-track i{position:absolute;left:var(--level,0%);top:50%;width:14px;height:14px;border-radius:50%;background:#fff;border:2px solid #303b46;transform:translate(-50%,-50%)}.boiler-live-track[data-unknown="true"] i{display:none}.boiler-gauge-scale{font-size:12px}

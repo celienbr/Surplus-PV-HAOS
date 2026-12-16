@@ -184,9 +184,9 @@ TRACE_NUMBERS = ("net_w before_w final_w min_c ceiling_c target_c temperature_c 
                  "pv_total_kwh house_estimate_w pv_sync_delta_s").split()
 TRACE_DATES = "at deadline last_valid_at probe_at pi_reported_at po_reported_at balance_at write_started_at write_ended_at received_at validated_at decision_at weather_at predictive_at pv_at pv_today_at pv_total_at house_estimate_at meter_boiler_at grid_import_at grid_export_at".split()
 TRACE_ENUMS = ("state mode requested_mode coverage cycle backup_owner probe heartbeat ack write pi_health po_health "
-               "branch balance_reason weather_state predictive_state pv_state").split()
+               "branch balance_reason weather_state predictive_state pv_state grid_inhibit").split()
 TRACE_CODES = STATES | set(("OFF ADAPTIVE ANOMALY CONFLICT LATE ACTIVE IDLE WAITING_SENSOR EXPIRED FRESH OUT_OF_RANGE FUTURE UNAVAILABLE "
-    "MANUEL WRITE NO_WRITE INHIBITED HOLD IMPORT_CAP RAMP POWER_LIMIT DEADBAND FINE PROPORTIONAL "
+    "MANUEL WRITE NO_WRITE UNVERIFIED GRID_UNAVAILABLE GRID_WAIT_NEW_REPORT GRID_AMBIGUOUS INCOMPLETE_IMPORT INHIBITED HOLD IMPORT_CAP RAMP POWER_LIMIT DEADBAND FINE PROPORTIONAL "
     "PV_CONVENTION_INTERVAL_ACCEPTED PV_CONVENTION_RECEIPT_MISSING INTERVAL_ACCEPTED WAITING_NEXT_SAMPLE GRID_EVENT_NO_PV_PAIR PV_INVALID_OR_STALE PV_STALE "
     "GRID_STALE_OR_FUTURE CLOCK_SKEW DAC_ACK_ABSENT_OR_STALE DAC_ACK_COMMAND_MISMATCH "
     "DAC_FAULT_LATCHED DAC_RECOVERY_PENDING HEARTBEAT_NOT_CONFIRMED DAC_NO_CONFIRMED_COMMAND "

@@ -42,15 +42,15 @@
   <nav class="energy-snapshot-nav" aria-label="Bilans d’énergie par jour"><button type="button" id="energy-prev" disabled aria-label="Jour précédent">‹</button><label id="energy-date"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v16H4zM8 3v4m8-4v4M4 10h16"/></svg><span id="energy-date-text">Jour</span><input aria-label="Jour" id="energy-day" type="date" disabled></label><button type="button" id="energy-next" disabled aria-label="Jour suivant">›</button><button type="button" id="energy-today" aria-label="Aujourd’hui" disabled><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M10 14h4v3h-4z"/></svg></button></nav>
   <div class="sky" id="daily-sky"><svg aria-hidden="true"><use href="#skyline"/></svg>
    Production solaire<strong id="pv-home-total">—</strong>
-   <span id="pv-home-ratio"></span>
+   <span id="pv-home-ratio"></span><span id="pv-home-last-counter" hidden></span>
   </div>
   <section class="panel pv-home">
    <h2>Répartition solaire</h2>
    <p id="energy-snapshot-status" class="energy-coverage-status" role="status"></p>
    <p id="pv-home-day" class="diagnostic-only pv-home-day">Aujourd’hui</p>
-   <p id="pv-home-status" class="energy-coverage-status" role="status"></p><p id="pv-home-status-detail" class="energy-coverage-status diagnostic-only"></p>
+   <p id="pv-home-status-normal" class="energy-coverage-status energy-normal-only" role="status"></p><p id="pv-home-status" class="energy-coverage-status diagnostic-only" role="status"></p><p id="pv-home-status-detail" class="energy-coverage-status diagnostic-only"></p>
   <div class="pv-surplus-track" id="pv-surplus-track" hidden><span id="pv-surplus"></span></div>
-  <p id="pv-boiler-separate" class="energy-coverage-status" hidden></p>
+  <p id="pv-boiler-separate-normal" class="energy-coverage-status energy-normal-only" hidden></p><p id="pv-boiler-separate" class="energy-coverage-status diagnostic-only" hidden></p>
 
   <div id="pv-home-bar" class="comfort-energy-bar" aria-label="Production photovoltaïque en kWh"></div>
   <p id="pv-home-self" class="metric"></p>
@@ -58,10 +58,10 @@
   <p id="pv-home-note" class="diagnostic-only"></p>
 
   </section>
-  <section class="comfort-energy" aria-label="Énergie de confort"><div class="comfort-energy-title"><strong>Confort</strong><span id="freeze-time" class="hint"></span></div><div class="comfort-energy-summary"><div><strong id="ce-remaining">—</strong> <span id="ce-remaining-label">à fournir</span></div><div class="metric">Fournis / objectif <b><span id="ce-provided">—</span> / <span id="ce-reference">—</span></b></div><div class="diagnostic-only" id="ce-provided-label"></div></div><p id="ce-status" class="energy-coverage-status" role="status"></p><p id="ce-status-detail" class="energy-coverage-status diagnostic-only"></p><div id="ce-bar" class="comfort-energy-bar" aria-label="Énergie estimée en kWh"></div><div id="ce-legend" class="comfort-energy-legend"></div><div id="origin-day" class="hint"></div><button id="copy-day" class="plain diagnostic-only">Copier le bilan figé</button><span id="day-copy-message" role="status"></span><p id="ce-note" class="diagnostic-only">Chargement des estimations…</p></section>
+  <section class="comfort-energy" aria-label="Énergie de confort"><div class="comfort-energy-title"><strong>Confort</strong><span id="freeze-time" class="hint"></span></div><div class="comfort-energy-summary"><div><strong id="ce-remaining">—</strong> <span id="ce-remaining-label">à fournir</span></div><div class="metric">Fournis / objectif <b><span id="ce-provided">—</span> / <span id="ce-reference">—</span></b></div><div class="diagnostic-only" id="ce-provided-label"></div></div><p id="ce-status-normal" class="energy-coverage-status energy-normal-only" role="status"></p><p id="ce-status" class="energy-coverage-status diagnostic-only" role="status"></p><p id="ce-status-detail" class="energy-coverage-status diagnostic-only"></p><div id="ce-bar" class="comfort-energy-bar" aria-label="Énergie estimée en kWh"></div><div id="ce-legend" class="comfort-energy-legend"></div><div id="origin-day" class="hint diagnostic-only"></div><button id="copy-day" class="plain diagnostic-only">Copier le bilan figé</button><span id="day-copy-message" role="status"></span><p id="ce-note" class="diagnostic-only">Chargement des estimations…</p></section>
  </div>
- <section class="panel" id="energy-boiler"><a class="tile" href="#pilotage" id="go-boiler"><i data-glyph="boiler"></i><span><b>Boiler · <span id="tile-temp">—</span></b><small><span id="home-boiler-mode">—</span> · Demande <span id="tile-demand">—</span></small></span></a>
-<span id="home-boiler-comfort" class="diagnostic-only"></span></section>
+ <section class="panel" id="energy-boiler"><a class="tile" href="#pilotage" id="go-boiler"><i data-glyph="boiler"></i><span><b>Boiler · <span id="tile-temp">—</span></b><small><span id="home-boiler-mode">—</span></small></span></a>
+<div id="boiler-live-gauge" hidden><div class="boiler-gauge-heading"><span>Demande</span><strong id="boiler-live-value">Indisponible</strong></div><div id="boiler-live-track" class="boiler-live-track" role="meter" aria-label="Puissance demandée au boiler" aria-valuemin="0" aria-valuemax="6000" aria-valuetext="Indisponible"><span id="boiler-live-fill"></span><i id="boiler-live-pointer"></i></div><div class="boiler-gauge-scale"><span>0</span><span>3</span><span>6 kW</span></div></div><span id="home-boiler-comfort" class="diagnostic-only"></span></section>
  <a id="explore" class="jump" href="#profil"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18l7-7 4 4 9-10M2 12l7-7 4 4 4-4"/></svg> Explorer les courbes</a>
 </section>
 <section id="pilotage" data-page hidden aria-label="Maison">
