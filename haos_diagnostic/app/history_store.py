@@ -8,7 +8,7 @@ and downloadable via API. Writes never alter regulator inputs/outputs.
 from __future__ import annotations
 
 from datetime import datetime, timezone, timedelta, date, time
-from math import isfinite
+from math import floor, isfinite
 from pathlib import Path
 from zoneinfo import ZoneInfo
 import csv
@@ -50,6 +50,18 @@ def valid_power(value):
     if abs(value) > 100000:
         raise ValueError("Network power outside diagnostic limits")
     return round(value)
+
+
+def manual_request_w(output):
+    """Nominal accepted setpoint (DAC percentage × maximum), not measured power."""
+    percent, maximum = output.get('manual_percent'), output.get('max_power_w')
+    if (output.get('mode') != 'MANUEL_REEL' or output.get('enabled') is not True
+            or output.get('error') or output.get('startup_pending')
+            or (output.get('dac_recovery') or {}).get('pending')
+            or type(percent) not in (int, float) or not 0 <= percent <= 100
+            or type(maximum) not in (int, float) or not 0 < maximum <= 6000):
+        return None
+    return floor(maximum * percent / 100 + 0.5)
 
 
 class HistoryStore:
@@ -142,9 +154,14 @@ class HistoryStore:
                 if 'requested_boiler_w' in state:
                     self.db.execute('INSERT OR REPLACE INTO comfort_energy_samples VALUES (?,?,?)',
                                     (stamp, requested, self._energy_session))
-                    mode = str(state.get('output_control', {}).get('mode') or 'UNKNOWN')[:40]
+                    output = state.get('output_control', {})
+                    mode = str(output.get('mode') or 'UNKNOWN')[:40]
+                    # Keep the original comfort integral and live control state unchanged.
+                    historical = (manual_request_w(output)
+                                  if mode == 'MANUEL_REEL' or output.get('requested_mode') == 'MANUEL'
+                                  else requested)
                     self.db.execute('INSERT OR REPLACE INTO output_requests_v1 VALUES (?,?,?)',
-                                    (stamp, requested, mode))
+                                    (stamp, historical, mode))
             self._maintenance_if_due(aware(when))
 
     def record_forecast(self, when: datetime, profile: dict) -> None:
@@ -204,9 +221,16 @@ class HistoryStore:
                 FROM measurements WHERE timestamp>=? AND timestamp<=?
               ORDER BY timestamp
             """, (start.isoformat(), end.isoformat(), start.isoformat(), end.isoformat())).fetchall()
-            requests = dict(self.db.execute(
-                'SELECT timestamp,requested_w FROM output_requests_v1 WHERE timestamp>=? AND timestamp<=?',
-                (start.isoformat(), end.isoformat())).fetchall())
+            requests, manual, sessions = {}, set(), {}
+            for stamp, watts, mode, session in self.db.execute(
+                    'SELECT r.timestamp,r.requested_w,r.mode,c.session FROM output_requests_v1 r '
+                    'LEFT JOIN comfort_energy_samples c ON r.timestamp=c.timestamp '
+                    'WHERE r.timestamp>=? AND r.timestamp<=?',
+                    (start.isoformat(), end.isoformat())):
+                requests[stamp] = watts
+                sessions[stamp] = session
+                if mode == 'MANUEL_REEL':
+                    manual.add(stamp)
             thermal = self.db.execute(
                 'SELECT timestamp,temperature_c,entity,max_age_s,run_id FROM boiler_temperature_history_v1 '
                 'WHERE timestamp>=? AND timestamp<=? ORDER BY timestamp',
@@ -268,6 +292,15 @@ class HistoryStore:
                 grid_runs[stamp] = len(edges)
                 previous_grid, grid_interrupted = i, False
             previous_time = current
+        # Use the stored session marker to break the request trace on a restart,
+        # even when both polls are close. Historic rows without a marker remain readable.
+        request_runs, previous_session, request_run = {}, None, 0
+        for stamp, *_ in rows:
+            session = sessions.get(stamp)
+            if requests.get(stamp) is None or (session and previous_session and session != previous_session):
+                request_run += 1
+            request_runs[stamp] = request_run
+            previous_session = session
         if len(rows) > max_points:
             groups = max_points // 6
             stride = (len(rows) + groups - 1) // groups
@@ -288,6 +321,17 @@ class HistoryStore:
                 missing = {before, after} - keep
                 if len(keep) + len(missing) <= max_points:
                     keep.update(missing)
+            # Preserve both sides of short MANUEL steps with capacity left
+            # after protecting the original network extrema and outages.
+            powers = [requests.get(row[0]) for row in rows]
+            for i in range(len(rows) - 1, 0, -1):
+                if len(keep) >= max_points:
+                    break
+                if (powers[i] != powers[i - 1]
+                        and (rows[i][0] in manual or rows[i - 1][0] in manual)):
+                    missing = {i - 1, i} - keep
+                    if len(keep) + len(missing) <= max_points:
+                        keep.update(missing)
             rows = [rows[i] for i in sorted(keep)]
         points = []
         previous_grid_run = None
@@ -300,6 +344,8 @@ class HistoryStore:
                 "grid_gap_before": (grid_run is not None and previous_grid_run is not None
                                     and grid_run != previous_grid_run),
             })
+            if i > 0 and request_runs[stamp] != request_runs[rows[i - 1][0]]:
+                points[-1]['request_gap_before'] = True
             if grid_run is not None:
                 previous_grid_run = grid_run
         return {

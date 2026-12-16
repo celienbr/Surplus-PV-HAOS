@@ -89,7 +89,7 @@
   {id:'pv_actual',key:'pv_actual_w',label:'Production PV Solarman',kind:'mesure AC',unit:'kW',factor:.001,axis:'power',color:'solarActual',dash:[],source:'pv_history'},
   {id:'grid',key:'grid_w',label:'Réseau gPlugK',kind:'mesure réelle',unit:'kW',factor:.001,axis:'power',color:'network',dash:[],source:'history'},
   {id:'virtual',key:'simulated_boiler_w',label:'Chauffe virtuelle historique',kind:'archive antérieure',unit:'kW',factor:.001,axis:'power',color:'heater',dash:[2,3],source:'history'},
-  {id:'requested',key:'requested_boiler_w',label:'Puissance demandée',kind:'commande enregistrée, non mesurée',unit:'kW',factor:.001,axis:'power',color:'heater',dash:[],source:'history'},
+  {id:'requested',key:'requested_boiler_w',label:'Puissance demandée',kind:'consigne non mesurée · en MANUEL, pourcentage du maximum configuré',unit:'kW',factor:.001,axis:'power',color:'heater',dash:[],source:'history'},
   {id:'pv',key:'pv_w',label:'Production PV',kind:'prévision',unit:'kW',factor:.001,axis:'power',color:'solar',dash:[8,4],source:'forecast'},
   {id:'boiler_temp',key:'boiler_temperature_c',label:'Température du boiler',kind:'sonde HA',unit:'°C',factor:1,axis:'target',color:'temperature',dash:[],source:'boiler_history'},
   {id:'temperature',key:'temperature_c',label:'Température extérieure',kind:'prévision',unit:'°C',factor:1,axis:'temp',color:'temperature',dash:[7,4],source:'forecast'},
@@ -99,7 +99,8 @@
  function series(history,profile,now=Date.now(),pvHistory=[],boilerHistory=[]){
   return definitions.map(d=>({...d,points:(d.source==='history'?history:d.source==='pv_history'?pvHistory:d.source==='boiler_history'?boilerHistory:profile?.points||[])
    .filter(p=>Number.isFinite(stamp(p))&&(d.source==='forecast'||stamp(p)<=now))
-   .map(p=>({at:stamp(p),value:good(p[d.key])?p[d.key]*d.factor:null,gap:p.gap_before===true||(d.id==='grid'&&p.grid_gap_before===true)}))
+   .map(p=>({at:stamp(p),value:good(p[d.key])?p[d.key]*d.factor:null,gap:p.gap_before===true||
+     (d.id==='grid'&&p.grid_gap_before===true)||(d.id==='requested'&&p.request_gap_before===true)}))
    .sort((a,b)=>a.at-b.at)}));
  }
  function swissDayEnd(value){

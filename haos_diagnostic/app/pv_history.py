@@ -60,7 +60,7 @@ class PVHistory:
                 WHERE kind=? AND entity_id=? AND anchor=1 ORDER BY event_at DESC LIMIT 1''',(kind,entity)).fetchone()
         return dict(zip(('at','raw_numeric','status','reason'),row)) if row else None
 
-    def validated_day_counter_before(self, entity, cutoff):
+    def validated_day_counter_before(self, entity, cutoff, *, full_day_display=False):
         """Historic display only. Never looks past the capture or across midnight."""
         if not self.exists or not entity:
             return None
@@ -68,8 +68,9 @@ class PVHistory:
         day = cutoff.astimezone(ZONE).date()
         # A daily total can stop changing at dusk. Keep a bounded last-known
         # reading, not a claim that production exactly at the cutoff is known.
-        floor = max(datetime.combine(day,time.min,tzinfo=ZONE).astimezone(UTC),
-                    cutoff-timedelta(hours=2))
+        floor = datetime.combine(day,time.min,tzinfo=ZONE).astimezone(UTC)
+        if not full_day_display:
+            floor = max(floor, cutoff-timedelta(hours=2))
         with self.store.lock:
             rows = self.store.db.execute(f"""SELECT reported_at, observed_at, value, status, anchor FROM {TABLE}
                 WHERE kind='today' AND entity_id=? AND event_at>=? AND event_at<=?

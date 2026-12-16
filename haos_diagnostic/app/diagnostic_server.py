@@ -1175,8 +1175,9 @@ class Diagnostic:
                                     evidence_ttl=self.options['max_age_seconds'])
             if timing is not None:
                 timing['i2c'] = observation_i2c
-                timing['outcome'] = ('ERROR' if self.latest['control_state'] == 'FAULT' else
-                                     'WRITE' if timing['i2c'] else 'NO_WRITE')
+                # FAULT describes the logical control cycle, not an I²C transaction.
+                timing['cycle_outcome'] = ('FAULT' if self.latest['control_state'] == 'FAULT' else 'OK')
+                timing['outcome'] = self._observed_write_result(observation_i2c)
                 self.control_timing = timing
             if output['mode'] == 'AUTO_REEL' and output['auto_suspended'] and self.latest['control_state'] != 'FAULT':
                 self.latest['control_state'] = 'INHIBITED'
@@ -1216,7 +1217,7 @@ class Diagnostic:
             }
             if self.trace_enabled:
                 try:
-                    self._trace_decision(now, output, meter_new_sample, feedback, capped_import, timing, trace_sensors)
+                    self._trace_decision(now, output, meter_new_sample, feedback, capped_import, timing, trace_sensors, observation_i2c)
                 except Exception:
                     # Optional instrumentation must not interrupt control or liveness.
                     # Do not include exception data or log once per control cycle.
@@ -1361,13 +1362,28 @@ class Diagnostic:
         except (ValueError,TypeError,KeyError,OSError,sqlite3.Error,OverflowError):
             return None
 
-    def _trace_decision(self, now, output, new_report, feedback, capped_import, timing, sensors):
+    @staticmethod
+    def _observed_write_result(exchange):
+        # Only the exchange returned by this AUTO operation is correlated.
+        # Inhibition/fallback/independent guards may write without returning
+        # an exchange here, so absence of evidence is not NO_WRITE.
+        return {'ACK': 'WRITE', 'ERROR': 'ERROR'}.get((exchange or {}).get('result'), 'UNVERIFIED')
+
+    def _trace_decision(self, now, output, new_report, feedback, capped_import, timing, sensors, exchange):
         d = self.latest['control_decision']
+        grid_inhibit = ({
+            'Données réseau indisponibles': 'GRID_UNAVAILABLE',
+            'Attente de nouvelles mesures gPlugK': 'GRID_WAIT_NEW_REPORT',
+            'Net power ambiguous': 'GRID_AMBIGUOUS',
+            'Incomplete import measurement: heating inhibited': 'INCOMPLETE_IMPORT',
+        }.get(d['reason']) if d['mode'] == 'AUTO_REEL' and d['state'] == 'FAULT' else None)
+        write = self._observed_write_result(exchange)
         probe = self.boiler_temperature_diagnostic
         cycle = self.comfort['backup_cycle_state']
         ack = output.get('last_i2c') or {}
         signature = (d['state'], d['mode'], cycle, d['backup_owner'], probe.get('status'), ack.get('result'),
-                     d['heartbeat_state'], tuple(d['alarms'].values()), d['coverage'], self.trace_balance[0])
+                     d['heartbeat_state'], tuple(d['alarms'].values()), d['coverage'], self.trace_balance[0],
+                     grid_inhibit, write, tuple((sensors.get(k) or {}).get('health') for k in ('pi', 'po')))
         if not new_report and signature == self.trace_state:
             return
         self.trace_state = signature
@@ -1390,7 +1406,7 @@ class Diagnostic:
                      last_valid_at=last.get('at'), need_kwh=last.get('remaining_kwh'),
                      heartbeat=d['heartbeat_state'], ack=ack.get('result'), ack_age_s=output.get('last_ack_age_s'),
                      requested_ma=output.get('requested_ma'), ack_ma=output['dac'].get('last_acknowledged_ma'),
-                     write=(timing or {}).get('outcome'), writes=output.get('i2c_writes'),
+                     write=write, grid_inhibit=grid_inhibit, writes=output.get('i2c_writes'),
                      deadband_w=p.grid_deadband_w, threshold_w=p.fine_threshold_w, fine_gain=p.fine_gain,
                      fine_step_w=p.fine_step_w, max_w=p.max_power_w, rise_w=p.max_rise_step_w,
                      fall_w=p.max_fall_step_w, reserve_w=p.target_export_w)
@@ -2455,7 +2471,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.1.2",
+            "version": "1.1.3",
             "weather_toggle_token": self.weather_toggle_token,
             "read_only": False,
             "temperature_source": self.temperature_source,
@@ -2826,6 +2842,20 @@ def comfort_bar_data(diag, now, water, options, *, for_snapshot=False):
     return data
 
 
+def last_display_pv_counter(pv_actual, entity, now):
+    """Read an explicitly dated last-known daily total, for display only."""
+    if not entity:
+        return None
+    try:
+        current = pv_actual.snapshot(now)['today']
+        if current['status'] in ('ANOMALY', 'CONFLICT'):
+            return None
+        row = pv_actual.history.validated_day_counter_before(entity, now, full_day_display=True)
+    except (AttributeError, KeyError, TypeError, ValueError, sqlite3.Error, OSError):
+        return None
+    return None if row is None else {**row, 'day': now.astimezone(ZONE).date().isoformat()}
+
+
 def handler_factory(diag: Diagnostic):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -2947,6 +2977,13 @@ def handler_factory(diag: Diagnostic):
                 except (ValueError, OSError, sqlite3.Error):
                     LOG.warning('Lecture du bilan figé impossible')
                     data['energy_snapshot_error'] = True
+                frozen_data = (data.get('energy_snapshot') or {}).get('data') or {}
+                if not data.get('energy_snapshot_error') and (
+                    data.get('production_kwh') is None or
+                    (data.get('energy_snapshot') and frozen_data.get('production_kwh') is None)
+                ):
+                    data['last_daily_pv_display'] = last_display_pv_counter(
+                        getattr(diag, 'pv_actual', None), options.get('pv_actual_energy_today_entity'), now)
                 body = json.dumps(data, ensure_ascii=False, allow_nan=False).encode('utf-8')
                 content_type = 'application/json; charset=utf-8'
             elif path == "/api/comfort-energy/archive":

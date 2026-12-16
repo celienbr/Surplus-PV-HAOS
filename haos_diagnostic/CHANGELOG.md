@@ -1,3 +1,12 @@
+# 1.1.3 — Historique manuel et bilans énergétiques
+
+- Accueil : jauge de la demande instantanée du boiler sur 0–6 kW ; indication indisponible en absence de donnée valide.
+- Courbes : consigne MANUEL nominale acceptée représentée dans l'historique, distincte de la puissance mesurée et de l'énergie estimée. Les lacunes et les périodes sans preuve restent inconnues.
+- Énergie : dernier compteur journalier Solarman validé de la journée conservé avec son heure si le direct n'est plus exploitable. Bilan figé et barre ventilée inchangés.
+- Lecture simplifiée des montants, des couvertures et du boiler hors barre en mode Normal ; les précisions de calcul et de période restent accessibles en Diagnostic.
+- Diagnostic : distinguer le motif d'inhibition réseau et le résultat d'un échange I²C corrélé. Un ancien ACK n'est pas une preuve de chauffe ; une absence de preuve corrélée n'est pas un échec I²C.
+- Régulation, protections, accès, stockage, options et paramètres inchangés.
+
 # 1.1.2 — Affichage réseau et pictogrammes
 
 - Énergie affiche les mesures réseau gPlugK validées et fraîches indépendamment de Solarman. Un canal périmé ou non vérifiable reste indisponible. Le réseau seul n’établit pas l’autoconsommation.

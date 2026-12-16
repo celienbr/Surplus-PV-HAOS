@@ -1,5 +1,17 @@
 # Surplus PV — Canal de distribution Home Assistant OS
 
+## 1.1.3 • Courbe manuelle et demande du boiler
+
+Surplus PV reste expérimental sur Home Assistant OS ARM64.
+
+- La courbe conserve la demande nominale MANUEL et signale les lacunes. Cette demande n'est pas une mesure de puissance ni un compteur d'énergie.
+- La jauge de la carte Boiler affiche la demande instantanée sur une échelle de 0 à 6 kW. Une valeur indisponible reste distincte de zéro.
+- L'écran Énergie indique le dernier compteur journalier Solarman connu et présente les bilans avec des informations simplifiées. Le diagnostic distingue l'état logique d'un échange I²C effectivement observé.
+
+**Mise à jour** — Sauvegarder l'application et ses données avant de choisir « Mettre à jour » dans Home Assistant. En cas de régression, restaurer la sauvegarde précédente. Les essais sur doubles ne constituent pas une validation sur installation physique.
+
+[Guide de l’application](haos_diagnostic/DOCS.md) · [Historique](haos_diagnostic/CHANGELOG.md)
+
 ## 1.1.2 • Affichage réseau et pictogrammes
 
 Surplus PV reste expérimental sur Home Assistant OS **ARM64**. La configuration et les protections de 1.1.1 sont conservées.

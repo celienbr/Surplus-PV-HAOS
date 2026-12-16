@@ -83,7 +83,34 @@
     expire(unproved,max*1000-age*1000-(now-requestStarted));
   }
 
+  function renderLiveGauge(output, status) {
+    const gauge=document.getElementById('boiler-live-gauge'), track=document.getElementById('boiler-live-track');
+    if(!gauge || !track)return;
+    const live=document.getElementById('pv-view-live');
+    gauge.hidden=live?.getAttribute('aria-pressed')!=='true';
+    let n=null;
+    const at=Date.parse(status.updated_at), age=Date.now()-at;
+    const fresh=Number.isFinite(at) && age>=-2000 && age<=45000;
+    if(fresh && !output.error && !output.startup_pending && !output.dac_recovery?.pending){
+      if(output.mode==='MANUEL_REEL' && output.enabled===true && valid(output.manual_percent) &&
+         output.manual_percent>=0 && output.manual_percent<=100 && valid(output.max_power_w) && output.max_power_w>0)
+        n=output.manual_percent*output.max_power_w/100;
+      else if(output.mode==='AUTO_REEL' && output.enabled===true && valid(output.auto_requested_power_w))
+        n=output.auto_requested_power_w;
+      else if(output.mode==='AUTO' && output.enabled===false)n=0;
+    }
+    if(!valid(n)||n<0||n>6000)n=null;
+    track.dataset.unknown=String(n===null);
+    track.style.setProperty('--level', (n===null?0:n/60)+'%');
+    const text=n===null?'Indisponible':watts(n);
+    document.getElementById('boiler-live-value').textContent=text;
+    track.setAttribute('aria-valuetext',text);
+    if(n===null)track.removeAttribute('aria-valuenow');else track.setAttribute('aria-valuenow',String(Math.round(n)));
+  }
+  document.getElementById('pv-view-live')?.addEventListener('click',()=>queueMicrotask(()=>{if(latest)renderLiveGauge(latest.output,latest.status)}));
+  document.getElementById('pv-view-day')?.addEventListener('click',()=>{const g=document.getElementById('boiler-live-gauge');if(g)g.hidden=true});
   function render(output = {}, status = {}, requestStarted) {
+    renderLiveGauge(output,status);
     latest = {output,status};
     reconcile(output,status,requestStarted);
     if ((busy || editing) && !invalid(output,status)) return;
@@ -177,6 +204,7 @@
     editing = false;
     slider.disabled = true;
     slider.classList.remove('is-adjustable');
+    renderLiveGauge({},{});
     latest=null;
     acceptedOutcome=false;
     finish('Communication indisponible : commande non confirmée.');
@@ -529,6 +557,11 @@
     WRITE_BOUNDARY:'Transition DAC', ACK_COVERAGE_LIMIT:'Couverture limitée par expiration de l’ACK', INCOMPATIBLE:'Observations incompatibles'
   };
 
+  function normalEnergyText(id, value) {
+    const item = el(id + '-normal');
+    if (item) { item.textContent = value; item.hidden = !value; }
+  }
+
   function renderIndependentBoiler(data) {
     const total = data.boiler_total;
     const allocation = data.boiler_attribution;
@@ -549,14 +582,17 @@
     const unknown = included ? Math.max(0, total.kwh - solar - allocation.grid_kwh) :
       allocation == null ? total.kwh : allocation.unknown_kwh;
     draw(el('ce-bar'), el('ce-legend'), [
-      ['pv','Solaire (PV)',solar], ['grid', allocation?.grid_convention_kwh > 0 ? 'Import réseau (part estimée à 0 W PV)' :
-        'Import réseau attribué sur périodes qualifiées',allocation?.grid_kwh],
+      ['pv','Solaire (PV)',solar], ['grid', allocation?.grid_convention_kwh > 0 ? 'Import réseau (estimé en partie)' : 'Import réseau',
+        allocation?.grid_kwh, allocation?.grid_convention_kwh > 0 ? 'Estimation avec PV à 0 W' :
+          'Attribué sur les périodes qualifiées'],
       ['unknown','Origine non attribuée',unknown]
     ], included || allocation == null ? total.kwh : allocation.total_kwh);
     if (el('ce-status')) el('ce-status').textContent = allocation ?
       (included ? 'Origine qualifiée sur ' : 'Périmètre distinct : origine sur ') +
       indicativeDuration(allocation.seconds) + ' · jusqu’à ' + when(allocation.through) +
       ' · import attribué uniquement sur cette période' : 'Répartition indisponible';
+    normalEnergyText('ce-status', !allocation ? 'Répartition indisponible' :
+      !included ? 'Périodes différentes' : '');
     const qualifiedSeconds = included ? allocation.seconds :
       (allocation == null ? 0 : null);
     if (el('ce-status') && valid(total.seconds) && valid(qualifiedSeconds) && total.seconds > qualifiedSeconds) {
@@ -601,6 +637,8 @@
       separate.textContent = 'Vers le boiler · hors de la barre : ' + kwh(solar) +
         ' · ' + indicativeDuration(allocation.seconds) + ' · jusqu’à ' + when(allocation.through);
     }
+    normalEnergyText('pv-boiler-separate', separate && !separate.hidden ?
+      'Boiler hors barre : ' + kwh(solar) : '');
     const parts = !byIndex && !validSite && allocation && !allocation.boiler_only_export ? [
       ['pv','Vers le boiler',solar], ['house','Autres usages attribués',allocation.other_kwh],
       ['pv-grid','Injection réseau',exported]
@@ -617,6 +655,10 @@
       (allocation.boiler_only_export ? 'Origine boiler seule : période distincte' :
        'Bilan partiel : ' + kwh(self + exported) + ' sur les périodes qualifiées · jusqu’à ' + when(allocation.through)) :
       'Répartition indisponible';
+    normalEnergyText('pv-home-status', valid(self) && valid(exported) ?
+      'Bilan partiel : ' + kwh(self + exported) : 'Répartition indisponible');
+    el('pv-home-self')?.classList?.toggle('diagnostic-only',
+      parts.some(([kind,, value]) => kind === 'pv-local' && valid(self) && value === self));
     if (el('pv-home-status-detail')) el('pv-home-status-detail').textContent =
       indicativeDuration(covered?.seconds) || '';
     el('pv-home-note').textContent = data.production_through ?
@@ -626,6 +668,8 @@
   function render(data) {
     const separate = el('pv-boiler-separate');
     if (separate) { separate.hidden = true; separate.textContent = ''; }
+    normalEnergyText('pv-boiler-separate', '');
+    el('pv-home-self')?.classList?.toggle('diagnostic-only', false);
     const dailyReached = data.daily_goal_reached === true;
     const remaining = dailyReached ? 0 : data.remaining_kwh;
     const indicative = data.indicative_display || {};
@@ -689,6 +733,8 @@
     if (el('ce-status')) el('ce-status').textContent = !valid(boiler) ? 'Répartition indisponible' :
       !reconcile ? 'Part solaire connue · total non comparable' :
       !complete ? 'Bilan partiel · périodes couvertes seulement' : '';
+    normalEnergyText('ce-status', !valid(boiler) ? 'Répartition indisponible' :
+      !reconcile ? 'Périodes différentes' : !complete ? 'Bilan partiel' : '');
     if (el('ce-status-detail')) el('ce-status-detail').textContent = valid(indicative.requested_observed_kwh) ?
       'Demande observée (estimation distincte) : ' + kwh(indicative.requested_observed_kwh) : '';
     el('ce-note').textContent = [
@@ -731,6 +777,11 @@
       (aligned || showSite || oldPartial) ?
       'Bilan partiel : ' + kwh(barTotal) + ' sur les périodes couvertes' : 'Répartition indisponible';
     el('pv-home-status').textContent = [pvStatus, fallbackAt ? 'PV relevé à ' + fallbackAt : ''].filter(Boolean).join(' · ');
+    normalEnergyText('pv-home-status', [!pvStatus ? '' : byIndex || aligned || showSite || oldPartial ?
+      'Bilan partiel : ' + kwh(barTotal) : 'Répartition indisponible',
+      fallbackAt ? 'Dernier relevé à ' + fallbackAt : ''].filter(Boolean).join(' · '));
+    el('pv-home-self')?.classList?.toggle('diagnostic-only',
+      partsPV.some(([kind,, value]) => kind === 'pv-local' && valid(autoconsumed) && value === autoconsumed));
     if (el('pv-home-status-detail')) el('pv-home-status-detail').textContent =
       indicativeDuration(aligned ? combined.seconds : showSite ? site.seconds : data.balance_covered_seconds) || '';
     el('pv-home-note').textContent = [
@@ -752,7 +803,7 @@
   let confirmedSnapshot = null;
   const dayInput = el('energy-day'), previous = el('energy-prev'), next = el('energy-next'),
     todayButton = el('energy-today'), stamp = el('energy-snapshot-status'), pvDay = el('pv-home-day');
-  const show = (data, message = '', snapshot = null) => {
+  const show = (data, message = '', snapshot = null, lastCounter = null) => {
     displayedSnapshot = snapshot;
     if (frozenCopyButton) frozenCopyButton.disabled = !snapshot;
     if (stamp) stamp.textContent = message;
@@ -768,6 +819,19 @@
     }
     if (pvDay) pvDay.textContent = message || 'Aujourd’hui · cumul en cours';
     render(message ? {...data, archive_message:message} : data);
+    const counterNote = el('pv-home-last-counter');
+    if (counterNote) {
+      const reported = Date.parse(lastCounter?.at);
+      const mayShow = !selected && !!today && lastCounter?.day === today &&
+        !valid(data.production_kwh) && valid(lastCounter?.value) && Number.isFinite(reported);
+      counterNote.hidden = !mayShow;
+      counterNote.textContent = '';
+      if (mayShow) {
+        el('pv-home-total').textContent = kwh(lastCounter.value);
+        counterNote.textContent = 'Dernier relevé Solarman à ' + new Date(reported)
+          .toLocaleTimeString('fr-CH', {timeZone:'Europe/Zurich',hour:'2-digit',minute:'2-digit'});
+      }
+    }
     const ratio=el('pv-home-ratio');
     if(ratio&&!el('pv-home-status')?.textContent)ratio.textContent=ratio.textContent.replace(' sur la part ventilée','');
     const dateText = el('energy-date-text');
@@ -804,9 +868,9 @@
   function showLive() {
     const warning = live?.energy_snapshot_error ? 'Lecture du bilan figé temporairement indisponible' : '';
     if (confirmedSnapshot) {
-      show(confirmedSnapshot.data, [snapshotLabel(confirmedSnapshot), warning].filter(Boolean).join(' · '), confirmedSnapshot);
+      show(confirmedSnapshot.data, [snapshotLabel(confirmedSnapshot), warning].filter(Boolean).join(' · '), confirmedSnapshot, warning ? null : live?.last_daily_pv_display);
     } else {
-      show(warning ? {} : live || {}, warning);
+      show(warning ? {} : live || {}, warning, null, warning ? null : live?.last_daily_pv_display);
     }
   }
   async function selectDay(day) {
