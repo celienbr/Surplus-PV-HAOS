@@ -1,5 +1,13 @@
 # Surplus PV — Canal de distribution Home Assistant OS
 
+## 1.1.8 • Diagnostic des bilans figés
+
+Les nouveaux bilans figés peuvent conserver les agrégats diagnostiques disponibles lorsque la télémétrie facultative est activée. La part non attribuée distingue un reliquat observé sur des intervalles qualifiés et un motif indéterminé. Les calculs et les anciens bilans restent inchangés.
+
+**Mise à jour** — Sauvegarder l’application et ses données avant de choisir « Mettre à jour » dans Home Assistant. En cas de régression, restaurer la sauvegarde précédente. Les essais sur doubles ne constituent pas une validation sur installation physique.
+
+[Guide de l’application](haos_diagnostic/DOCS.md) · [Historique](haos_diagnostic/CHANGELOG.md)
+
 ## 1.1.7 • Diagnostics facultatifs de couverture
 
 La télémétrie facultative ajoute des exemples bornés de prévisions et de relevés PV/réseau, ainsi que les énergies et durées des intervalles de bilan qualifiés. Les périodes inconnues ne sont pas extrapolées. Les calculs de bilan et les commandes restent inchangés.

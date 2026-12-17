@@ -76,6 +76,31 @@ class DailyEnergySnapshots:
             'boiler_total', 'boiler_attribution',
         }
         payload = {key: value for key, value in data.items() if key in keep}
+        # Opt-in aggregate only: never persist interval examples or raw inputs.
+        evidence = data.get('boiler_interval_evidence')
+        if isinstance(evidence, dict):
+            fields = ('seconds', 'solar_wh', 'grid_wh', 'convention_wh',
+                      'strict_wh', 'strict_seconds', 'convention_seconds')
+            bounded = {}
+            for key in fields:
+                value = evidence.get(key)
+                limit = 90000 if key.endswith('seconds') else 5000000
+                if type(value) in (int, float) and 0 <= value <= limit and isfinite(value):
+                    bounded[key] = value
+            def equal(a, b):
+                return abs(a-b) <= max(1e-6, 1e-9*max(abs(a),abs(b)))
+            if (len(bounded) == len(fields)
+                    and equal(bounded['seconds'],bounded['strict_seconds']+bounded['convention_seconds'])
+                    and equal(bounded['solar_wh']+bounded['grid_wh'],
+                              bounded['strict_wh']+bounded['convention_wh'])
+                    and bounded['convention_wh'] <= bounded['grid_wh']+1e-6):
+                wh = evidence.get('qualified_unattributed_wh')
+                seconds = evidence.get('qualified_unattributed_seconds')
+                if (type(wh) in (int,float) and 0 <= wh <= 5000000 and isfinite(wh)
+                        and type(seconds) in (int,float) and 0 <= seconds <= bounded['seconds']+1e-6
+                        and isfinite(seconds)):
+                    bounded.update(qualified_unattributed_wh=wh, qualified_unattributed_seconds=seconds)
+                payload['boiler_interval_evidence'] = bounded
         payload.update(daily_goal_reached=True, remaining_kwh=0)
         with self.store.lock, self.store.db:
             self.store.db.execute(

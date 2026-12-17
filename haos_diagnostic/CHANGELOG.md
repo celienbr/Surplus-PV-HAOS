@@ -1,3 +1,9 @@
+# 1.1.8 — Diagnostic des bilans figés
+
+- Les nouveaux bilans figés conservent les agrégats diagnostiques qualifiés disponibles lorsque la télémétrie est activée.
+- La part non attribuée distingue le reliquat observé sur des intervalles qualifiés et le motif indéterminé.
+- Les calculs énergétiques et les anciens bilans restent inchangés.
+
 # 1.1.7 — Diagnostics facultatifs de couverture
 
 - L’export de diagnostic opt-in précise les prévisions et les couples PV/réseau observés, avec exemples bornés.

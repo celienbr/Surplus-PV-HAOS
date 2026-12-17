@@ -277,7 +277,7 @@ class BoilerEnergy:
             for _ in export_pending:
                 self.export_pending.popleft()
 
-    def daily(self, now, *, attribute, known_by=None, observer=None):
+    def daily(self, now, *, attribute, known_by=None, observer=None, unattributed_observer=None):
         now = now.astimezone(UTC)
         start = now.astimezone(ZONE).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
         bounds = start.isoformat(), now.isoformat()
@@ -343,7 +343,8 @@ class BoilerEnergy:
                       continuity=event[2] if event else 'ABSENT',
                       meter_status=event[3] if event else None)
         try:
-            share = attribution(windows, qualified, observer=observer)
+            share = attribution(windows, qualified, observer=observer,
+                                unattributed_observer=unattributed_observer)
             if attribute and qualified_ok:
                 overlay = nonoverlapping_export(windows, qualified, exports, known_by=known_by or now)
                 if overlay['seconds']:
@@ -378,7 +379,7 @@ class BoilerEnergy:
             return sorted(strict + estimates, key=lambda row: (row[1], row[6].endswith(CONVENTIONAL_ZERO)))
 
 
-def attribution(windows, qualified, observer=None):
+def attribution(windows, qualified, observer=None, unattributed_observer=None):
     """Reuse qualified allocations only where they match the independent series."""
     seconds = total = solar = grid = other = export = convention_grid = 0.
     through = cursor = None
@@ -414,6 +415,11 @@ def attribution(windows, qualified, observer=None):
                 continue
             width = (end - start).total_seconds()
             t, s, g, o, x = [(v + w) * width / (2 * WS_PER_KWH) for v, w in zip(*accum)]
+            if unattributed_observer is not None:
+                try:
+                    unattributed_observer(start, end, max(0., t-s-g)*1000)
+                except Exception:
+                    pass  # Optional evidence never changes accounting.
             if observer is not None:
                 try:
                     observer(start, end, s * 1000, g * 1000,
