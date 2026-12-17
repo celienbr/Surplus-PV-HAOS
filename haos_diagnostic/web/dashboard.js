@@ -102,6 +102,19 @@ function render(p,requestStarted){
  text("pv-tomorrow",kwh(tomorrow));
  text("pv-headline",isnum(today)?"+ "+kwh(today):"Indisponible");
  text("pv-message",prof.solar_error||w.pv_error||"Prévisions horaires Forecast.Solar disponibles.");
+ const daily=prof.daily_pv_diagnostic||{}, labels={OK:'valide',NOT_READ:'non lu',READ_ERROR:'lecture impossible',STALE:'périmé ou futur',UNAVAILABLE:'indisponible',INVALID:'valeur invalide',INVALID_UNIT:'unité invalide',TIMESTAMP_MISSING:'date absente',TIMESTAMP_INVALID:'date invalide',FUTURE:'date future',};
+ const elapsed=(Date.now()-Date.parse(prof.generated_at))/1000;
+ const dayDetail=key=>{const v=daily[key]||{},age=v.age_s;
+  const seconds=Number.isFinite(age)&&Number.isFinite(elapsed)&&elapsed>=0?Math.max(0,Math.round(age+elapsed)):null;
+  return (labels[v.status]||'non vérifié')+(seconds!==null?' · âge '+seconds+' s':'');};
+ const alarm=p.application_health?.alarms?.find(a=>a.id==='A006');
+ const alarmState=['OK','DEFAUT','NON_VERIFIABLE','DESACTIVE'].includes(alarm?.state)?alarm.state:'non vérifié';
+ const hourly=['OK','PARTIAL','UNAVAILABLE','NOT_CONFIGURED','WAITING'].includes(prof.solar_status)?prof.solar_status:'non vérifié';
+ const count=Number.isInteger(prof.solar_hourly_complete_hours)&&prof.solar_hourly_complete_hours>=0&&prof.solar_hourly_complete_hours<=48?prof.solar_hourly_complete_hours:null;
+ text('forecast-solar-diagnostic','Aujourd’hui : '+dayDetail('today')+' · demain : '+dayDetail('tomorrow')+
+  ' · horaire '+hourly+(count!==null?' · '+count+'/48 h couvertes':'')+
+  ' · profil actualisé '+(Number.isFinite(elapsed)&&elapsed>=0&&elapsed<=604800?'il y a '+Math.round(elapsed)+' s':'à une date inconnue')+
+  ' · âge fournisseur inconnu · A006 '+alarmState);
  text("profile-today",kwh(today));
  text("profile-tomorrow",kwh(tomorrow));
  if(isnum(prof.current_temperature_c)||isnum(tomorrowTemp))tag("meteo-tag","ok","Actif");

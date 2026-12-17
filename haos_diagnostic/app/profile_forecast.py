@@ -148,16 +148,57 @@ def make_hourly_profile(options: dict, now: datetime, client) -> dict:
         result["current_temperature_c"] = read_current_temperature_c(client, source)
     except (OSError, ValueError, TypeError, KeyError, AttributeError, TimeoutError) as err:
         result["current_temperature_error"] = str(err)[:180]
-    # Daily PV sensors are independent of optimisation and hourly setup.
-    try:
-        today = forecast_kwh(client.get_state(options["forecast_today_entity"]), now)
-        tomorrow = forecast_kwh(client.get_state(options["forecast_tomorrow_entity"]), now)
+    # Capture bounded, non-sensitive evidence from the same reads used by the
+    # planner. Do not add service calls or change the all-or-nothing result.
+    daily_diagnostic = {key: {'status': 'NOT_READ', 'age_s': None} for key in ('today', 'tomorrow')}
+    result['daily_pv_diagnostic'] = daily_diagnostic
+    def read_daily(key, entity):
+        item = daily_diagnostic[key]
+        try:
+            state = client.get_state(entity)
+        except (OSError, ValueError, KeyError, TypeError, TimeoutError, AttributeError):
+            item['status'] = 'READ_ERROR'
+            raise
+        if isinstance(state, dict):
+            try:
+                stamp = _instant(state.get('last_updated'))
+                age = (now - stamp).total_seconds()
+                if isfinite(age) and -300 <= age <= 604800:
+                    item['age_s'] = round(age)
+            except (ValueError, TypeError, OverflowError):
+                pass
+        try:
+            reading = forecast_kwh(state, now)
+        except (ValueError, TypeError, KeyError, AttributeError) as error:
+            reason = str(error)
+            item['status'] = (
+                ('FUTURE' if item['age_s'] is not None and item['age_s'] < 0 else 'STALE')
+                if reason.startswith('Forecast.Solar stale') else
+                'UNAVAILABLE' if reason.startswith('Forecast.Solar sensor unavailable') else
+                'INVALID_UNIT' if reason.startswith('Forecast.Solar expected kWh') else
+                'TIMESTAMP_MISSING' if reason.startswith('Forecast.Solar sensor update time absent') else
+                'TIMESTAMP_INVALID' if reason in ('Invalid forecast update timestamp',
+                    'Forecast.Solar update must carry timezone') else 'INVALID')
+            raise
+        item['status'] = 'OK'
+        return reading
+    # Read both HA states independently for diagnosis. Preserve the planner's
+    # existing all-or-nothing daily result and its first error.
+    daily_values, daily_errors = {}, []
+    for key, option in (('today', 'forecast_today_entity'), ('tomorrow', 'forecast_tomorrow_entity')):
+        try:
+            daily_values[key] = read_daily(key, options[option])
+        except (OSError, ValueError, KeyError, TypeError, TimeoutError, AttributeError) as error:
+            daily_errors.append(error)
+    if not daily_errors:
+        today, tomorrow = daily_values['today'], daily_values['tomorrow']
         result["daily_pv_status"] = "OK"
         result["daily_pv_updated_at"] = min(today.updated_at, tomorrow.updated_at).isoformat()
         result["daily_today_remaining_kwh"] = round(today.value_kwh, 2)
         result["daily_tomorrow_kwh"] = round(tomorrow.value_kwh, 2)
-    except (OSError, ValueError, KeyError, TypeError, TimeoutError, AttributeError) as error:
-        result["daily_pv_error"] = str(error)[:200]
+    else:
+        result["daily_pv_error"] = str(daily_errors[0])[:200]
+    result["solar_hourly_complete_hours"] = 0
     solar_id = options.get("forecast_solar_entry_id", "").strip()
     if solar_id:
         try:
@@ -171,6 +212,7 @@ def make_hourly_profile(options: dict, now: datetime, client) -> dict:
                 point.update(values)
                 if values["pv_w"] is not None:
                     hits += 1
+            result["solar_hourly_complete_hours"] = hits
             if not hits:
                 raise ValueError("Prévision PV horaire absente des 48 h à venir")
             result["solar_status"] = "PARTIAL" if hits < 48 else "OK"
