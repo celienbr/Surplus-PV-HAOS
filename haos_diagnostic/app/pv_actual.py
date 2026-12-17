@@ -84,6 +84,9 @@ def derive(power, grid, options, now):
         return result
     pv_at=parse_time(power['at'])
     grid_at=parse_time(grid['updated_at'])-timedelta(seconds=float(grid['meter_age_s']))
+    # Preserve timing of the rejected pair for the diagnostic view only.
+    result.update(pv_at=pv_at.isoformat(), grid_at=grid_at.isoformat(),
+                  sync_delta_seconds=abs((pv_at-grid_at).total_seconds()))
     if abs((pv_at-grid_at).total_seconds())>SYNC_SECONDS:
         result['reason']='Autoconsommation : non disponible — mesures non synchronisées (15 s)'
         return result

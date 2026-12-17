@@ -1,3 +1,9 @@
+# 1.1.6 — Diagnostics de prévision et autoconsommation
+
+- En mode Diagnostic, les prévisions distinguent les états et âges des capteurs du jour et du lendemain, la couverture horaire et l’état A006.
+- Le diagnostic de l’autoconsommation précise le motif d’indisponibilité et les âges et écarts de temps connus.
+- Les données indisponibles restent distinctes de zéro. Les calculs de bilan et les commandes sont inchangés.
+
 # 1.1.5 — Diagnostic du bilan boiler
 
 - Le diagnostic des intervalles distingue les relevés, leur provenance et la convention comptable PV absente ou périmée.

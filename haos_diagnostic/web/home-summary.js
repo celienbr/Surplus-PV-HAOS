@@ -92,6 +92,23 @@
     if(v!==null)doc.getElementById('pv-accueil-'+key).textContent=(v/1000).toLocaleString('fr-CH',{minimumFractionDigits:2,maximumFractionDigits:3})+' kW';
    }
   }
+  const reason=doc.getElementById('pv-accueil-diagnostic');
+  if(reason){
+   const messages={
+    'Autoconsommation : non disponible — topologie non confirmée':'Topologie non confirmée',
+    'Autoconsommation : non disponible — production AC non valide':'Production AC non valide ou absente',
+    'Autoconsommation : non disponible — deux canaux réseau récents requis':'Deux canaux réseau récents requis',
+    'Autoconsommation : non disponible — mesures non synchronisées (15 s)':'Mesures séparées de plus de 15 s',
+    'Autoconsommation : non disponible — export supérieur à la production AC':'Export supérieur à la production AC'
+   };
+   const flow=data?.self_consumption?.power, power=data?.pv_actual?.power;
+   const age=t=>{const n=stamp(t);return Number.isFinite(n)&&n<=now+2000?Math.max(0,Math.round((now-n)/1000))+' s':'inconnu';};
+   const diff=flow?.sync_delta_seconds;
+   reason.textContent=(messages[data?.self_consumption?.reason] ||
+     (m.local!==null?'Mesures synchronisées':'Données indisponibles ou non confirmées'))+
+     ' · âge PV '+age(power?.at)+' · âge réseau '+age(flow?.grid_at)+
+     (Number.isFinite(diff)&&diff>=0&&diff<=86400?' · écart '+diff.toLocaleString('fr-CH',{maximumFractionDigits:1})+' s':'');
+  }
   const row=doc.getElementById('pv-accueil-remainder');if(row)row.hidden=!(m.local>0);
   const track=doc.getElementById('pv-accueil-track');if(track)track.style.setProperty('--pv-share',(m.ratio??0)+'%');
   if(track)track.dataset.split=String(m.ratio!==null);
