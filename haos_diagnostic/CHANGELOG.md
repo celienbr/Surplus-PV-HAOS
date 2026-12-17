@@ -1,3 +1,9 @@
+# 1.1.7 — Diagnostics facultatifs de couverture
+
+- L’export de diagnostic opt-in précise les prévisions et les couples PV/réseau observés, avec exemples bornés.
+- Les intervalles de bilan qualifiés fournissent des énergies et durées réellement intégrées ; les périodes inconnues restent distinctes.
+- Aucun changement des calculs de bilan, de la commande ou des protections.
+
 # 1.1.6 — Diagnostics de prévision et autoconsommation
 
 - En mode Diagnostic, les prévisions distinguent les états et âges des capteurs du jour et du lendemain, la couverture horaire et l’état A006.

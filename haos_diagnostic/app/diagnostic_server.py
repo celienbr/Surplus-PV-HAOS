@@ -481,7 +481,8 @@ class Diagnostic:
         self.record_stop = Event()
         self.record_dropped = 0
         self.energy_dashboard = EnergyDashboard(history_store) if history_store else None
-        self.pv_actual = PVAcquisition(self.options, self.client, history_store)
+        self.pv_actual = PVAcquisition(self.options, self.client, history_store,
+                                       telemetry_enabled=self.trace_enabled)
         self.balance_grid_epoch = 0
         self.balance_grid_direction = 0
         self.energy_balance = None
@@ -2471,7 +2472,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.1.6",
+            "version": "1.1.7",
             "weather_toggle_token": self.weather_toggle_token,
             "read_only": False,
             "temperature_source": self.temperature_source,
@@ -2506,6 +2507,10 @@ class Diagnostic:
             return
         with self.lock:
             grid_snapshot = dict(self.latest)
+            if self.trace_enabled:
+                # Same locked observation as the grid consumed by derive();
+                # never attach sensors from the later balance calculation.
+                grid_snapshot['sensors'] = dict(self.sensor_diagnostics)
         observations = self.pv_actual.poll(grid_snapshot, now)
         if self.energy_balance is None:
             return
@@ -2788,8 +2793,27 @@ def comfort_bar_data(diag, now, water, options, *, for_snapshot=False):
     boiler_energy = getattr(diag, 'boiler_energy', None)
     if boiler_energy is not None:
         try:
-            data['boiler_total'], data['boiler_attribution'] = boiler_energy.daily(
-                now, attribute=topology_verified, known_by=known_by)
+            if getattr(diag, 'trace_enabled', False) and not for_snapshot:
+                evidence = {'seconds':0.,'solar_wh':0.,'grid_wh':0.,'convention_wh':0.,
+                            'strict_wh':0.,'strict_seconds':0.,'convention_seconds':0.,'examples':[]}
+                def observe_interval(start, end, solar, grid, convention):
+                    evidence['seconds'] += (end-start).total_seconds()
+                    evidence['solar_wh'] += solar; evidence['grid_wh'] += grid
+                    if convention:
+                        evidence['convention_wh'] += grid
+                        evidence['convention_seconds'] += (end-start).total_seconds()
+                    else:
+                        evidence['strict_wh'] += solar+grid
+                        evidence['strict_seconds'] += (end-start).total_seconds()
+                    evidence['examples'] = (evidence['examples'] + [{'start':start.isoformat(),
+                        'end':end.isoformat(),'solar_wh':solar,'grid_wh':grid,
+                        'convention':convention}])[-4:]
+                data['boiler_total'], data['boiler_attribution'] = boiler_energy.daily(
+                    now, attribute=topology_verified, known_by=known_by, observer=observe_interval)
+                data['boiler_interval_evidence'] = evidence
+            else:
+                data['boiler_total'], data['boiler_attribution'] = boiler_energy.daily(
+                    now, attribute=topology_verified, known_by=known_by)
         except Exception:
             data['boiler_total'], data['boiler_attribution'] = {'status': 'HISTORY_READ_ERROR'}, None
             LOG.warning('Historique indépendant du boiler illisible')
@@ -3144,12 +3168,24 @@ def handler_factory(diag: Diagnostic):
                 if path == "/api/telemetry":
                     # Native HA REST sensors need no settings/session token.
                     control_decision = state.get('control_decision')
+                    profile = state.get('profile')
+                    health = state.get('application_health')
                     state = {key: state[key] for key in (
                         "version", "read_only", "physical_outputs", "temperature_source",
                         "water_temperature_c", "updated_at", "status", "meter_w",
                         "requested_boiler_w", "control_state", "comfort")}
                     state['control_decision'] = control_decision
                     state['decision_trace_v2'] = trace
+                    if getattr(diag, 'trace_enabled', False):
+                        profile = profile or {}
+                        state['forecast_diagnostic'] = {
+                            'profile': {k:profile.get(k) for k in ('generated_at','daily_pv_diagnostic',
+                                       'solar_status','solar_hourly_complete_hours')},
+                            'health': {'alarms':[{'id':'A006','state':a.get('state')}
+                                      for a in (health or {}).get('alarms',[]) if a.get('id')=='A006']}}
+                        sample = diag.pv_actual.snapshot().get('self') or {}
+                        state['self_diagnostic'] = {k:sample.get(k) for k in
+                            ('observed_at','reason','pv_at','grid_at','sync_delta_seconds','grid_capture','pv_capture')}
                 body = json.dumps(state, ensure_ascii=False, allow_nan=False).encode("utf-8")
                 content_type = "application/json; charset=utf-8"
             else:
