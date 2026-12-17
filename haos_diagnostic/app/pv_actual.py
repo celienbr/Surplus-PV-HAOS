@@ -72,6 +72,18 @@ def derive(power, grid, options, now):
                        'Autoconsommation : non disponible')
     result['source']='Calcul : PV AC Sofar − export gPlugK'
     result['house_w']=None
+    if options.get('telemetry_preview') is True or (options.get('telemetry_export') is True and
+            options.get('telemetry_private_actions_off_verified') is True):
+        # Copy metadata from the very grid snapshot used below, never from a
+        # later control cycle. Values are filtered again by the exporter.
+        try:
+            sensors=grid.get('sensors') or {}
+            result['grid_capture']={name:{'health':(sensors.get(name) or {}).get('health'),
+                                          'reported_at':(sensors.get(name) or {}).get('reported_at')}
+                                    for name in ('pi','po')}
+            result['pv_capture']={'status':power.get('status'), 'at':power.get('at')}
+        except Exception:
+            pass  # Optional evidence must not alter the calculation.
     if not options['pv_self_consumption_topology_verified']:
         result['reason']='Autoconsommation : non disponible — topologie non confirmée'
         return result
@@ -105,8 +117,9 @@ def derive(power, grid, options, now):
 
 
 class PVAcquisition:
-    def __init__(self, options, client, store=None):
+    def __init__(self, options, client, store=None, *, telemetry_enabled=False):
         self.options=options;self.client=client;self.lock=RLock();self.previous={}
+        self.telemetry_enabled=telemetry_enabled is True
         self.enabled=any(options[key] for key in KINDS.values())
         self.history=None;self.storage_error=None
         if store is not None:
@@ -163,7 +176,9 @@ class PVAcquisition:
                 if item['anchor']:
                     self.previous[kind]=deepcopy(item)
                 observations[kind]=item
-            observations['self']=derive(observations['power'],grid,self.options,now)
+            diagnostic_options = ({**self.options, 'telemetry_preview':True}
+                                  if self.telemetry_enabled else self.options)
+            observations['self']=derive(observations['power'],grid,diagnostic_options,now)
             self.latest=observations
         if self.history:
             try:

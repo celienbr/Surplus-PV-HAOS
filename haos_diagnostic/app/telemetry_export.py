@@ -158,6 +158,23 @@ def comfort_energy(payload, t):
             unknown = total_kwh
         elif share.get('subset_of_boiler_total') is True and pv is not None and grid is not None:
             unknown = num(max(0,total['kwh']-share['boiler_kwh']-share['grid_kwh']),0,5000)
+    evidence = obj(d.get('boiler_interval_evidence'))
+    examples = evidence.get('examples') if isinstance(evidence.get('examples'), list) else []
+    intervals = []
+    for item in examples[-4:]:
+        item=obj(item); a=parse_stamp(item.get('start')); b=parse_stamp(item.get('end'))
+        if a and b and a < b and (b-a).total_seconds() <= 180:
+            intervals.append({'start':stamp(a.timestamp()),'end':stamp(b.timestamp()),
+                'solar_wh':num(item.get('solar_wh'),0,5000),'grid_wh':num(item.get('grid_wh'),0,5000),
+                'convention':flag(item.get('convention'))})
+    interval_evidence = ({'seconds':num(evidence.get('seconds'),0,90000),
+        'solar_wh':num(evidence.get('solar_wh'),0,5000000),
+        'grid_wh':num(evidence.get('grid_wh'),0,5000000),
+        'convention_wh':num(evidence.get('convention_wh'),0,5000000),
+        'strict_wh':num(evidence.get('strict_wh'),0,5000000),
+        'strict_seconds':num(evidence.get('strict_seconds'),0,90000),
+        'convention_seconds':num(evidence.get('convention_seconds'),0,90000),
+        'examples':intervals} if evidence and not valid else None)
     return {"state": "FROZEN" if valid else "LIVE", "local_day": day,
             "captured_at": stamp(at.timestamp()) if valid else None,
             **{k: num(d.get(k), 0, 5000) for k in
@@ -171,7 +188,8 @@ def comfort_energy(payload, t):
             **{key: stamp(parsed.timestamp()) if (parsed:=parse_stamp(value)) else None
                for key,value in (("period_start", d.get("period_start")),("production_through",d.get("production_through")),
                                  ("boiler_through",obj(d.get("boiler_total")).get("through")),
-                                 ("qualified_through",obj(d.get("boiler_attribution")).get("through")))}}
+                                 ("qualified_through",obj(d.get("boiler_attribution")).get("through")))},
+            **({'interval_evidence':interval_evidence} if interval_evidence is not None else {})}
 
 
 # Outbound projection: accept only bounded scalars, finite codes and ISO dates.
@@ -255,11 +273,120 @@ def read_comfort_summary(src, t):
     return comfort_energy(payload, time.time() if payload is not None else t)
 
 
-def latest_blob(sample, energy, t, lost, exceptional):
+def latest_blob(sample, energy, t, lost, exceptional, diagnostics=None):
     return json.dumps({"schema": 2, "created_at": stamp(t), "sample": sample,
                        "energy_estimates": energy, "expired_local_batches": lost,
-                       "exceptional": exceptional}, allow_nan=False, separators=(",", ":"),
+                       "exceptional": exceptional, **({'diagnostics': diagnostics} if diagnostics is not None else {})}, allow_nan=False, separators=(",", ":"),
                       sort_keys=True).encode()
+
+
+class DiagnosticEvidence:
+    """Small in-memory opt-in summary; never infer missing origins or quota."""
+    FORECAST = {'OK','NOT_READ','READ_ERROR','STALE','UNAVAILABLE','INVALID','INVALID_UNIT',
+                'TIMESTAMP_MISSING','TIMESTAMP_INVALID','FUTURE'}
+    HOURLY = {'OK','PARTIAL','UNAVAILABLE','NOT_CONFIGURED','WAITING'}
+    REASONS = {
+        'Calcul sur mesures synchronisées ; topologie confirmée':'ACCEPTED',
+        'Autoconsommation : non disponible — topologie non confirmée':'TOPOLOGY_UNVERIFIED',
+        'Autoconsommation : non disponible — production AC non valide':'PV_UNAVAILABLE',
+        'Autoconsommation : non disponible — deux canaux réseau récents requis':'GRID_UNAVAILABLE',
+        'Autoconsommation : non disponible — mesures non synchronisées (15 s)':'CLOCK_SKEW',
+        'Autoconsommation : non disponible — export supérieur à la production AC':'EXPORT_EXCEEDS_PV',
+    }
+    def __init__(self):
+        self.forecast_events=[]; self.last_forecast=None; self.last_good=None
+        self.counts={}; self.examples=[]; self.last_self=None; self.last_accepted=None
+
+    def observe(self, payload, t):
+        data=obj(payload); forecast=obj(data.get('forecast_diagnostic')); p=obj(forecast.get('profile'))
+        health=obj(forecast.get('health')); alarms=health.get('alarms')
+        alarm=next((obj(a).get('state') for a in alarms if obj(a).get('id')=='A006'),None) if isinstance(alarms,list) else None
+        alarm=alarm if alarm in ('OK','DEFAUT','NON_VERIFIABLE','DESACTIVE') else None
+        daily=obj(p.get('daily_pv_diagnostic')); generated=parse_stamp(p.get('generated_at'))
+        def day(name):
+            entry=obj(daily.get(name)); status=entry.get('status'); n=num(entry.get('age_s'),-300,604800)
+            elapsed=t-generated.timestamp() if generated else None
+            return {'status':status if status in self.FORECAST else None,
+                    'age_s':num(n+elapsed,-300,604800) if n is not None and elapsed is not None and 0<=elapsed<=604800 else None}
+        hourly=p.get('solar_status'); hourly=hourly if hourly in self.HOURLY else None
+        f={'at':stamp(t),'alarm':alarm,'today':day('today'),'tomorrow':day('tomorrow'),
+           'hourly':hourly,'covered_hours':num(p.get('solar_hourly_complete_hours'),0,48)}
+        if (alarm=='OK' and hourly=='OK' and f['today']['status']=='OK' and
+                f['tomorrow']['status']=='OK' and generated is not None and generated.timestamp()<=t):
+            self.last_good=stamp(generated.timestamp())
+        signature=(alarm,f['today']['status'],f['tomorrow']['status'],hourly)
+        if signature!=self.last_forecast:
+            self.forecast_events=(self.forecast_events+[f])[-8:];self.last_forecast=signature
+        self.forecast=f
+        source=obj(data.get('self_diagnostic')); reason=self.REASONS.get(source.get('reason'),'UNKNOWN')
+        if not source: return
+        captured=parse_stamp(source.get('observed_at'))
+        captured_t=captured.timestamp() if captured is not None and captured.timestamp()<=t+2 else None
+        def channel(name):
+            raw=obj(obj(source.get('grid_capture')).get(name)); at=parse_stamp(raw.get('reported_at'))
+            status=raw.get('health')
+            return {'status':status if status in ('FRESH','STALE','UNAVAILABLE','UNKNOWN','ERROR') else None,
+                    'at':stamp(at.timestamp()) if at else None,
+                    'age_s':num(captured_t-at.timestamp(),-2,604800) if at and captured_t is not None else None}
+        def ts(name):
+            x=parse_stamp(source.get(name));return stamp(x.timestamp()) if x else None
+        event={'at':stamp(t),'capture_at':stamp(captured_t) if captured_t is not None else None,
+               'reason':reason,'pv_at':ts('pv_at'),'grid_at':ts('grid_at'),
+               'delta_s':num(source.get('sync_delta_seconds'),0,86400),'pi':channel('pi'),'po':channel('po')}
+        pv=obj(source.get('pv_capture')); pv_at=parse_stamp(pv.get('at')); status=pv.get('status')
+        event['pv']={'status':status if status in ('OK','STALE','UNAVAILABLE','ERROR','INVALID','UNCONFIGURED','ANOMALY','CONFLICT','LATE') else None,
+                     'at':stamp(pv_at.timestamp()) if pv_at else None,
+                     'age_s':num(captured_t-pv_at.timestamp(),-2,604800) if pv_at and captured_t is not None else None}
+        signature=(event['reason'],event['pv_at'],event['grid_at'],event['pi']['at'],event['po']['at'])
+        if signature!=self.last_self:
+            self.counts[reason]=min(1000000,self.counts.get(reason,0)+1)
+            self.examples=(self.examples+[event])[-8:];self.last_self=signature
+            if reason=='ACCEPTED': self.last_accepted=event
+
+    def snapshot(self):
+        return {'forecast':{'current':getattr(self,'forecast',None),'last_good_at':self.last_good,
+                            'transitions':self.forecast_events},
+                'self_consumption':{'counts':dict(self.counts),'examples':list(self.examples),
+                                    'last_accepted':self.last_accepted}}
+
+
+def comfort_diagnostic(energy):
+    """Project known totals only; no Wh can be invented for unknown intervals."""
+    if energy is None:
+        return {'state':'NOT_READ'}
+    value=obj(energy); state=value.get('state')
+    if state in ('COMFORT_READ_UNAVAILABLE','COMFORT_RESPONSE_INVALID','ARCHIVE_UNAVAILABLE'):
+        return {'state':'READ_ERROR','reason':state}
+    if state not in ('LIVE','FROZEN'):
+        return {'state':'UNKNOWN'}
+    total=num(value.get('boiler_total_kwh'),0,5000)
+    day=value.get('local_day')
+    day=day if type(day) is str and re.fullmatch(r'20[0-9]{2}-[0-9]{2}-[0-9]{2}',day) else None
+    captured=parse_stamp(value.get('captured_at'))
+    if total is None:
+        return {'state':'ABSENT','local_day':day}
+    def wh(key):
+        n=num(value.get(key),0,5000)
+        return num(n*1000,0,5000000) if n is not None else None
+    qualified = value.get('boiler_unknown_kwh') is not None
+    raw=obj(value.get('interval_evidence'))
+    bounded=[]
+    for entry in (raw.get('examples') if isinstance(raw.get('examples'),list) else [])[-4:]:
+        entry=obj(entry); start=parse_stamp(entry.get('start')); end=parse_stamp(entry.get('end'))
+        if start and end and 0 < (end-start).total_seconds() <= 180:
+            bounded.append({'start':stamp(start.timestamp()),'end':stamp(end.timestamp()),
+                'solar_wh':num(entry.get('solar_wh'),0,5000),'grid_wh':num(entry.get('grid_wh'),0,5000),
+                'convention':flag(entry.get('convention'))})
+    intervals = ({**{key:num(raw.get(key),0,90000 if key.endswith('seconds') else 5000000)
+                        for key in ('seconds','solar_wh','grid_wh','convention_wh',
+                                    'strict_wh','strict_seconds','convention_seconds')},
+                  'examples':bounded} if raw else None)
+    return {'state':state,'local_day':day,'captured_at':stamp(captured.timestamp()) if captured else None,
+            'total_wh':wh('boiler_total_kwh'),'solar_wh':wh('qualified_boiler_kwh') if qualified else None,
+            'grid_wh':wh('qualified_grid_kwh') if qualified else None,'unattributed_wh':wh('boiler_unknown_kwh'),
+            'grid_convention_wh':wh('qualified_grid_convention_kwh') if qualified else None,
+            'uncovered_wh':None,'reason_aggregates':None,
+            'qualified_intervals':intervals}
 
 
 class Local:
@@ -275,6 +402,7 @@ class Local:
                 CREATE TABLE IF NOT EXISTS sample(t INTEGER PRIMARY KEY, v TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS outbox(t INTEGER PRIMARY KEY, j BLOB NOT NULL, c BLOB NOT NULL);
                 CREATE TABLE IF NOT EXISTS state(k TEXT PRIMARY KEY, v INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS frozen_summaries_v1(day TEXT PRIMARY KEY, v TEXT NOT NULL);
             """)
 
     @contextmanager
@@ -295,8 +423,17 @@ class Local:
     def write_state(db, key, value):
         db.execute("INSERT OR REPLACE INTO state VALUES (?,?)", (key, value))
 
-    def record(self, t, row, exceptional, energy=None, preview=None, traces=()):
+    def record(self, t, row, exceptional, energy=None, preview=None, traces=(), diagnostics=None):
         with self.connect() as db:
+            if diagnostics is not None:
+                frozen=comfort_diagnostic(energy)
+                if frozen.get('state')=='FROZEN' and frozen.get('local_day'):
+                    db.execute('INSERT OR IGNORE INTO frozen_summaries_v1 VALUES (?,?)',
+                               (frozen['local_day'],json.dumps(frozen,allow_nan=False,separators=(',',':'))))
+                    db.execute('DELETE FROM frozen_summaries_v1 WHERE day NOT IN '
+                               '(SELECT day FROM frozen_summaries_v1 ORDER BY day DESC LIMIT 8)')
+                diagnostics=dict(diagnostics, frozen_summaries=[json.loads(row[0]) for row in db.execute(
+                    'SELECT v FROM frozen_summaries_v1 ORDER BY day DESC LIMIT 2')])
             session = self.read_state(db, 'trace_session', -1)
             sequence = self.read_state(db, 'trace_seq', 0)
             missed = self.read_state(db, 'trace_missed', 0)
@@ -341,7 +478,7 @@ class Local:
             export = due or alarm_due
             if not export and preview is not None:
                 # Preview before enabling cloud output, without filling the outbox.
-                j = latest_blob(row, energy, t, self.read_state(db, "expired", 0), False)
+                j = latest_blob(row, energy, t, self.read_state(db, "expired", 0), False, diagnostics)
                 preview.write_bytes(j)
                 return
             points = db.execute("SELECT v FROM sample WHERE t > ? AND t <= ? ORDER BY t LIMIT 360",
@@ -379,7 +516,7 @@ class Local:
                     lost += 1
             self.write_state(db, "expired", lost)
             self.write_state(db, "batched_at", t)
-            j = latest_blob(row, energy, t, lost, alarm_due)
+            j = latest_blob(row, energy, t, lost, alarm_due, diagnostics)
             if preview is not None:
                 preview.write_bytes(j)
                 preview.with_suffix(".csv").write_bytes(out.getvalue().encode())
@@ -466,6 +603,7 @@ def main(option_file=Path("/data/options.json"), data=Path("/data/surplus_pv_tel
     local = Local(data / ("queue.sqlite" if enabled else "preview.sqlite"))
     stop = Event()
     alarms = AlarmEdges()
+    evidence = DiagnosticEvidence()
     if enabled:
         p = Publisher(token_path, enabled=True)
         Thread(target=outbox, args=(local, p, stop), daemon=True).start()
@@ -483,6 +621,10 @@ def main(option_file=Path("/data/options.json"), data=Path("/data/surplus_pv_tel
                 misses = misses + 1 if not isinstance(payload, dict) else 0
                 next_read = tick + (60 if misses >= 3 else 0)
             row = reg(payload, time.time())
+            try:
+                evidence.observe(payload, time.time())
+            except (ValueError, TypeError, OverflowError, AttributeError):
+                pass  # Optional diagnostics must not stop the opt-in worker.
             row["sample_at"] = stamp(t)
             if row["available"] != previous_health:
                 label = "read route ready" if row["available"] else "diagnostics unavailable"
@@ -495,8 +637,10 @@ def main(option_file=Path("/data/options.json"), data=Path("/data/surplus_pv_tel
                     energy = read_comfort_summary(src, time.time())
                     if opts.get("telemetry_include_hourly_pv") is True:
                         row.update(pv_from_energy(src.read("energy"), time.time()))
+                diagnostic = evidence.snapshot()
+                diagnostic['comfort'] = comfort_diagnostic(energy)
                 local.record(t, row, alarms.observe(row), energy,
-                             None if enabled else data / "preview.json", trace_rows(payload))
+                             None if enabled else data / "preview.json", trace_rows(payload), diagnostic)
             except (OSError, sqlite3.Error):
                 # Local disk/lock failures affect only this optional worker.
                 stop.wait(30)
