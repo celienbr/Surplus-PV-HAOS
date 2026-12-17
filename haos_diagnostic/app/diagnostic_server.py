@@ -2472,7 +2472,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.1.7",
+            "version": "1.1.8",
             "weather_toggle_token": self.weather_toggle_token,
             "read_only": False,
             "temperature_source": self.temperature_source,
@@ -2793,9 +2793,10 @@ def comfort_bar_data(diag, now, water, options, *, for_snapshot=False):
     boiler_energy = getattr(diag, 'boiler_energy', None)
     if boiler_energy is not None:
         try:
-            if getattr(diag, 'trace_enabled', False) and not for_snapshot:
+            if getattr(diag, 'trace_enabled', False):
                 evidence = {'seconds':0.,'solar_wh':0.,'grid_wh':0.,'convention_wh':0.,
-                            'strict_wh':0.,'strict_seconds':0.,'convention_seconds':0.,'examples':[]}
+                            'strict_wh':0.,'strict_seconds':0.,'convention_seconds':0.,
+                            'qualified_unattributed_wh':0.,'qualified_unattributed_seconds':0.,'examples':[]}
                 def observe_interval(start, end, solar, grid, convention):
                     evidence['seconds'] += (end-start).total_seconds()
                     evidence['solar_wh'] += solar; evidence['grid_wh'] += grid
@@ -2808,8 +2809,13 @@ def comfort_bar_data(diag, now, water, options, *, for_snapshot=False):
                     evidence['examples'] = (evidence['examples'] + [{'start':start.isoformat(),
                         'end':end.isoformat(),'solar_wh':solar,'grid_wh':grid,
                         'convention':convention}])[-4:]
+                def observe_unattributed(start, end, wh):
+                    evidence['qualified_unattributed_wh'] += wh
+                    if wh > 0:
+                        evidence['qualified_unattributed_seconds'] += (end-start).total_seconds()
                 data['boiler_total'], data['boiler_attribution'] = boiler_energy.daily(
-                    now, attribute=topology_verified, known_by=known_by, observer=observe_interval)
+                    now, attribute=topology_verified, known_by=known_by, observer=observe_interval,
+                    unattributed_observer=observe_unattributed)
                 data['boiler_interval_evidence'] = evidence
             else:
                 data['boiler_total'], data['boiler_attribution'] = boiler_energy.daily(

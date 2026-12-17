@@ -52,6 +52,12 @@ def num(x, lo, hi):
     return None
 
 
+def exact_num(x, lo, hi):
+    if type(x) in (int, float) and lo <= x <= hi and math.isfinite(x):
+        return float(x)
+    return None
+
+
 def flag(x):
     return x if type(x) is bool else None
 
@@ -174,7 +180,19 @@ def comfort_energy(payload, t):
         'strict_wh':num(evidence.get('strict_wh'),0,5000000),
         'strict_seconds':num(evidence.get('strict_seconds'),0,90000),
         'convention_seconds':num(evidence.get('convention_seconds'),0,90000),
-        'examples':intervals} if evidence and not valid else None)
+        'examples':intervals} if evidence else None)
+    exact_unknown_wh = None
+    if interval_evidence is not None and 'qualified_unattributed_wh' in evidence:
+        interval_evidence['qualified_unattributed_wh'] = num(evidence.get('qualified_unattributed_wh'),0,5000000)
+        interval_evidence['qualified_unattributed_seconds'] = num(evidence.get('qualified_unattributed_seconds'),0,90000)
+        raw_total=exact_num(total.get('kwh'),0,5000)
+        if raw_total is not None and d.get('boiler_attribution') is None:
+            exact_unknown_wh=num(raw_total*1000,0,5000000)
+        elif raw_total is not None and share.get('subset_of_boiler_total') is True:
+            raw_solar=exact_num(share.get('boiler_kwh'),0,5000)
+            raw_grid=exact_num(share.get('grid_kwh'),0,5000)
+            if raw_solar is not None and raw_grid is not None and raw_solar+raw_grid <= raw_total+1e-9:
+                exact_unknown_wh=num(max(0.,raw_total-raw_solar-raw_grid)*1000,0,5000000)
     return {"state": "FROZEN" if valid else "LIVE", "local_day": day,
             "captured_at": stamp(at.timestamp()) if valid else None,
             **{k: num(d.get(k), 0, 5000) for k in
@@ -189,7 +207,8 @@ def comfort_energy(payload, t):
                for key,value in (("period_start", d.get("period_start")),("production_through",d.get("production_through")),
                                  ("boiler_through",obj(d.get("boiler_total")).get("through")),
                                  ("qualified_through",obj(d.get("boiler_attribution")).get("through")))},
-            **({'interval_evidence':interval_evidence} if interval_evidence is not None else {})}
+            **({'interval_evidence':interval_evidence} if interval_evidence is not None else {}),
+            **({'boiler_unknown_exact_wh':exact_unknown_wh} if 'qualified_unattributed_wh' in evidence else {})}
 
 
 # Outbound projection: accept only bounded scalars, finite codes and ISO dates.
@@ -379,14 +398,47 @@ def comfort_diagnostic(energy):
                 'convention':flag(entry.get('convention'))})
     intervals = ({**{key:num(raw.get(key),0,90000 if key.endswith('seconds') else 5000000)
                         for key in ('seconds','solar_wh','grid_wh','convention_wh',
-                                    'strict_wh','strict_seconds','convention_seconds')},
+                                    'strict_wh','strict_seconds','convention_seconds',
+                                    'qualified_unattributed_wh','qualified_unattributed_seconds')},
                   'examples':bounded} if raw else None)
+    reason_aggregates = None
+    if intervals and all(intervals.get(k) is not None for k in
+                         ('seconds','solar_wh','grid_wh','strict_wh','strict_seconds',
+                          'convention_wh','convention_seconds')) and (
+            abs(intervals['seconds']-intervals['strict_seconds']-intervals['convention_seconds']) <= .005
+            and abs(intervals['solar_wh']+intervals['grid_wh']-intervals['strict_wh']-intervals['convention_wh']) <= .005
+            and intervals['convention_wh'] <= intervals['grid_wh']+.005):
+        reason_aggregates = {
+            'scope':'QUALIFIED_ONLY',
+            'qualified_strict':{'wh':intervals['strict_wh'],'seconds':intervals['strict_seconds']},
+            'qualified_pv_missing_convention':{'wh':intervals['convention_wh'],
+                                               'seconds':intervals['convention_seconds']}}
+    unattributed_reasons = None
+    if intervals:
+        known = intervals.get('qualified_unattributed_wh')
+        duration = intervals.get('qualified_unattributed_seconds')
+        exact_total = num(value.get('boiler_unknown_exact_wh'),0,5000000)
+        total_seconds = intervals.get('seconds')
+        if (known is not None and duration is not None and exact_total is not None
+                and total_seconds is not None and duration <= total_seconds+.005
+                and known <= exact_total+.005):
+            # Independent 0.001 Wh/second rounding must not make a subset
+            # exceed its total, even by a fraction of the displayed unit.
+            known=min(known,exact_total)
+            duration=min(duration,total_seconds)
+            unattributed_reasons = {
+                'scope':'COUNTED_UNATTRIBUTED_ONLY',
+                'counted_unattributed_wh':exact_total,
+                'qualified_inputs_remainder_wh':known,
+                'qualified_remainder_interval_seconds':duration,
+                'duration_semantics':'INTERVALS_WITH_REMAINDER_NOT_ADDITIVE',
+                'reason_not_determined_wh':num(max(0.,exact_total-known),0,5000000)}
     return {'state':state,'local_day':day,'captured_at':stamp(captured.timestamp()) if captured else None,
             'total_wh':wh('boiler_total_kwh'),'solar_wh':wh('qualified_boiler_kwh') if qualified else None,
             'grid_wh':wh('qualified_grid_kwh') if qualified else None,'unattributed_wh':wh('boiler_unknown_kwh'),
             'grid_convention_wh':wh('qualified_grid_convention_kwh') if qualified else None,
-            'uncovered_wh':None,'reason_aggregates':None,
-            'qualified_intervals':intervals}
+            'uncovered_wh':None,'reason_aggregates':reason_aggregates,
+            'qualified_intervals':intervals,'unattributed_reasons':unattributed_reasons}
 
 
 class Local:
