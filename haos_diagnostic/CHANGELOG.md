@@ -1,3 +1,12 @@
+# 1.1.10 — Courbe lissée au démarrage
+
+- Choix de conversion monotone, appliqué au prochain démarrage surveillé, et comparaison des courbes dans Régulation.
+
+# 1.1.9 — Diagnostic du secours thermique et autoconsommation
+
+- Ajout de codes de diagnostic bornés pour l’admission du secours thermique, sans changement des conditions de sécurité ou de commande.
+- Dans Maintenant, autoconsommation estimée si une seule voie réseau est récente et que la voie opposée a un zéro mémorisé, sous conditions de cohérence.
+
 # 1.1.8 — Diagnostic des bilans figés
 
 - Les nouveaux bilans figés conservent les agrégats diagnostiques qualifiés disponibles lorsque la télémétrie est activée.

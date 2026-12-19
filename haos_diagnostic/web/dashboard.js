@@ -60,7 +60,7 @@ function renderGrid(status){
 function render(p,requestStarted){
  renderGrid(p);
  text("application-version", typeof p.version === "string" && p.version.trim() ? "Version " + p.version : "Version indisponible");
- currentData=p; renderTiles(p);
+ currentData=p; if(solarData) scheduleSolar(solarData); window.SurplusCurveUI?.render(p); renderTiles(p);
  renderApplicationHealth(p);
  const o=p.options||{},w=p.weather||{},s=p.sensors||{},prof=p.profile||{};
  renderRampSettings(o);
@@ -317,8 +317,9 @@ async function update(){
  try{const response=await fetch("./api/status",{cache:"no-store",signal:AbortSignal.timeout(12000)});
  if(!response.ok)throw Error('HTTP '+response.status);render(await response.json(),requestStarted);
  document.body.classList.remove('disconnected');
- }catch(error){document.body.classList.add('disconnected');renderTiles({});renderGrid({});text("tile-temp","—");text('application-version','Version non vérifiable · hors connexion');text('poll-text','Connexion perdue · valeurs précédentes périmées');
+ }catch(error){document.body.classList.add('disconnected');renderTiles({});renderGrid({});if(solarData) scheduleSolar(solarData,{});text("tile-temp","—");text('application-version','Version non vérifiable · hors connexion');text('poll-text','Connexion perdue · valeurs précédentes périmées');
  renderApplicationHealth({application_health:{state:'NON_VERIFIABLE',alarms:(currentData?.application_health?.alarms||[]).map(a=>({...a,state:'NON_VERIFIABLE'}))}});
+ currentData=null;
  text('application-health-mode','Connexion perdue · état actuel non confirmé.');
  window.SurplusHomeBoiler?.offline();text('home-boiler-mode','État inconnu · connexion perdue');
  text('home-boiler-temperature','— °C');text('calc-heat','—');text('calc-heat-state','État non confirmé · connexion perdue');
@@ -331,7 +332,7 @@ async function update(){
 }
 $('expand-all').onclick=()=>{expanded=!expanded;document.querySelectorAll('#page-inputs details').forEach(e=>e.open=expanded);text('expand-all',expanded?'Replier':'Tout ouvrir');};
 window.surplusRefreshDashboard=update;
-let solarExpiry=null,solarBusy=false;
+let solarExpiry=null,solarBusy=false,solarData=null;
 const swissDateFormatter=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Zurich',
  year:'numeric',month:'2-digit',day:'2-digit'});
 const swissDay=stamp=>swissDateFormatter.format(stamp);
@@ -341,9 +342,9 @@ function nextSwissMidnight(now){
   if(swissDay(new Date(mid))===day)low=mid;else high=mid;}
  return high;
 }
-function renderSolarActual(data){
+function renderSolarActual(data,status=currentData){
  const pv=data.pv_actual||{};
- const splitExpiry=window.SurplusHomeSummary?.render(document,data);
+ const splitExpiry=window.SurplusHomeSummary?.render(document,data,Date.now(),status);
  const fresh=reading=>reading?.status==='OK' && isnum(reading.value) &&
   Number.isFinite(Date.parse(reading.at||'')) && Date.parse(reading.at)<=Date.now()+2000 &&
   Number.isFinite(Date.parse(reading.valid_until||'')) && Date.now()<=Date.parse(reading.valid_until);
@@ -363,19 +364,22 @@ function renderSolarActual(data){
  if(Number.isFinite(splitExpiry))expiries.push(splitExpiry);
  return expiries;
 }
+function scheduleSolar(data,status=currentData){
+ clearTimeout(solarExpiry);
+ const expiries=renderSolarActual(data,status);
+ if(expiries.length)solarExpiry=setTimeout(()=>{
+  scheduleSolar(data,status);updateSolarActual();
+ },Math.max(10,Math.min(...expiries)-Date.now()+10));
+}
 async function updateSolarActual(){
  if(solarBusy)return;solarBusy=true;
  try{
   const response=await fetch('./api/energy?period=day',{cache:'no-store',signal:AbortSignal.timeout(12000)});
   if(!response.ok)throw Error('HTTP '+response.status);
   const data=await response.json();
-  clearTimeout(solarExpiry);
-  const expiries=renderSolarActual(data);
-  if(expiries.length)solarExpiry=setTimeout(()=>{
-   renderSolarActual(data);updateSolarActual();
-  },Math.max(10,Math.min(...expiries)-Date.now()+10));
+  solarData=data;scheduleSolar(data);
  }catch(error){
-  clearTimeout(solarExpiry);
+  clearTimeout(solarExpiry);solarData=null;
   renderSolarActual({});
   text('summary-pv-actual-source','Source non vérifiable · connexion perdue');
   tag('solarman-tag','bad','Non vérifiable');

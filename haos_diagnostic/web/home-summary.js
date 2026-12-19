@@ -12,7 +12,7 @@
   Number.isFinite(stamp(reading.valid_until))&&stamp(reading.valid_until)>=now&&
   stamp(reading.valid_until)>=stamp(reading.at);
 
- function view(data,now=Date.now()){
+ function view(data,now=Date.now(),status){
   const p=data?.pv_actual?.power;
   const day=data?.pv_actual?.energy_today;
   const self=data?.self_consumption;
@@ -23,12 +23,22 @@
    flow?.topology_verified===true&&fresh(flow,now)&&stamp(flow.pv_at)===stamp(p.at)&&
    Math.abs(stamp(flow.grid_at)-stamp(p.at))<=15000&&flow.pv_ac_w===pv&&
    nonnegative(flow.export_w)&&flow.export_w<=pv&&flow.value<=pv&&Math.abs(pv-flow.value-flow.export_w)<.05;
-  const local=consistent?flow.value:null, exported=consistent?flow.export_w:null;
-  const ratio=consistent&&pv>0?100*local/pv:null;
-  const expiry=consistent?stamp(flow.valid_until):null;
-  const imported=consistent && Number.isFinite(flow.grid_w) &&
+  // Display only: the missing direction is a remembered zero, not a new report.
+  // Never feed this estimate to accounting, history or regulation.
+  const grid=gridView(status,now);
+  const direction=grid.exported>0?'po':grid.imported>0?'pi':null;
+  const report=direction&&stamp(status?.sensors?.[direction]?.reported_at);
+  const estimated=!consistent&&pv!==null&&self?.available===false&&self.topology_verified===true&&
+   self.reason==='Autoconsommation : non disponible — deux canaux réseau récents requis'&&
+   status?.measurement_coverage==='ONE_RECENT'&&direction!==null&&Number.isFinite(report)&&
+   Math.abs(report-stamp(p.at))<=15000&&(grid.exported===null||grid.exported<=pv);
+  const local=consistent?flow.value:estimated?pv-(grid.exported??0):null;
+  const exported=consistent?flow.export_w:estimated?grid.exported:null;
+  const ratio=local!==null&&pv>0?100*local/pv:null;
+  const expiry=consistent?stamp(flow.valid_until):estimated?Math.min(stamp(p.valid_until),grid.expiry):null;
+  const imported=estimated?grid.imported:consistent && Number.isFinite(flow.grid_w) &&
    Math.abs(Math.max(0,-flow.grid_w)-exported)<.05 ? Math.max(0,flow.grid_w) : null;
-  return {pv,today,local,exported,imported,ratio,expiry,
+  return {pv,today,local,exported,imported,ratio,expiry,estimated,
    note:pv===0?'Pas de production en cours.':ratio===null?'Répartition indisponible.':
     Math.round(ratio)+' % de la production utilisée sur place',
    allocation:local===null?'Aucune part par appareil vérifiée.':local===0?
@@ -75,8 +85,10 @@
   }
   return m.expiry;
  }
- function render(doc,data,now){
-  const m=view(data,now);
+ function render(doc,data,now,status){
+  const m=view(data,now,status);
+  const label=doc.getElementById('pv-accueil-local-label');
+  if(label)label.textContent=m.estimated?'Autoconsommation estimée':'Autoconsommation';
   for(const [id,value] of Object.entries({
    'pv':watts(m.pv),'today':m.today===null?'Indisponible':fmt(m.today,2)+' kWh',
    'local':watts(m.local),'share':m.note,
@@ -104,9 +116,10 @@
    const flow=data?.self_consumption?.power, power=data?.pv_actual?.power;
    const age=t=>{const n=stamp(t);return Number.isFinite(n)&&n<=now+2000?Math.max(0,Math.round((now-n)/1000))+' s':'inconnu';};
    const diff=flow?.sync_delta_seconds;
-   reason.textContent=(messages[data?.self_consumption?.reason] ||
+   const gridAt=m.estimated?status?.sensors?.[m.exported>0?'po':'pi']?.reported_at:flow?.grid_at;
+   reason.textContent=(m.estimated?'Estimation : voie opposée à zéro mémorisé':messages[data?.self_consumption?.reason] ||
      (m.local!==null?'Mesures synchronisées':'Données indisponibles ou non confirmées'))+
-     ' · âge PV '+age(power?.at)+' · âge réseau '+age(flow?.grid_at)+
+     ' · âge PV '+age(power?.at)+' · âge réseau '+age(gridAt)+
      (Number.isFinite(diff)&&diff>=0&&diff<=86400?' · écart '+diff.toLocaleString('fr-CH',{maximumFractionDigits:1})+' s':'');
   }
   const row=doc.getElementById('pv-accueil-remainder');if(row)row.hidden=!(m.local>0);
