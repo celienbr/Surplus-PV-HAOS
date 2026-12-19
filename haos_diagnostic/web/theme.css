@@ -854,3 +854,6 @@ html.embedded[data-view-mode=diagnostic] [data-form=output-panel] #output-panel 
 .balance-diag-sources .source-icon,.balance-diag-sources .source-icon svg{width:24px;height:24px;vertical-align:middle}
 
 .boiler-gauge-heading,.boiler-gauge-scale{display:flex;justify-content:space-between}.boiler-live-track{height:8px;border-radius:8px;background:var(--border-ui);position:relative;margin:10px 5px 4px}.boiler-live-track span{display:block;height:100%;width:100%;background:linear-gradient(90deg,#ffd447,#ff9b32,#dd4634);clip-path:inset(0 calc(100% - var(--level,0%)) 0 0);border-radius:8px}.boiler-live-track i{position:absolute;left:var(--level,0%);top:50%;width:14px;height:14px;border-radius:50%;background:#fff;border:2px solid #303b46;transform:translate(-50%,-50%)}.boiler-live-track[data-unknown="true"] i{display:none}.boiler-gauge-scale{font-size:12px}
+
+/* Confirmed calibration preview; choice is applied only at a later start. */
+.curve-switch-label{display:flex;align-items:center;justify-content:space-between;gap:1rem;font-weight:600}.curve-switch-label input{width:1.4rem;height:1.4rem;flex:none;accent-color:#159c9e}#curve-method-chart{display:block;max-width:390px;margin:auto}

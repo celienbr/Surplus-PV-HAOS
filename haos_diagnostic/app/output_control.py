@@ -176,11 +176,20 @@ class OutputControl:
     def _admit_backup(self, *, revision, budget_kwh, window_remaining_s, observed_at):
         """Internal only. Caller must persist occurrence and qualify the outage."""
         with self.lock:
+            # Diagnostic only: retain values from the existing short-circuit
+            # checks, without a second DAC snapshot or a hardware operation.
+            unobserved = object()
+            zero_request = zero_ack = unobserved
             if (self._backup_used or self._backup_forbidden or self.mode != 'AUTO_REEL' or self.revision != revision
                     or self.temperature is not None or self.error or not self.dac.ready
                     or not self.power_curve or not self.power_curve.validated
-                    or self.requested_ma != 0 or self.dac.snapshot().get('last_acknowledged_ma') != 0):
-                raise ValueError('Secours indisponible')
+                    or (zero_request := self.requested_ma) != 0
+                    or (zero_ack := self.dac.snapshot().get('last_acknowledged_ma')) != 0):
+                error = ValueError('Secours indisponible')
+                error.rescue_stage = ('OUTPUT_PREREQUISITE' if zero_request is unobserved else
+                    'ZERO_COMMAND_PENDING' if zero_request != 0 else
+                    'ZERO_ACK_UNKNOWN' if zero_ack is None or zero_ack is unobserved else 'ZERO_ACK_PENDING')
+                raise error
             tick = monotonic()
             deducted = self._backup_command_energy_since(observed_at,datetime.now(timezone.utc),tick)
             if deducted is None:

@@ -1,4 +1,4 @@
-<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><title>Surplus PV · Tableau de bord</title><link rel="stylesheet" href="./theme.css"><script src="./theme.js"></script><script src="./ui.js" defer></script><script src="./chart.js" defer></script><script src="./history.js" defer></script><script src="./home-boiler.js" defer></script><script src="./home-summary.js" defer></script><script src="./dashboard.js" defer></script><script src="./washer.js" defer></script><script src="./heartbeat_status.js" defer></script></head><body><main class="app dashboard">
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><title>Surplus PV · Tableau de bord</title><link rel="stylesheet" href="./theme.css"><script src="./theme.js"></script><script src="./ui.js" defer></script><script src="./chart.js" defer></script><script src="./history.js" defer></script><script src="./home-boiler.js" defer></script><script src="./home-summary.js" defer></script><script src="./curve-ui.js" defer></script><script src="./dashboard.js" defer></script><script src="./washer.js" defer></script><script src="./heartbeat_status.js" defer></script></head><body><main class="app dashboard">
 <header class="head">
  <h1><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><circle class="sun-disc" cx="12" cy="12" r="7"/><path class="sun-stroke" d="M12 1v2M12 21v2M1 12h2M21 12h2M4 4l1 1M19 19l1 1M4 20l1-1M19 5l1-1"/></svg> Surplus PV</h1>
  <button type="button" id="leave-diagnostic" class="diagnostic-only" aria-label="Quitter le diagnostic"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-7 4 14 3-7h5"/></svg></button>
@@ -31,7 +31,7 @@
   <section class="panel">
    <h2>Flux instantanés</h2>
    <div id="pv-accueil-track" aria-hidden="true"></div>
-   <div class="flow-row"><i class="ce-pv"></i>Autoconsommation <b id="pv-accueil-local">—</b></div>
+   <div class="flow-row"><i class="ce-pv"></i><span id="pv-accueil-local-label">Autoconsommation</span> <b id="pv-accueil-local">—</b></div>
    <div class="flow-row"><i class="ce-pv-grid"></i>Injection réseau <b id="pv-accueil-export">—</b></div>
    <div class="flow-row"><i class="ce-grid"></i>Import réseau <b id="pv-accueil-import">—</b></div>
    <p id="pv-accueil-share" class="diagnostic-only pv-accueil-muted"></p><p id="pv-accueil-diagnostic" class="diagnostic-only pv-accueil-muted" role="status"></p>
@@ -215,6 +215,7 @@
  <section class="panel application-health" id="application-health" aria-labelledby="application-health-heading"><div class="application-health-heading"><h2 id="application-health-heading"><span id="application-heartbeat-icon" class="application-health-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path class="heart-shape" d="M12 20.5C4 14 2 11.1 2 8a5.3 5.3 0 0 1 10-2.4A5.3 5.3 0 0 1 22 8c0 3.1-2.1 6-10 12.5z"></path><path class="heart-ecg" d="M2 12h4l2-3.6 3.2 7.6 2.1-4H22"></path></svg></span> État de l'application</h2><div class="application-global"><strong id="system-state" class="application-badge">Non vérifiable</strong></div></div><p id="application-version" class="pv-accueil-muted">Version indisponible</p><p id="application-health-mode" class="diagnostic-only">Diagnostic en attente.</p><p id="application-health-estimate" class="diagnostic-only"></p><details class="diagnostic-only"><summary>Voir les diagnostics</summary><div class="notice"><span class="mode">Surplus PV</span><span>Gestion de l’énergie solaire</span><span id="poll-text" role="status">Connexion…</span><span id="poll-dot" class="statusdot"></span></div><div class="application-alarm-head" aria-hidden="true"><span>ID</span><span>Alarme</span><span>État</span><span>Description</span><span>Horodatage</span></div><div id="application-alarms" class="application-alarms"></div></details></section>
 
  <nav aria-label="Diagnostic" class="panel diagnostic-only"><a class="tile" href="#balance-diagnostic" ><i data-glyph="graph"></i><span><b>Diagnostic du bilan</b><small>Couverture, rejets et DAC</small></span></a>
+<a class="tile" href="#curve-method-settings" ><i data-glyph="tune"></i><span><b>Régulation · Courbe</b><small>Conversion de puissance</small></span></a>
 <a class="tile" href="#auto-ramp-settings" ><i data-glyph="tune"></i><span><b>Paramètres Auto</b><small>Rampes et régulation fine</small></span></a>
 <a class="tile" href="#sorties" ><i data-glyph="heart"></i><span><b>Sortie et état</b><small>Pilote, alarmes et impulsions</small></span></a>
 <a class="tile" href="#journal" ><i data-glyph="logs"></i><span><b>Journal technique</b><small>7 jours</small></span></a>
@@ -318,6 +319,15 @@
     <span id="balance-diag-copy-result" role="status" aria-live="polite"></span>
   </div>
   <p class="note">Les nombres de refus repartent à zéro au redémarrage ; la couverture couvre les périodes valides depuis minuit (Europe/Zurich), conservées dans l’historique. Le diagnostic ne certifie ni la puissance électrique réellement dissipée ni la sécurité matérielle.</p>
+</section>
+<section class="panel" id="curve-method-settings" aria-labelledby="curve-method-heading">
+<h2 id="curve-method-heading">Courbe de puissance</h2>
+<label class="curve-switch-label"><span>Courbe lissée au prochain démarrage</span><input type="checkbox" id="curve-smooth-toggle" disabled></label>
+<p>Méthode active : <strong id="curve-method-active">Indisponible</strong><br>Choix au prochain démarrage : <strong id="curve-method-next">Indisponible</strong></p>
+<p class="note">Aucun redémarrage automatique. Démarrage surveillé à l’arrêt requis.</p>
+<p><span style="color:#ec9d3a">┄ Segments droits</span> · <span style="color:#24bfc0">━ Lissage monotone</span></p>
+<svg id="curve-method-chart" viewBox="0 0 340 225" width="100%" role="img" aria-label="Courbes de puissance par segments et lissée"></svg>
+<p id="curve-chart-status" class="note">Courbe confirmée indisponible.</p><p id="curve-feedback" role="status"></p>
 </section>
 <section class="panel diagnostic-only" id="auto-ramp-settings" aria-labelledby="auto-ramp-heading">
   <h2 id="auto-ramp-heading">Rampe AUTO — réglage diagnostic</h2>

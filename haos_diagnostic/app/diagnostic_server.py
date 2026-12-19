@@ -17,7 +17,7 @@ import sqlite3
 import time
 
 from .controller import Parameters, SurplusRegulator, Decision
-from .user_settings import (read_settings, write_b3_settings, read_ramp_settings,
+from .user_settings import (read_settings, write_b3_settings, read_ramp_settings, read_curve_method, write_curve_method,
                             read_fine_settings, remember_stop, stop_marker,
                             B3_FIELDS, RAMP_FIELDS, FINE_FIELDS)
 from .auto_target import resolve_auto_target
@@ -313,6 +313,16 @@ class Diagnostic:
         self.fine_settings_path = (self.user_settings_path.with_name(
             self.user_settings_path.name + '.auto_fine') if
             self.user_settings_path is not None else None)
+        self.curve_settings_path = (self.user_settings_path.with_name(
+            self.user_settings_path.name + '.curve_method') if self.user_settings_path is not None else None)
+        self.curve_smooth_next = False
+        self.curve_smooth_active = False
+        if self.curve_settings_path is not None:
+            try:
+                self.curve_smooth_active,self.curve_smooth_next = read_curve_method(self.curve_settings_path)
+            except (OSError, ValueError, TypeError):
+                self.curve_smooth_active = None
+                self.curve_smooth_next = None
         self.migrated_forecast_solar_entry_id = ""
         self.settings_error = None
         self.stop_persistence_pending = False
@@ -356,6 +366,18 @@ class Diagnostic:
             self.requested_mode = 'ARRET'
         else:
             self.requested_mode = 'AUTO'
+        # Only adopt a pending change across a confirmed saved stop. A crash
+        # or automatic restart while AUTO/MANUEL retains the prior method.
+        if (self.curve_settings_path is not None and self.requested_mode == 'ARRET'
+            and stored_mode == 'ARRET' and not self.stop_persistence_pending and not self.settings_error
+            and options.get('dac_fault_latched',False) is False
+            and self.curve_smooth_active is not None and self.curve_smooth_next is not None
+            and self.curve_smooth_active != self.curve_smooth_next):
+            try:
+                write_curve_method(self.curve_settings_path,self.curve_smooth_next,self.curve_smooth_next)
+                self.curve_smooth_active = self.curve_smooth_next
+            except (OSError, ValueError, TypeError):
+                pass  # retain the previously known method and pending choice
         if self.requested_mode == 'AUTO':
             options = {**options, 'predictive_target_enabled': True}
         self.dac_fault_latched = options.get('dac_fault_latched', False) if not self.settings_error else False
@@ -387,10 +409,11 @@ class Diagnostic:
         self.client = client
         self.output = OutputControl(dac or make_dac(self.options), 'boiler',
                                     auto_timeout=self.options['max_age_seconds'], max_power=self.options['max_power_w'])
-        if self.options['power_curve_confirmed']:
+        if self.options['power_curve_confirmed'] and self.curve_smooth_active is not None:
             try:
                 points = json.loads(self.options['power_curve_points'])
-                curve = PowerCurve(points, source='measurement', validated=True)
+                curve = PowerCurve(points, source='measurement', validated=True,
+                                   smooth=self.curve_smooth_active is True)
                 if curve.points[0][0] != 0 or curve.points[-1][0] < self.options['max_power_w']:
                     raise ValueError('La courbe doit couvrir 0 et la puissance maximale configurée')
                 self.output.power_curve = curve
@@ -433,6 +456,7 @@ class Diagnostic:
         self._backup_rescue_confirmed = backup_store is not None
         self._backup_rescue_store = backup_store
         self._backup_rescue = None
+        self._rescue_diagnostic = 'NOT_OBSERVED'
         # Process-local latch: a restored SQLite file cannot erase an admission.
         # This does not establish the separate restart quarantine.
         self._backup_occurrence_lock = Lock()
@@ -576,6 +600,7 @@ class Diagnostic:
         feedback = None
         capped_import = False
         with self.lock:
+            self._rescue_diagnostic = 'NOT_OBSERVED'
             self.auto_applied = None
             if generation != self._control_generation:
                 self.regulator.invalid_data('Output mode changed; discard old automatic command')
@@ -1002,6 +1027,8 @@ class Diagnostic:
                     "control_state": "FAULT",
                 }
             backup_permit = None
+            if not temperature_invalid and self._backup_rescue is not None:
+                self._rescue_diagnostic = 'SENSOR_RECOVERED'
             if (failure_stage == 'thermal' and temperature_invalid and self._backup_rescue
                     and time.monotonic() >= self._backup_rescue['permit'].deadline):
                 rescue = self._backup_rescue
@@ -1292,30 +1319,48 @@ class Diagnostic:
 
     def _rescue_existing_appointment(self, now, revision, before_command):
         """Opt-in internal staging for an already-started, persisted occurrence."""
+        self._rescue_diagnostic = 'GATE_NOT_MET'
         if not (self._backup_rescue_enabled and self._backup_rescue_confirmed
                 and self._backup_rescue_store is not None and self._session_temperature_verified
                 and self.options['grid_backup_enabled']
                 and self.boiler_temperature_diagnostic.get('status') in ('UNAVAILABLE', 'STALE')
                 and self.requested_mode == 'AUTO' and not self.resume_pending
                 and not self.dac_fault_latched and not self.shutdown_event.is_set()):
+            if not (self._backup_rescue_enabled and self._backup_rescue_confirmed
+                    and self._backup_rescue_store is not None):
+                self._rescue_diagnostic = 'STORE_UNAVAILABLE'
+            elif not self._session_temperature_verified:
+                self._rescue_diagnostic = 'SESSION_REFERENCE_UNVERIFIED'
+            elif not self.options['grid_backup_enabled']:
+                self._rescue_diagnostic = 'BACKUP_DISABLED'
+            elif self.boiler_temperature_diagnostic.get('status') not in ('UNAVAILABLE', 'STALE'):
+                self._rescue_diagnostic = 'THERMAL_NOT_ELIGIBLE'
+            elif self.requested_mode != 'AUTO' or self.resume_pending or self.dac_fault_latched:
+                self._rescue_diagnostic = 'CONTROL_INHIBITED'
             return None
+        self._rescue_diagnostic = 'CHECKING'
         current = self._backup_rescue
         if current is not None:
             if self._backup_reference_options != self.options:
+                self._rescue_diagnostic = 'REFERENCE_OPTIONS_CHANGED'
                 return None
             token = current['permit']
             if (self.output._backup_permit is token and self.output.revision == revision
                     and token.check(time.monotonic())
                     and now <= current['window_end']):
+                self._rescue_diagnostic = 'RESCUE_ACTIVE'
                 return token
+            self._rescue_diagnostic = 'RESCUE_EXPIRED_OR_INVALID'
             return None
         reference = self._last_comfort_measure
         if not reference or self._backup_reference_options != self.options:
+            self._rescue_diagnostic = 'REFERENCE_UNAVAILABLE'
             return None
         try:
             observed = datetime.fromisoformat(reference['at'])
             received = datetime.fromisoformat(reference['received_at'])
             if observed <= self._session_started_at or observed > now or received > now or observed > received:
+                self._rescue_diagnostic = 'REFERENCE_TIME_INVALID'
                 return None
             deadline = datetime.fromisoformat(reference['plan_deadline'])
             start = datetime.fromisoformat(reference['plan_start'])
@@ -1323,23 +1368,37 @@ class Diagnostic:
             if ((self._backup_pause and self._backup_pause != reference['plan_deadline']) or
                     not timedelta(0) <= now-observed <= timedelta(minutes=120) or
                     not start <= now < end or reference['remaining_kwh'] <= 0):
+                if self._backup_pause and self._backup_pause != reference['plan_deadline']:
+                    self._rescue_diagnostic = 'OCCURRENCE_MISMATCH'
+                elif not timedelta(0) <= now-observed <= timedelta(minutes=120):
+                    self._rescue_diagnostic = 'REFERENCE_TOO_OLD'
+                elif not start <= now < end:
+                    self._rescue_diagnostic = 'WINDOW_CLOSED'
+                else:
+                    self._rescue_diagnostic = 'BUDGET_EXHAUSTED'
                 return None
             state = self.output.snapshot()
             if state['mode'] != 'AUTO_REEL' or state['revision'] != revision:
+                self._rescue_diagnostic = 'OUTPUT_REVISION_INVALID'
                 return None
             hb = self._watchdog_snapshot()
             if hb is None or hb['state'] != 'NORMAL' or hb['driver'] != 'GPIO_REEL':
+                self._rescue_diagnostic = 'HEARTBEAT_NOT_CONFIRMED'
                 return None
             if not self._backup_cycle_guard.check(now, time.monotonic(), self.options, start, deadline, end):
+                self._rescue_diagnostic = 'WINDOW_GUARD'
                 return None
             if not self._claim_backup_occurrence(deadline):
+                self._rescue_diagnostic = 'OCCURRENCE_USED'
                 return None
             occurrence = deadline.astimezone(ZONE).date().isoformat()
             self._backup_rescue_store.note_valid_measurement(observed,received)
             if not self._backup_rescue_store.reserve(occurrence,now,plan=reference):
+                self._rescue_diagnostic = 'RESERVATION_REFUSED'
                 return None
             # Do not admit an output if the committed occurrence disappeared.
             if not self._backup_rescue_store.reservation_matches(occurrence,now,plan=reference):
+                self._rescue_diagnostic = 'RESERVATION_NOT_CONFIRMED'
                 return None
             # SQLite is complete. Recheck all state using the actual clock.
             after = datetime.now(timezone.utc)
@@ -1350,7 +1409,9 @@ class Diagnostic:
                     or self.shutdown_event.is_set() or hb is None or hb['state'] != 'NORMAL'
                     or hb['driver'] != 'GPIO_REEL'
                     or self.boiler_temperature_diagnostic.get('status') not in ('UNAVAILABLE','STALE')):
+                self._rescue_diagnostic = 'POST_RESERVATION_GUARD'
                 return None
+            self._rescue_diagnostic = 'OUTPUT_ADMISSION'
             token = self.output._admit_backup(revision=revision,
                 budget_kwh=reference['remaining_kwh'], window_remaining_s=(end-after).total_seconds(),
                 observed_at=observed)
@@ -1359,8 +1420,15 @@ class Diagnostic:
                                        next_step=time.monotonic()+self.options['sample_seconds'],
                                        budget_kwh=token.remaining_budget_kwh,
                                        estimate_kwh=0., last_command_tick=None, last_command_w=0.)
+            self._rescue_diagnostic = 'RESCUE_ADMITTED'
             return token
-        except (ValueError,TypeError,KeyError,OSError,sqlite3.Error,OverflowError):
+        except (ValueError,TypeError,KeyError,OSError,sqlite3.Error,OverflowError) as exc:
+            if self._rescue_diagnostic == 'OUTPUT_ADMISSION':
+                self._rescue_diagnostic = {'Secours indisponible': getattr(exc, 'rescue_stage', 'OUTPUT_GUARD'),
+                    'Historique des commandes incomplet': 'COMMAND_LEDGER_UNAVAILABLE',
+                    'Budget théorique épuisé': 'BUDGET_EXHAUSTED'}.get(exc.args[0] if exc.args and type(exc.args[0]) is str else None, 'OUTPUT_ADMISSION_ERROR')
+            else:
+                self._rescue_diagnostic = 'REFERENCE_OR_STORAGE_ERROR'
             return None
 
     @staticmethod
@@ -1384,7 +1452,7 @@ class Diagnostic:
         ack = output.get('last_i2c') or {}
         signature = (d['state'], d['mode'], cycle, d['backup_owner'], probe.get('status'), ack.get('result'),
                      d['heartbeat_state'], tuple(d['alarms'].values()), d['coverage'], self.trace_balance[0],
-                     grid_inhibit, write, tuple((sensors.get(k) or {}).get('health') for k in ('pi', 'po')))
+                     grid_inhibit, write, self._rescue_diagnostic, tuple((sensors.get(k) or {}).get('health') for k in ('pi', 'po')))
         if not new_report and signature == self.trace_state:
             return
         self.trace_state = signature
@@ -1394,6 +1462,7 @@ class Diagnostic:
         event = dict(session=self.trace_session, seq=self.trace_sequence, at=now.isoformat(),
                      grid_seq=self.control_sample_count, new_report=new_report, revision=output['revision'],
                      state=d['state'], mode=d['mode'], requested_mode=self.requested_mode, coverage=d['coverage'],
+                     rescue_stage=self._rescue_diagnostic,
                      net_w=d['meter_w'], before_w=d['command_before_w'], final_w=d['command_after_w'],
                      cycle=cycle, backup_owner=d['backup_owner'], deadline=self.comfort['backup_cycle_deadline'], grace_min=self.options['comfort_grace_minutes'],
                      min_c=self.options['weather_min_c'], ceiling_c=output.get('thermal_ceiling_c'),
@@ -1880,6 +1949,26 @@ class Diagnostic:
 
     def set_user_preferences(self, changes):
         """Validate and persist preferences without issuing an output command."""
+        if isinstance(changes, dict) and set(changes) == {'power_curve_smooth_next'}:
+            smooth=changes['power_curve_smooth_next']
+            if type(smooth) is not bool or self.curve_settings_path is None:
+                raise ValueError('Préférence de courbe indisponible ou invalide')
+            with self.preferences_lock:
+                with self.lock:
+                    with self.output.lock:
+                        if smooth and (self.output.power_curve is None or not self.output.power_curve.validated):
+                            raise ValueError('Courbe confirmée requise')
+                        if (self.requested_mode!='ARRET' or self.output.mode!='AUTO' or self.output.enabled
+                            or self.output.requested_ma!=0 or (self.output.last_i2c or {}).get('result')!='ACK'
+                            or self.output.dac.snapshot().get('last_acknowledged_ma')!=0
+                            or self.output.error or self.dac_fault_latched or self.resume_pending):
+                            raise ValueError('Arrêt confirmé et zéro DAC acquitté requis')
+                if self.curve_smooth_active is None:
+                    raise ValueError('Méthode active inconnue ; arrêt et réparation requis')
+                write_curve_method(self.curve_settings_path,smooth,self.curve_smooth_active)
+                with self.lock:
+                    self.curve_smooth_next=smooth
+            return
         if isinstance(changes, dict) and set(changes) == {'first_shower'}:
             return self.set_first_shower_preferences(changes['first_shower'])
         if not isinstance(changes, dict) or not changes or set(changes) - B3_FIELDS:
@@ -2472,7 +2561,9 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.1.8",
+            "version": "1.1.10",
+            "curve_smooth_active": self.curve_smooth_active if self.output.power_curve is not None else None,
+            "curve_smooth_next": self.curve_smooth_next,
             "weather_toggle_token": self.weather_toggle_token,
             "read_only": False,
             "temperature_source": self.temperature_source,
@@ -3067,7 +3158,7 @@ def handler_factory(diag: Diagnostic):
             elif path == "/theme.js":
                 body = THEME_JS.read_bytes()
                 content_type = "application/javascript; charset=utf-8"
-            elif path in ("/ui.js", "/dashboard.js", "/chart.js", "/output.js", "/power-gauge.js", "/heartbeat_status.js", "/home-boiler.js", "/home-summary.js", "/washer.js"):
+            elif path in ("/ui.js", "/dashboard.js", "/chart.js", "/output.js", "/power-gauge.js", "/heartbeat_status.js", "/home-boiler.js", "/home-summary.js", "/washer.js", "/curve-ui.js"):
                 body = (MOBILE_INPUTS.parent / path[1:]).read_bytes()
                 content_type = "application/javascript; charset=utf-8"
             elif path == "/history.js":
