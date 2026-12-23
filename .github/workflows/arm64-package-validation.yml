@@ -1,0 +1,33 @@
+name: ARM64 package validation
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.head_ref == 'release/1.1.11-arm-check'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and inspect ARM64 package
+        shell: bash
+        run: |
+          set -eu
+          test "$(uname -m)" = aarch64
+          grep -qx 'version: "1.1.11"' haos_diagnostic/config.yaml
+          docker build --platform linux/arm64 --network none --tag surplus-pv-validation:1.1.11 haos_diagnostic
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' surplus-pv-validation:1.1.11)" = linux/arm64
+          cid=$(docker create --network none surplus-pv-validation:1.1.11)
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+          mkdir -p "$RUNNER_TEMP/spv-image"
+          docker cp "$cid:/opt/surplus-pv/app" "$RUNNER_TEMP/spv-image/app"
+          docker cp "$cid:/opt/surplus-pv/web" "$RUNNER_TEMP/spv-image/web"
+          docker cp "$cid:/run.sh" "$RUNNER_TEMP/spv-image/run.sh"
+          diff -r haos_diagnostic/app "$RUNNER_TEMP/spv-image/app"
+          diff -r haos_diagnostic/web "$RUNNER_TEMP/spv-image/web"
+          cmp haos_diagnostic/run.sh "$RUNNER_TEMP/spv-image/run.sh"
+          test "$(stat -c %a "$RUNNER_TEMP/spv-image/run.sh")" = 755
+          docker run --rm --network none --entrypoint python surplus-pv-validation:1.1.11 -c 'import platform; assert platform.machine() in ("aarch64", "arm64"); import app.diagnostic_server; print("ARM64 import OK")'
+          docker run --rm --network none --entrypoint python surplus-pv-validation:1.1.11 -m compileall -q /opt/surplus-pv/app

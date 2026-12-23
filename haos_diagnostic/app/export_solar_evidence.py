@@ -71,7 +71,20 @@ def export_pair(left, right, max_gap):
     return left.at, right.at, left.power_w, max(left.available_at, right.available_at)
 
 
-def nonoverlapping_export(windows, qualified, exports, *, known_by):
+def _witness_emit(witness, method, *args):
+    """Optional observation: failures never affect the accounting result."""
+    if witness is None:
+        return
+    try:
+        getattr(witness, method)(*args)
+    except Exception:
+        try:
+            witness.cancel('OBSERVER_ERROR')
+        except Exception:
+            pass
+
+
+def nonoverlapping_export(windows, qualified, exports, *, known_by, witness=None):
     """Somme séparée d'intervalles non déjà couverts, en Wh.
 
     Les segments boiler sont la preuve indépendante de puissance ; seules les
@@ -131,6 +144,8 @@ def nonoverlapping_export(windows, qualified, exports, *, known_by):
             if x < right:
                 pieces.append((x, right))
             for x, y in pieces:
+                if witness is not None:
+                    _witness_emit(witness, 'export_slice', x, y, power)
                 elapsed = (y-x).total_seconds()
                 seconds += elapsed
                 total += power * elapsed / 3600

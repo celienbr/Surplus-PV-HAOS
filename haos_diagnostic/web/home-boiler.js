@@ -533,7 +533,7 @@
       Math.round(100 * self / covered) + ' % autoconsommés sur la part ventilée' : '';
   }
 
-  function draw(bar, legend, parts, denominator) {
+  function draw(bar, legend, parts, denominator, decimalKwh = false) {
     for (const segment of bar.children) resize.unobserve(segment);
     bar.replaceChildren();
     legend.replaceChildren();
@@ -543,7 +543,7 @@
         segment.className = 'ce-segment ce-' + kind;
         segment.style.width = (value / denominator * 100) + '%';
         segment.setAttribute('aria-hidden', 'true');
-        number.textContent = value < 0.1 ? Math.round(value * 1000) + ' Wh' : num(value);
+        number.textContent = decimalKwh ? num(value) : value < 0.1 ? Math.round(value * 1000) + ' Wh' : num(value);
         segment.append(number);
         bar.append(segment);
         resize.observe(segment);
@@ -559,7 +559,7 @@
       const separator = document.createElement('span');
       separator.className = 'legend-separator';
       separator.textContent = ' : ';
-      amount.textContent = kwh(value);
+      amount.textContent = decimalKwh && valid(value) ? num(value) + ' kWh' : kwh(value);
       item.append(separator, amount);
       legend.append(item);
     }
@@ -587,10 +587,10 @@
 
   function renderIndependentBoiler(data) {
     const total = data.boiler_total;
-    const allocation = data.boiler_attribution;
+    const allocation = data.estimated_boiler_attribution || data.boiler_attribution;
     const solar = allocation?.boiler_kwh;
     const estimated = total.source_seconds?.estimated > 0;
-    el('ce-provided').textContent = valid(total.kwh) ? (estimated ? '≈ ' : '') + kwh(total.kwh) : '—';
+    el('ce-provided').textContent = valid(total.kwh) ? (estimated ? '≈ ' : '') + (allocation?.estimated_origin ? num(total.kwh) + ' kWh' : kwh(total.kwh)) : '—';
     el('ce-provided-label').textContent = estimated ?
       (total.source_seconds?.measured > 0 ? 'Énergie intégrée · mesure et estimation DAC' : 'Énergie estimée (DAC)') :
       'Énergie intégrée · mesure dédiée';
@@ -605,17 +605,21 @@
     const unknown = included ? Math.max(0, total.kwh - solar - allocation.grid_kwh) :
       allocation == null ? total.kwh : allocation.unknown_kwh;
     draw(el('ce-bar'), el('ce-legend'), [
-      ['pv','Solaire (PV)',solar], ['grid', allocation?.grid_convention_kwh > 0 ? 'Import réseau (estimé en partie)' : 'Import réseau',
-        allocation?.grid_kwh, allocation?.grid_convention_kwh > 0 ? 'Estimation avec PV à 0 W' :
+      ['pv', allocation?.estimated_origin ? 'Solaire (estimé)' : 'Solaire (PV)',solar], ['grid', allocation?.estimated_origin ? 'Réseau (estimé)' : allocation?.grid_convention_kwh > 0 ? 'Import réseau (estimé en partie)' : 'Import réseau',
+        allocation?.grid_kwh, allocation?.estimated_origin ? 'Comprend le repli réseau estimé' : allocation?.grid_convention_kwh > 0 ? 'Estimation avec PV à 0 W' :
           'Attribué sur les périodes qualifiées'],
-      ['unknown','Origine non attribuée',unknown]
-    ], included || allocation == null ? total.kwh : allocation.total_kwh);
+      ...(!allocation?.estimated_origin ? [['unknown','Origine non attribuée',unknown]] : [])
+    ], included || allocation == null ? total.kwh : allocation.total_kwh, !!allocation?.estimated_origin);
     if (el('ce-status')) el('ce-status').textContent = allocation ?
-      (included ? 'Origine qualifiée sur ' : 'Périmètre distinct : origine sur ') +
+      (allocation.estimated_origin ? 'Énergie comptée sur ' : included ? 'Origine qualifiée sur ' : 'Périmètre distinct : origine sur ') +
       indicativeDuration(allocation.seconds) + ' · jusqu’à ' + when(allocation.through) +
-      ' · import attribué uniquement sur cette période' : 'Répartition indisponible';
+      (allocation.estimated_origin ? ' · origines estimées' : ' · import attribué uniquement sur cette période') : 'Répartition indisponible';
+    if (el('ce-status') && allocation?.estimated_origin) el('ce-status').textContent +=
+      ' · Repli réseau estimé : ' + kwh(allocation.grid_fallback_kwh) + ' sans origine qualifiée.';
+    if (el('ce-status') && allocation?.grid_reclassified_kwh > 0) el('ce-status').textContent +=
+      ' · Surplus estimé malgré une part réseau qualifiée : ' + kwh(allocation.grid_reclassified_kwh) + '.';
     normalEnergyText('ce-status', !allocation ? 'Répartition indisponible' :
-      !included ? 'Périodes différentes' : '');
+      !included ? 'Périodes différentes' : allocation.estimated_origin ? 'Origines estimées' : '');
     const qualifiedSeconds = included ? allocation.seconds :
       (allocation == null ? 0 : null);
     if (el('ce-status') && valid(total.seconds) && valid(qualifiedSeconds) && total.seconds > qualifiedSeconds) {
@@ -657,11 +661,11 @@
     const separate = el('pv-boiler-separate');
     if (separate && (byIndex || validSite || allocation?.boiler_only_export) && valid(solar)) {
       separate.hidden = false;
-      separate.textContent = 'Vers le boiler · hors de la barre : ' + kwh(solar) +
+      separate.textContent = 'Vers le boiler · hors de la barre : ' + (allocation?.estimated_origin ? num(solar) + ' kWh' : kwh(solar)) +
         ' · ' + indicativeDuration(allocation.seconds) + ' · jusqu’à ' + when(allocation.through);
     }
     normalEnergyText('pv-boiler-separate', separate && !separate.hidden ?
-      'Boiler hors barre : ' + kwh(solar) : '');
+      'Boiler hors barre : ' + (allocation?.estimated_origin ? num(solar) + ' kWh' : kwh(solar)) : '');
     const parts = !byIndex && !validSite && allocation && !allocation.boiler_only_export ? [
       ['pv','Vers le boiler',solar], ['house','Autres usages attribués',allocation.other_kwh],
       ['pv-grid','Injection réseau',exported]
@@ -670,7 +674,7 @@
       ['pv-grid','Injection réseau',exported]
     ];
     solarShare(self, valid(self) && valid(exported) ? self + exported : null);
-    draw(el('pv-home-bar'), el('pv-home-legend'), parts, valid(self) && valid(exported) ? self + exported : null);
+    draw(el('pv-home-bar'), el('pv-home-legend'), parts, valid(self) && valid(exported) ? self + exported : null, !!allocation?.estimated_origin);
     if (el('pv-home-self')) el('pv-home-self').textContent =
       valid(self) ? 'Autoconsommation sur la période affichée : ' + kwh(self) : '';
     el('pv-home-status').textContent = byIndex ? 'Index réseau jusqu’à ' + when(index.through) + ' · barre : ' + kwh(self + exported) + ' · périmètre distinct de l’origine boiler' :

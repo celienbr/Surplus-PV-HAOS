@@ -150,8 +150,9 @@ def comfort_energy(payload, t):
         return {"state": "ARCHIVE_UNAVAILABLE", "local_day": day}
     frozen = obj(x.get("energy_snapshot"))
     at = parse_stamp(frozen.get("captured_at"))
-    valid = at and at.timestamp() <= t + 2 and frozen.get("day") == day and type(frozen.get("data")) is dict
-    if frozen and not valid:
+    valid = (at and at.timestamp() <= t + 2 and at.astimezone(COMFORT_ZONE).date().isoformat() == day
+             and frozen.get("day") == day and type(frozen.get("data")) is dict)
+    if x.get("energy_snapshot") is not None and not valid:
         return {"state": "ARCHIVE_UNAVAILABLE", "local_day": day}
     d = obj(frozen.get("data")) if valid else x
     total = obj(d.get('boiler_total'))
@@ -193,7 +194,41 @@ def comfort_energy(payload, t):
             raw_grid=exact_num(share.get('grid_kwh'),0,5000)
             if raw_solar is not None and raw_grid is not None and raw_solar+raw_grid <= raw_total+1e-9:
                 exact_unknown_wh=num(max(0.,raw_total-raw_solar-raw_grid)*1000,0,5000000)
+    live_cutoff = parse_stamp(x.get('calculation_cutoff')) if not valid else None
+    if live_cutoff and (live_cutoff.timestamp() > t + 2 or
+                        live_cutoff.astimezone(COMFORT_ZONE).date().isoformat() != day):
+        return {"state": "COMFORT_RESPONSE_INVALID"}
+    # Legacy snapshots do not establish the exact knowledge boundary.  Do not
+    # manufacture one; the captured_at instant and source status are retained.
+    identity = {"day": day, "status": "FROZEN" if valid else "LIVE",
+                "cutoff": stamp((at if valid else live_cutoff).timestamp()) if (valid or live_cutoff) else None,
+                "known_by": None}
+    estimated_origin = None
+    estimate = obj(d.get('estimated_boiler_attribution'))
+    keys = ('boiler_kwh','grid_kwh','total_kwh','grid_fallback_kwh',
+            'surplus_convention_kwh','grid_reclassified_kwh','unattributed_before_estimation_kwh')
+    values = {key:exact_num(estimate.get(key),0,5000) for key in keys}
+    if (estimate.get('estimated_origin') is True and estimate.get('subset_of_boiler_total') is True
+            and estimate.get('unknown_kwh') == 0 and type(estimate.get('unknown_kwh')) in (int,float)
+            and (valid or live_cutoff is not None) and all(value is not None for value in values.values())
+            and total_kwh is not None and abs(values['total_kwh']-total_kwh)<=.0011
+            and abs(values['boiler_kwh']+values['grid_kwh']-values['total_kwh'])<=1e-6
+            and values['grid_fallback_kwh']<=values['grid_kwh']+1e-6
+            and values['surplus_convention_kwh']<=values['boiler_kwh']+1e-6
+            and values['grid_reclassified_kwh']<=values['surplus_convention_kwh']+1e-6
+            and values['grid_fallback_kwh']<=values['unattributed_before_estimation_kwh']+1e-6):
+        estimated_origin = {'identity':identity, **{key:num(value,0,5000) for key,value in values.items()}}
+    partition = None
+    if not valid and live_cutoff is not None and x.get('live_partition') is not None:
+        try:
+            from .partition_diagnostic import validate_partition
+            partition = validate_partition(x['live_partition'], x.get('boiler_total'), x.get('boiler_attribution'))
+        except Exception:
+            pass
     return {"state": "FROZEN" if valid else "LIVE", "local_day": day,
+            "capture_identity": identity,
+            **({'estimated_origin': estimated_origin} if estimated_origin is not None else {}),
+            **({'live_partition': {'identity': identity, **partition}} if partition is not None else {}),
             "captured_at": stamp(at.timestamp()) if valid else None,
             **{k: num(d.get(k), 0, 5000) for k in
                ("provided_kwh", "pv_kwh", "grid_kwh", "production_kwh", "remaining_kwh", "reference_kwh")},
@@ -280,7 +315,7 @@ class Source:
         else:
             path = {"status": "/api/telemetry", "comfort": "/api/comfort-energy",
                     "energy": "/api/energy?period=day"}[kind]
-        conn = http.client.HTTPConnection("127.0.0.1", 8099, timeout=1.5)
+        conn = http.client.HTTPConnection("127.0.0.1", 8099, timeout=10.0 if kind == "comfort" else 1.5)
         try:
             conn.request("GET", path, headers={"Accept": "application/json", "Connection": "close"})
             reply = conn.getresponse()
@@ -298,13 +333,20 @@ def read_comfort_summary(src, t):
     # The archive route does not recompute the day. A timeout in live
     # aggregation must not prevent exporting an already committed snapshot.
     day = datetime.fromtimestamp(t, COMFORT_ZONE).date().isoformat()
-    archive = obj(src.read("archive", day=day))
-    if archive.get("day") == day and archive.get("snapshot") is not None:
+    archive = src.read("archive", day=day)
+    # A failed or malformed read is not evidence that no snapshot exists.
+    if (type(archive) is not dict or archive.get("day") != day
+            or "snapshot" not in archive):
+        return {"state": "ARCHIVE_UNAVAILABLE", "local_day": day}
+    if archive["snapshot"] is not None:
         projected = comfort_energy({"local_day": day, "energy_snapshot": archive["snapshot"]}, t)
-        if projected["state"] == "FROZEN":
-            return projected
+        return projected if projected["state"] == "FROZEN" else {
+            "state": "ARCHIVE_UNAVAILABLE", "local_day": day}
     payload = src.read("comfort")
+    if type(payload) is dict and payload.get("local_day") != day:
+        return {"state": "ARCHIVE_UNAVAILABLE", "local_day": day}
     return comfort_energy(payload, time.time() if payload is not None else t)
+
 
 
 def latest_blob(sample, energy, t, lost, exceptional, diagnostics=None):
@@ -448,7 +490,28 @@ def comfort_diagnostic(energy):
                 'qualified_remainder_interval_seconds':duration,
                 'duration_semantics':'INTERVALS_WITH_REMAINDER_NOT_ADDITIVE',
                 'reason_not_determined_wh':num(max(0.,exact_total-known),0,5000000)}
+    estimated = obj(value.get('estimated_origin'))
+    fields = ('boiler_kwh','grid_kwh','total_kwh','grid_fallback_kwh',
+              'surplus_convention_kwh','grid_reclassified_kwh','unattributed_before_estimation_kwh')
+    ident = obj(estimated.get('identity'))
+    numbers = {key:num(estimated.get(key),0,5000) for key in fields}
+    if not (set(estimated)==set(fields)|{'identity'} and set(ident)=={'day','status','cutoff','known_by'}
+            and ident==value.get('capture_identity') and ident.get('day')==day and ident.get('status')==state
+            and ident.get('known_by') is None and parse_stamp(ident.get('cutoff')) is not None
+            and parse_stamp(ident.get('cutoff')).astimezone(COMFORT_ZONE).date().isoformat()==day
+            and (state!='FROZEN' or (captured is not None and ident['cutoff']==stamp(captured.timestamp())))
+            and all(v is not None for v in numbers.values()) and total is not None
+            and abs(numbers['total_kwh']-total)<=.0011
+            and abs(numbers['boiler_kwh']+numbers['grid_kwh']-numbers['total_kwh'])<=.0011
+            and numbers['grid_fallback_kwh']<=numbers['grid_kwh']+.0011
+            and numbers['surplus_convention_kwh']<=numbers['boiler_kwh']+.0011
+            and numbers['grid_reclassified_kwh']<=numbers['surplus_convention_kwh']+.0011
+            and numbers['grid_fallback_kwh']<=numbers['unattributed_before_estimation_kwh']+.0011):
+        estimated = None
+    else:
+        estimated = {'identity':dict(ident),**numbers}
     return {'state':state,'local_day':day,'captured_at':stamp(captured.timestamp()) if captured else None,
+            **({'estimated_origin': estimated} if estimated else {}),
             'total_wh':wh('boiler_total_kwh'),'solar_wh':wh('qualified_boiler_kwh') if qualified else None,
             'grid_wh':wh('qualified_grid_kwh') if qualified else None,'unattributed_wh':wh('boiler_unknown_kwh'),
             'grid_convention_wh':wh('qualified_grid_convention_kwh') if qualified else None,

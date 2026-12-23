@@ -17,6 +17,7 @@ import sqlite3
 import time
 
 from .controller import Parameters, SurplusRegulator, Decision
+from .command_origin import update as update_accounting_origin, tag as accounting_origin_tag
 from .user_settings import (read_settings, write_b3_settings, read_ramp_settings, read_curve_method, write_curve_method,
                             read_fine_settings, remember_stop, stop_marker,
                             B3_FIELDS, RAMP_FIELDS, FINE_FIELDS)
@@ -331,6 +332,8 @@ class Diagnostic:
         self.trace_enabled = (options.get('telemetry_preview') is True or
                               (options.get('telemetry_export') is True and
                                options.get('telemetry_private_actions_off_verified') is True))
+        self._accounting_origin = None
+        self._accounting_origin_epoch = 0
         self.trace_buffer = deque(maxlen=48)
         self.trace_sequence = 0
         self.trace_session = secrets.randbits(48)
@@ -1213,6 +1216,21 @@ class Diagnostic:
             requested = (output['auto_requested_power_w'] if output['mode'] == 'AUTO_REEL'
                          else 0 if output['mode'] == 'AUTO' else None)
             self.latest['requested_boiler_w'] = round(requested) if requested is not None else None
+            # Passive metadata only; never affects control or performs I/O.
+            try:
+                previous_origin = self._accounting_origin[:4] if self._accounting_origin else None
+                current_origin = update_accounting_origin(
+                    previous_origin, output, self.latest['control_state'],
+                    decision.command_w if decision is not None else None, new_sample,
+                    auto_healthy and output.get('revision') == generation
+                    and not self.dac_fault_latched and not self.resume_pending)
+                if current_origin != previous_origin:
+                    self._accounting_origin_epoch += 1
+                self._accounting_origin = ((*current_origin, self._accounting_origin_epoch)
+                                           if current_origin else None)
+            except Exception:
+                self._accounting_origin_epoch += 1
+                self._accounting_origin = None
             self.comfort['applied_boiler_w'] = self.latest['requested_boiler_w']
             if self.boiler_energy is not None and self.latest['control_state'] != 'AUTO_READY':
                 self.boiler_energy.export_previous = None
@@ -2561,7 +2579,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.1.10",
+            "version": "1.1.11",
             "curve_smooth_active": self.curve_smooth_active if self.output.power_curve is not None else None,
             "curve_smooth_next": self.curve_smooth_next,
             "weather_toggle_token": self.weather_toggle_token,
@@ -2738,6 +2756,13 @@ class Diagnostic:
                             self.output, self.options['max_age_seconds'],
                             fault=self.dac_fault_latched,
                             backup=self.latest.get('control_state') == 'COMFORT_BACKUP')
+                        try:
+                            heartbeat = self.heartbeat.snapshot()
+                            if (heartbeat.get('state') == 'NORMAL' and heartbeat.get('driver') == 'GPIO_REEL'
+                                    and not self.shutdown_event.is_set() and not self.resume_pending):
+                                reading = replace(reading, origin_key=accounting_origin_tag(reading, self._accounting_origin))
+                        except Exception:
+                            pass
                 finally:
                     self.lock.release()
         energy.observe(reading, datetime.now(timezone.utc), meter_status)
@@ -2883,6 +2908,12 @@ def comfort_bar_data(diag, now, water, options, *, for_snapshot=False):
         data['boiler_total'], data['boiler_attribution'] = {'status': 'HISTORY_READ_ERROR'}, None
     boiler_energy = getattr(diag, 'boiler_energy', None)
     if boiler_energy is not None:
+        witness = None
+        try:
+            from .command_origin import StreamingDisplayWitness
+            witness = StreamingDisplayWitness(boiler_energy.origin_spans_packed(now), detailed=bool(getattr(diag, 'trace_enabled', False)))
+        except Exception:
+            pass
         try:
             if getattr(diag, 'trace_enabled', False):
                 evidence = {'seconds':0.,'solar_wh':0.,'grid_wh':0.,'convention_wh':0.,
@@ -2906,14 +2937,31 @@ def comfort_bar_data(diag, now, water, options, *, for_snapshot=False):
                         evidence['qualified_unattributed_seconds'] += (end-start).total_seconds()
                 data['boiler_total'], data['boiler_attribution'] = boiler_energy.daily(
                     now, attribute=topology_verified, known_by=known_by, observer=observe_interval,
-                    unattributed_observer=observe_unattributed)
+                    unattributed_observer=observe_unattributed, witness=witness)
                 data['boiler_interval_evidence'] = evidence
+                if witness is not None and topology_verified and not for_snapshot:
+                    try:
+                        from .partition_diagnostic import safe_partition
+                        partition = safe_partition(witness, data['boiler_total'], data['boiler_attribution'])
+                        if partition is not None:
+                            data['_live_partition'] = partition
+                    except Exception:
+                        pass  # Diagnostic failure cannot replace accounting results.
             else:
                 data['boiler_total'], data['boiler_attribution'] = boiler_energy.daily(
-                    now, attribute=topology_verified, known_by=known_by)
+                    now, attribute=topology_verified, known_by=known_by, witness=witness)
         except Exception:
             data['boiler_total'], data['boiler_attribution'] = {'status': 'HISTORY_READ_ERROR'}, None
             LOG.warning('Historique indépendant du boiler illisible')
+    if boiler_energy is not None:
+        from .estimated_display import estimated_distribution
+        try:
+            origins = None if callable(getattr(witness, 'reconciliation', None)) else (boiler_energy.origin_spans(now) if witness is not None else None)
+            data['estimated_boiler_attribution'] = estimated_distribution(
+                data.get('boiler_total'), data.get('boiler_attribution'), witness, origins)
+        except Exception:
+            data['estimated_boiler_attribution'] = estimated_distribution(
+                data.get('boiler_total'), data.get('boiler_attribution'))
     pv_entity = options.get('pv_actual_power_entity')
     interval_estimate = None
     if topology_verified:
@@ -3087,6 +3135,9 @@ def handler_factory(diag: Diagnostic):
                     options = dict(diag.options)
                 try:
                     data = comfort_bar_data(diag, now, water, options)
+                    # This is the cutoff supplied to this particular live calculation.
+                    # known_by remains unknown: the live queries do not constrain it.
+                    data['calculation_cutoff'] = now.isoformat()
                 except (ValueError, sqlite3.Error, OSError):
                     data = {'provided_kwh': None, 'pv_kwh': None, 'grid_kwh': None,
                             'remaining_kwh': None, 'reference_kwh': None, 'comfort_met': False}
@@ -3098,6 +3149,11 @@ def handler_factory(diag: Diagnostic):
                 except (ValueError, OSError, sqlite3.Error):
                     LOG.warning('Lecture du bilan figé impossible')
                     data['energy_snapshot_error'] = True
+                partition = data.pop('_live_partition', None)
+                if (partition is not None and not data.get('energy_snapshot_error')
+                        and data.get('energy_snapshot') is None
+                        and data.get('calculation_cutoff') == now.isoformat()):
+                    data['live_partition'] = partition
                 frozen_data = (data.get('energy_snapshot') or {}).get('data') or {}
                 if not data.get('energy_snapshot_error') and (
                     data.get('production_kwh') is None or
