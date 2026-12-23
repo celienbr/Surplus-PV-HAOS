@@ -1,3 +1,8 @@
+# 1.1.11 — Origines boiler estimées
+
+- Répartition estimée du boiler, provenance de surplus acquittée et repli réseau signalé.
+- Conservation des bilans précédemment figés et détails du diagnostic facultatif.
+
 # 1.1.10 — Courbe lissée au démarrage
 
 - Choix de conversion monotone, appliqué au prochain démarrage surveillé, et comparaison des courbes dans Régulation.

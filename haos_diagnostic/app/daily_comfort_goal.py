@@ -59,7 +59,12 @@ class DailyEnergySnapshots:
             row = self.store.db.execute(
                 'SELECT captured_at,payload FROM daily_energy_snapshot_v1 WHERE local_day=?',
                 (day,)).fetchone()
-        return {'day': day, 'captured_at': row[0], 'data': json.loads(row[1])} if row else None
+        if not row:
+            return None
+        data = json.loads(row[1])
+        if type(data) is not dict:
+            raise ValueError('Invalid frozen snapshot')
+        return {'day': day, 'captured_at': row[0], 'data': data}
 
     def capture(self, now, data):
         import json
@@ -73,7 +78,7 @@ class DailyEnergySnapshots:
             'covered_provided_kwh', 'covered_pv_kwh', 'covered_grid_kwh',
             'covered_production_kwh', 'covered_other_pv_kwh', 'covered_injection_kwh',
             'indicative_display', 'site_pv', 'unified_pv', 'counter_pv',
-            'boiler_total', 'boiler_attribution',
+            'boiler_total', 'boiler_attribution', 'estimated_boiler_attribution',
         }
         payload = {key: value for key, value in data.items() if key in keep}
         # Opt-in aggregate only: never persist interval examples or raw inputs.

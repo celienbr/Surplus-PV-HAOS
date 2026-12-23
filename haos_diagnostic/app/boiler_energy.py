@@ -13,7 +13,7 @@ from time import monotonic_ns
 from .comfort_energy import MAX_GAP, ZONE
 from .history_store import parse_time
 from .energy_balance import CONVENTIONAL_ZERO, strict_rows
-from .export_solar_evidence import export_evidence, export_pair, nonoverlapping_export
+from .export_solar_evidence import export_evidence, export_pair, nonoverlapping_export, _witness_emit
 
 UTC = timezone.utc
 WS_PER_KWH = 3_600_000
@@ -37,6 +37,7 @@ class Reading:
     started: int = 0
     ack: int = 0
     ttl: float = 0
+    origin_key: tuple | None = None
 
 
 def dac_reading(output, max_age, *, fault=False, backup=False):
@@ -166,6 +167,7 @@ class BoilerEnergy:
         self.export_previous = None
         self.export_identity = None
         self.export_pending = deque(maxlen=PENDING_LIMIT)
+        self.origin_pending = deque(maxlen=PENDING_LIMIT)
 
     @staticmethod
     def initialize(db):
@@ -180,6 +182,12 @@ class BoilerEnergy:
         db.execute("""CREATE TABLE IF NOT EXISTS boiler_energy_events_v1(
             observed_at TEXT PRIMARY KEY, status TEXT NOT NULL, continuity TEXT NOT NULL,
             meter_status TEXT NOT NULL)""")
+
+    @staticmethod
+    def initialize_origin(db):
+        db.execute("""CREATE TABLE IF NOT EXISTS boiler_energy_origin_v1(
+            start_at TEXT PRIMARY KEY, end_at TEXT NOT NULL,
+            origin TEXT NOT NULL, observed_at TEXT NOT NULL)""")
 
     def capture_export(self, grid, command, reading, options, now, state, new_report):
         """Only memory operations on the control thread; persistence is deferred."""
@@ -223,7 +231,8 @@ class BoilerEnergy:
             self.meter_not_before = observed
         elif self.meter_not_before is not None and reading.at <= self.meter_not_before:
             reading = Reading(observed, 'METER_REPORT_BEFORE_BOUNDARY')
-        pieces, continuity = segments(self.previous, reading)
+        previous = self.previous
+        pieces, continuity = segments(previous, reading)
         self.previous = None if continuity == 'INCOMPATIBLE' else reading
         self.last_observed = observed
         event = reading.status, continuity, meter_status
@@ -235,6 +244,16 @@ class BoilerEnergy:
         if rows or event_row:
             with self.pending_lock:
                 self.pending.append((rows, event_row))
+                # Only intervals already counted by the DAC ledger, with the
+                # same separately proven origin and ACK at both ends.
+                if (previous is not None and reading.source == 'estimated'
+                        and reading.origin_key is not None
+                        and previous.origin_key == reading.origin_key
+                        and previous.ack == reading.ack):
+                    for left, right, _, _ in pieces:
+                        if left < right:
+                            self.origin_pending.append((left.isoformat(), right.isoformat(),
+                                                        reading.origin_key[0], stamp))
             self.last_event, self.last_event_date = event, day
 
         if self.flush_due is None or observed >= self.flush_due:
@@ -251,8 +270,9 @@ class BoilerEnergy:
         with self.pending_lock:
             pending = tuple(self.pending)
             export_pending = tuple(self.export_pending)
+            origin_pending = tuple(self.origin_pending)
         prune = self.prune_due is None or now >= self.prune_due
-        if not pending and not export_pending and not prune:
+        if not pending and not export_pending and not origin_pending and not prune:
             return
         with closing(sqlite3.connect(self.path, timeout=1)) as db, db:
             if not self.initialized:
@@ -263,6 +283,22 @@ class BoilerEnergy:
                            (row for rows, _ in pending for row in rows))
             db.executemany('INSERT OR IGNORE INTO export_solar_evidence_v1 VALUES (?,?,?,?)',
                            ((a.isoformat(), b.isoformat(), w, c.isoformat()) for a,b,w,c in export_pending))
+            # Origin is optional. A bad/old sidecar schema must never roll
+            # back the already existing boiler accounting transaction.
+            try:
+                db.execute('SAVEPOINT optional_origin')
+                self.initialize_origin(db)
+                db.executemany('INSERT OR IGNORE INTO boiler_energy_origin_v1 VALUES (?,?,?,?)', origin_pending)
+                if prune:
+                    db.execute('DELETE FROM boiler_energy_origin_v1 WHERE end_at < ?', ((now - RETENTION).isoformat(),))
+                db.execute('RELEASE optional_origin')
+            except sqlite3.Error:
+                try:
+                    db.execute('ROLLBACK TO optional_origin')
+                    db.execute('RELEASE optional_origin')
+                except sqlite3.Error:
+                    pass
+                LOG.warning('Provenance comptable indisponible')
             if prune:
                 cutoff = (now - RETENTION).isoformat()
                 db.execute('DELETE FROM boiler_energy_segments_v1 WHERE start_at < ? AND end_at < ?',
@@ -276,8 +312,109 @@ class BoilerEnergy:
             self.pending.clear()
             for _ in export_pending:
                 self.export_pending.popleft()
+            for _ in origin_pending:
+                self.origin_pending.popleft()
 
-    def daily(self, now, *, attribute, known_by=None, observer=None, unattributed_observer=None):
+    def origin_spans(self, now):
+        """Stream and compact optional surplus provenance available by cutoff."""
+        now = now.astimezone(UTC)
+        start = now.astimezone(ZONE).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
+        with self.pending_lock:
+            pending_segments = {(row[0], row[1]) for rows, _ in self.pending for row in rows}
+            pending = {r[0]:r for r in self.origin_pending if (r[0],r[1]) in pending_segments
+                       and start.isoformat()<r[1]<=now.isoformat() and r[3]<=now.isoformat()}
+        merged=[]
+        def append(row):
+            if row[2]!='SURPLUS': return True
+            if merged and merged[-1][1]==row[0]:
+                merged[-1]=(merged[-1][0],row[1],'SURPLUS',max(merged[-1][3],row[3]))
+            else:
+                merged.append(row)
+            return len(merged)<=4096
+        if self.path.is_file():
+            with closing(sqlite3.connect(self.path.as_uri() + '?mode=ro', uri=True, timeout=2)) as db:
+                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='boiler_energy_origin_v1'").fetchone():
+                    cursor = db.execute("""SELECT o.start_at,o.end_at,o.origin,o.observed_at
+                        FROM boiler_energy_origin_v1 o JOIN boiler_energy_segments_v1 s
+                        ON s.start_at=o.start_at AND s.end_at=o.end_at AND s.source='estimated'
+                        WHERE o.end_at>? AND o.end_at<=? AND o.observed_at<=?
+                        ORDER BY o.start_at""", (start.isoformat(),now.isoformat(),now.isoformat()))
+                    for row in cursor:
+                        pending.pop(row[0],None)
+                        if not append(row): return None
+        # At most 120 pending rows; a final sort handles concurrent flushes.
+        combined=sorted([*merged,*pending.values()])
+        merged=[]
+        for row in combined:
+            if not append(row): return None
+        return merged
+
+    def origin_spans_packed(self, now):
+        """Read ordered, confirmed surplus intervals in bounded packed form.
+
+        Beyond the bound, retain the proven prefix; never relabel it. The
+        unobserved suffix remains eligible only for the ordinary fallback.
+        """
+        from array import array
+        from heapq import merge
+        now = now.astimezone(UTC)
+        start = now.astimezone(ZONE).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
+        with self.pending_lock:
+            segments = {(row[0], row[1]) for rows, _ in self.pending for row in rows}
+            pending = sorted((r for r in self.origin_pending if (r[0],r[1]) in segments
+                              and start.isoformat()<r[1]<=now.isoformat() and r[3]<=now.isoformat()), key=lambda r:r[0])
+        output=array('d'); last_start=None
+        def collect(db_rows):
+            nonlocal last_start
+            for a,b,kind,observed in merge(db_rows,pending,key=lambda r:r[0]):
+                if a == last_start: continue  # database entry wins duplicate
+                last_start=a
+                if kind != 'SURPLUS': continue
+                left,right=parse_time(a).timestamp(),parse_time(b).timestamp()
+                if left>=right or (output and left<output[-1]): raise ValueError('overlapping origin intervals')
+                if output and left==output[-1]: output[-1]=right
+                elif len(output)<172800: output.extend((left,right))
+                else: break
+        if self.path.is_file():
+            with closing(sqlite3.connect(self.path.as_uri()+'?mode=ro',uri=True,timeout=2)) as db:
+                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='boiler_energy_origin_v1'").fetchone():
+                    rows=db.execute("""SELECT o.start_at,o.end_at,o.origin,o.observed_at
+                        FROM boiler_energy_origin_v1 o JOIN boiler_energy_segments_v1 s
+                        ON s.start_at=o.start_at AND s.end_at=o.end_at AND s.source='estimated'
+                        WHERE o.end_at>? AND o.end_at<=? AND o.observed_at<=? ORDER BY o.start_at""",
+                        (start.isoformat(),now.isoformat(),now.isoformat()))
+                    collect(rows)
+                else: collect(())
+        else: collect(())
+        return output
+
+    def daily(self, now, *, attribute, known_by=None, observer=None, unattributed_observer=None, witness=None):
+        # One-shot, per-attempt context; absent by default and never global.
+        if witness is not None:
+            try:
+                if witness.claim() is not True:
+                    witness = None
+            except Exception:
+                try:
+                    witness.cancel('OBSERVER_ERROR')
+                except Exception:
+                    pass
+                witness = None
+        if witness is not None and not attribute and not getattr(witness, 'allow_unqualified', False):
+            _witness_emit(witness, 'cancel', 'NOT_APPLICABLE')
+            witness = None
+        try:
+            result = self._daily_impl(now, attribute=attribute, known_by=known_by, observer=observer,
+                                      unattributed_observer=unattributed_observer, witness=witness)
+            if witness is not None:
+                _witness_emit(witness, 'finish')
+            return result
+        except Exception:
+            if witness is not None:
+                _witness_emit(witness, 'cancel', 'ACCOUNTING_ERROR')
+            raise
+
+    def _daily_impl(self, now, *, attribute, known_by, observer, unattributed_observer, witness):
         now = now.astimezone(UTC)
         start = now.astimezone(ZONE).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
         bounds = start.isoformat(), now.isoformat()
@@ -317,6 +454,8 @@ class BoilerEnergy:
                 qualified = self.qualified_windows(bounds, known_by)
             except (sqlite3.Error, OSError):
                 qualified_ok = False
+                if witness is not None:
+                    _witness_emit(witness, 'cancel', 'INPUT_UNAVAILABLE')
                 LOG.warning('Bilan qualifié du boiler illisible')
         windows = []
         cursor = start
@@ -334,6 +473,9 @@ class BoilerEnergy:
             windows.append((clip, right, first, b, source))
             cursor = right
         duration = sum(seconds.values())
+        if witness is not None:
+            for lo, hi, first, last, source in windows:
+                _witness_emit(witness, 'window', lo, hi, first, last)
         result = dict(kwh=ws / WS_PER_KWH if duration else None, seconds=duration,
                       source_seconds=dict(seconds), elapsed_seconds=(now-start).total_seconds(),
                       period_start=start.isoformat(), cutoff=now.isoformat(),
@@ -344,9 +486,9 @@ class BoilerEnergy:
                       meter_status=event[3] if event else None)
         try:
             share = attribution(windows, qualified, observer=observer,
-                                unattributed_observer=unattributed_observer)
+                                unattributed_observer=unattributed_observer, witness=witness)
             if attribute and qualified_ok:
-                overlay = nonoverlapping_export(windows, qualified, exports, known_by=known_by or now)
+                overlay = nonoverlapping_export(windows, qualified, exports, known_by=known_by or now, witness=witness)
                 if overlay['seconds']:
                     if share is None:
                         share = dict(subset_of_boiler_total=True, seconds=0., through=None,
@@ -360,6 +502,8 @@ class BoilerEnergy:
                     share['boiler_only_export'] = True
         except (ValueError, TypeError, OverflowError):
             LOG.warning('Données du bilan qualifié incompatibles')
+            if witness is not None:
+                _witness_emit(witness, 'cancel', 'ACCOUNTING_ERROR')
             share = None
         return result, share
 
@@ -379,13 +523,15 @@ class BoilerEnergy:
             return sorted(strict + estimates, key=lambda row: (row[1], row[6].endswith(CONVENTIONAL_ZERO)))
 
 
-def attribution(windows, qualified, observer=None, unattributed_observer=None):
+def attribution(windows, qualified, observer=None, unattributed_observer=None, witness=None):
     """Reuse qualified allocations only where they match the independent series."""
     seconds = total = solar = grid = other = export = convention_grid = 0.
     through = cursor = None
     index = 0
     for begin, end, *values, source in qualified:
         left, right = parse_time(begin), parse_time(end)
+        if witness is not None:
+            _witness_emit(witness, 'candidate', left, right)
         if right <= left or (right - left).total_seconds() > MAX_GAP:
             continue
         try:
@@ -413,6 +559,12 @@ def attribution(windows, qualified, observer=None, unattributed_observer=None):
                 accum.append((watt, sun, max(0., watt - sun - house), house, injection))
             if len(accum) != 2:
                 continue
+            if witness is not None:
+                _witness_emit(witness, 'accepted_slice', start, end,
+                              accum[0][1] + accum[0][2], accum[1][1] + accum[1][2])
+                if callable(getattr(witness, 'accepted_parts', None)):
+                    _witness_emit(witness, 'accepted_parts', start, end,
+                                  accum[0][1], accum[1][1], accum[0][2], accum[1][2])
             width = (end - start).total_seconds()
             t, s, g, o, x = [(v + w) * width / (2 * WS_PER_KWH) for v, w in zip(*accum)]
             if unattributed_observer is not None:
