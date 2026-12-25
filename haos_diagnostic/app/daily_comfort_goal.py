@@ -79,6 +79,8 @@ class DailyEnergySnapshots:
             'covered_production_kwh', 'covered_other_pv_kwh', 'covered_injection_kwh',
             'indicative_display', 'site_pv', 'unified_pv', 'counter_pv',
             'boiler_total', 'boiler_attribution', 'estimated_boiler_attribution',
+            'pv_home_estimated_schema',
+            'pv_home_estimated_identity',
         }
         payload = {key: value for key, value in data.items() if key in keep}
         # Opt-in aggregate only: never persist interval examples or raw inputs.
