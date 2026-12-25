@@ -646,43 +646,87 @@
     el('pv-home-total').textContent = valid(production) ? kwh(production) : '—';
     const site = data.site_pv;
     const index = data.counter_pv;
-    const byIndex = valid(index?.production_kwh) && valid(index?.export_kwh) &&
-      index.export_kwh <= index.production_kwh && valid(index.seconds) && index.seconds > 0 &&
-      (!valid(site?.seconds) || site.seconds <= index.seconds);
+    const indexPresent = valid(index?.production_kwh) && valid(index?.export_kwh) &&
+      index.export_kwh <= index.production_kwh && valid(index.seconds) && index.seconds > 0;
+    const byIndex = indexPresent && (!valid(site?.seconds) || site.seconds <= index.seconds);
     const validSite = valid(site?.seconds) && site.seconds > 0 &&
       valid(site.self_kwh) && valid(site.export_kwh);
-    // An independent allocation does not establish inclusion in either site
-    // series. Keep it separate instead of subtracting incomparable windows.
-    const self = byIndex ? index.production_kwh - index.export_kwh :
-      validSite ? site.self_kwh : allocation && !allocation.boiler_only_export ? solar + allocation.other_kwh : null;
-    const exported = byIndex ? index.export_kwh : validSite ? site.export_kwh :
+    // These values remain estimates.  The old strict path is retained unless
+    // the producer has bound all inputs to the same local day and cutoff.
+    const identity = data.pv_home_estimated_identity;
+    const startAt = Date.parse(total.period_start), cutoffAt = Date.parse(total.cutoff);
+    const lastBoiler = Date.parse(total.through), lastAllocation = Date.parse(allocation?.through);
+    const productionAt = Date.parse(data.production_through), indexEnd = Date.parse(index?.through);
+    const boundStart = Date.parse(identity?.period_start), boundCutoff = Date.parse(identity?.cutoff);
+    const localDay = Number.isFinite(cutoffAt) ? new Intl.DateTimeFormat('en-CA', {
+      timeZone:'Europe/Zurich',year:'numeric',month:'2-digit',day:'2-digit'
+    }).format(new Date(cutoffAt)) : null;
+    const sameDay = data.pv_home_estimated_schema === 1 &&
+      identity?.topology_confirmed === true && identity.day === localDay &&
+      allocation?.estimated_origin === true && included && valid(production) &&
+      [startAt,cutoffAt,lastBoiler,lastAllocation,productionAt,boundStart,boundCutoff].every(Number.isFinite) &&
+      startAt === boundStart && cutoffAt === boundCutoff &&
+      cutoffAt > startAt && cutoffAt - startAt <= 90000000 &&
+      lastBoiler >= startAt && lastBoiler <= cutoffAt &&
+      lastAllocation >= startAt && lastAllocation <= cutoffAt &&
+      productionAt >= startAt && productionAt <= cutoffAt;
+    const coverageTolerance = valid(production) ? Math.max(0.1, 0.05 * production) : null;
+    const indexWindow = indexPresent && Number.isFinite(indexEnd) && indexEnd > startAt &&
+      indexEnd <= cutoffAt && index.seconds <= 90000 &&
+      Math.abs((indexEnd-startAt)/1000-index.seconds) < 0.01;
+    const goodIndex = sameDay && indexWindow && index.export_kwh <= production &&
+      Math.abs(index.production_kwh-production) <= coverageTolerance + 1e-9;
+    const goodSite = sameDay && validSite && site.seconds <= 90000 &&
+      site.export_kwh <= production &&
+      Math.abs(site.self_kwh+site.export_kwh-production) <= coverageTolerance + 1e-9;
+    // Prefer the best-covered site series when index endpoint is early; both
+    // remain explicitly estimated rather than implying matched intervals.
+    const selectedSite = goodSite && (!goodIndex ||
+      Math.abs(site.self_kwh+site.export_kwh-production) < Math.abs(index.production_kwh-production));
+    const selectedIndex = goodIndex && !selectedSite;
+    const comparable = selectedSite || selectedIndex;
+    const self = selectedSite ? site.self_kwh : selectedIndex ? index.production_kwh-index.export_kwh :
+      byIndex ? index.production_kwh-index.export_kwh :
+      validSite ? site.self_kwh : allocation && !allocation.boiler_only_export ? solar+allocation.other_kwh : null;
+    const exported = selectedSite ? site.export_kwh : selectedIndex ? index.export_kwh :
+      byIndex ? index.export_kwh : validSite ? site.export_kwh :
       allocation?.boiler_only_export ? null : allocation?.export_kwh;
-    const covered = byIndex ? index : validSite ? site : allocation;
+    const covered = selectedSite ? site : selectedIndex ? index : byIndex ? index : validSite ? site : allocation;
+    const exactWindow = selectedIndex && lastBoiler <= indexEnd && lastAllocation <= indexEnd;
+    const solarExceedsSite = comparable && solar > self;
+    const splitEstimated = comparable && !solarExceedsSite;
     const separate = el('pv-boiler-separate');
-    if (separate && (byIndex || validSite || allocation?.boiler_only_export) && valid(solar)) {
+    if (separate && !splitEstimated && (comparable || byIndex || validSite || allocation?.boiler_only_export) && valid(solar)) {
       separate.hidden = false;
       separate.textContent = 'Vers le boiler · hors de la barre : ' + (allocation?.estimated_origin ? num(solar) + ' kWh' : kwh(solar)) +
         ' · ' + indicativeDuration(allocation.seconds) + ' · jusqu’à ' + when(allocation.through);
     }
     normalEnergyText('pv-boiler-separate', separate && !separate.hidden ?
       'Boiler hors barre : ' + (allocation?.estimated_origin ? num(solar) + ' kWh' : kwh(solar)) : '');
-    const parts = !byIndex && !validSite && allocation && !allocation.boiler_only_export ? [
+    const parts = splitEstimated ? [
+      ['pv','Vers le boiler (estimé)',solar],
+      ['house','Autres usages (estimés)',self-solar],
+      ['pv-grid',selectedSite ? 'Injection réseau (estimée)' : 'Injection réseau',exported]
+    ] : !comparable && !byIndex && !validSite && allocation && !allocation.boiler_only_export ? [
       ['pv','Vers le boiler',solar], ['house','Autres usages attribués',allocation.other_kwh],
       ['pv-grid','Injection réseau',exported]
     ] : [
-      ...((byIndex || validSite || allocation?.boiler_only_export) && valid(solar) ? [] : [['pv','Vers le boiler',null]]), ['pv-local','Autoconsommation non attribuée',self],
+      ...((comparable || byIndex || validSite || allocation?.boiler_only_export) && valid(solar) ? [] : [['pv','Vers le boiler',null]]), ['pv-local','Autoconsommation non attribuée',self],
       ['pv-grid','Injection réseau',exported]
     ];
     solarShare(self, valid(self) && valid(exported) ? self + exported : null);
     draw(el('pv-home-bar'), el('pv-home-legend'), parts, valid(self) && valid(exported) ? self + exported : null, !!allocation?.estimated_origin);
     if (el('pv-home-self')) el('pv-home-self').textContent =
       valid(self) ? 'Autoconsommation sur la période affichée : ' + kwh(self) : '';
-    el('pv-home-status').textContent = byIndex ? 'Index réseau jusqu’à ' + when(index.through) + ' · barre : ' + kwh(self + exported) + ' · périmètre distinct de l’origine boiler' :
+    el('pv-home-status').textContent = splitEstimated ? (exactWindow ? 'Répartition estimée sur fenêtre compatible' : 'Répartition journalière estimée · fenêtres différentes') +
+      ' · écart à la production : ' + kwh(Math.abs(self+exported-production)) +
+      ' · seuil : max(0,1 kWh, 5 % de production) · jusqu’à ' + when(identity.cutoff) : byIndex ? 'Index réseau jusqu’à ' + when(index.through) + ' · barre : ' + kwh(self + exported) + ' · périmètre distinct de l’origine boiler' :
       validSite ? 'Série partielle : ' + kwh(self + exported) + ' · périmètre distinct de l’origine boiler' : allocation ?
       (allocation.boiler_only_export ? 'Origine boiler seule : période distincte' :
        'Bilan partiel : ' + kwh(self + exported) + ' sur les périodes qualifiées · jusqu’à ' + when(allocation.through)) :
       'Répartition indisponible';
-    normalEnergyText('pv-home-status', valid(self) && valid(exported) ?
+    if (solarExceedsSite) el('pv-home-status').textContent += ' · Écart : solaire boiler estimé supérieur à l’autoconsommation du site.';
+    normalEnergyText('pv-home-status', splitEstimated ? 'Bilan estimé partiel : ' + kwh(self + exported) : valid(self) && valid(exported) ?
       'Bilan partiel : ' + kwh(self + exported) : 'Répartition indisponible');
     el('pv-home-self')?.classList?.toggle('diagnostic-only',
       parts.some(([kind,, value]) => kind === 'pv-local' && valid(self) && value === self));

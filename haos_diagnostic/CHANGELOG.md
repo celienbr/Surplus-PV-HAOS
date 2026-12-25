@@ -1,3 +1,8 @@
+# 1.1.12 — Répartition PV estimée
+
+- Présentation estimée du boiler et des autres usages lorsque les données journalières sont suffisamment couvertes et comparables.
+- Conservation des bilans précédemment figés et indication des périmètres différents.
+
 # 1.1.11 — Origines boiler estimées
 
 - Répartition estimée du boiler, provenance de surplus acquittée et repli réseau signalé.

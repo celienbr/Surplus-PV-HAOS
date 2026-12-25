@@ -2579,7 +2579,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.1.11",
+            "version": "1.1.12",
             "curve_smooth_active": self.curve_smooth_active if self.output.power_curve is not None else None,
             "curve_smooth_next": self.curve_smooth_next,
             "weather_toggle_token": self.weather_toggle_token,
@@ -2896,6 +2896,8 @@ def comfort_bar_data(diag, now, water, options, *, for_snapshot=False):
                 except (sqlite3.Error, OSError, ValueError):
                     LOG.warning('Dernier relevé du compteur PV indisponible')
             data['production_total_context'] = 'HISTORY' if last_pv else 'UNAVAILABLE_AT_FREEZE'
+    # Prospective display contract; older frozen snapshots have no marker.
+    data['pv_home_estimated_schema'] = 1
     data['remaining_kwh'] = need
     data['comfort_met'] = water is not None and water >= options['weather_min_c']
     daily_goal = getattr(diag, 'daily_comfort_goal', None)
@@ -2904,6 +2906,12 @@ def comfort_bar_data(diag, now, water, options, *, for_snapshot=False):
     # Visual fallback only: partial observation of commands and
     # export, not part of the strict acceptance/goal/controller.
     topology_verified = options.get('pv_self_consumption_topology_verified', False)
+    # Display-only identity; telemetry remains on its existing allowlist.
+    data['pv_home_estimated_identity'] = {
+        'day': now.astimezone(ZONE).date().isoformat(),
+        'period_start': now.astimezone(ZONE).replace(hour=0, minute=0, second=0, microsecond=0).isoformat(),
+        'cutoff': now.isoformat(), 'topology_confirmed': topology_verified is True,
+    }
     if hasattr(diag, 'boiler_energy'):
         data['boiler_total'], data['boiler_attribution'] = {'status': 'HISTORY_READ_ERROR'}, None
     boiler_energy = getattr(diag, 'boiler_energy', None)
