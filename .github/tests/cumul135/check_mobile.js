@@ -36,7 +36,7 @@ const data={status:'available',started_at:'2026-12-26T09:20:00+00:00',coverage_i
    await page.goto(base,{waitUntil:'domcontentloaded'});
    assert.equal(await page.locator('#pv-view-live').getAttribute('aria-pressed'),'true');
    await page.locator('#pv-view-cumul').click();
-   await page.waitForFunction(()=>document.querySelector('#cumul-total').textContent.includes('128'));
+   await page.locator('#cumul-total').getByText(/128[,.]4 kWh/).waitFor();
    assert.match(await page.locator('#cumul-savings').innerText(),/25[,.]68 CHF/);
    assert.equal(await page.locator('#energy-boiler').isHidden(),true);
    assert.match(await page.locator('#cumul-consumers').innerText(),/Boiler/);
@@ -44,7 +44,7 @@ const data={status:'available',started_at:'2026-12-26T09:20:00+00:00',coverage_i
    await page.locator('#pv-view-cumul-content a').click();
    await page.locator('#cumul-tariff').fill('0.30');
    await page.locator('#cumul-save').click();
-   await page.waitForFunction(()=>document.querySelector('#cumul-save-status').textContent.includes('Enregistré'));
+   await page.locator('#cumul-save-status').getByText('Enregistré pour les futurs kWh.',{exact:true}).waitFor();
    assert.equal(submitted,true);
    await page.close();console.log(width+' '+theme+' cumulative mobile: OK');
   }
