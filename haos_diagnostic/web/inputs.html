@@ -1,4 +1,4 @@
-<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><title>Surplus PV · Tableau de bord</title><link rel="stylesheet" href="./theme.css"><script src="./theme.js"></script><script src="./ui.js" defer></script><script src="./chart.js" defer></script><script src="./history.js" defer></script><script src="./home-boiler.js" defer></script><script src="./home-summary.js" defer></script><script src="./curve-ui.js" defer></script><script src="./dashboard.js" defer></script><script src="./washer.js" defer></script><script src="./heartbeat_status.js" defer></script></head><body><main class="app dashboard">
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><title>Surplus PV · Tableau de bord</title><link rel="stylesheet" href="./theme.css"><script src="./theme.js"></script><script src="./ui.js" defer></script><script src="./chart.js" defer></script><script src="./history.js" defer></script><script src="./home-boiler.js" defer></script><script src="./home-summary.js" defer></script><script src="./cumul.js" defer></script><script src="./curve-ui.js" defer></script><script src="./dashboard.js" defer></script><script src="./washer.js" defer></script><script src="./heartbeat_status.js" defer></script></head><body><main class="app dashboard">
 <header class="head">
  <h1><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><circle class="sun-disc" cx="12" cy="12" r="7"/><path class="sun-stroke" d="M12 1v2M12 21v2M1 12h2M21 12h2M4 4l1 1M19 19l1 1M4 20l1-1M19 5l1-1"/></svg> Surplus PV</h1>
  <button type="button" id="leave-diagnostic" class="diagnostic-only" aria-label="Quitter le diagnostic"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-7 4 14 3-7h5"/></svg></button>
@@ -20,7 +20,7 @@
  <path fill="#ffcc32" d="M297 124h7v6h-7z"/>
 </symbol></defs></svg>
 <section id="accueil" data-page class="pv-accueil" aria-label="Énergie">
- <div class="pv-view-tabs" role="group" aria-label="Période du bilan PV"><button type="button" id="pv-view-day" aria-pressed="false">Par jour</button><button type="button" id="pv-view-live" aria-pressed="true">Maintenant</button></div>
+ <div class="pv-view-tabs" role="group" aria-label="Période du bilan PV"><button type="button" id="pv-view-day" aria-pressed="false">Par jour</button><button type="button" id="pv-view-live" aria-pressed="true">Maintenant</button><button type="button" id="pv-view-cumul" aria-pressed="false">Cumul</button></div>
 
  <div id="pv-view-live-content">
   <div id="live-clock" class="hint"></div>
@@ -59,6 +59,15 @@
 
   </section>
   <section class="comfort-energy" aria-label="Énergie de confort"><div class="comfort-energy-title"><strong>Confort</strong><span id="freeze-time" class="hint"></span></div><div class="comfort-energy-summary"><div><strong id="ce-remaining">—</strong> <span id="ce-remaining-label">à fournir</span></div><div class="metric">Fournis / objectif <b><span id="ce-provided">—</span> / <span id="ce-reference">—</span></b></div><div class="diagnostic-only" id="ce-provided-label"></div></div><p id="ce-status-normal" class="energy-coverage-status energy-normal-only" role="status"></p><p id="ce-status" class="energy-coverage-status diagnostic-only" role="status"></p><p id="ce-status-detail" class="energy-coverage-status diagnostic-only"></p><div id="ce-bar" class="comfort-energy-bar" aria-label="Énergie estimée en kWh"></div><div id="ce-legend" class="comfort-energy-legend"></div><div id="origin-day" class="hint diagnostic-only"></div><button id="copy-day" class="plain diagnostic-only">Copier le bilan figé</button><span id="day-copy-message" role="status"></span><p id="ce-note" class="diagnostic-only">Chargement des estimations…</p></section>
+ </div>
+ <div id="pv-view-cumul-content" hidden>
+  <section class="panel cumul-hero"><h2>Surplus valorisé</h2><small>Depuis le <span id="cumul-start">—</span></small>
+   <strong class="cumul-big" id="cumul-total">—</strong><span class="cumul-savings" id="cumul-savings">—</span><small>Économies estimées</small>
+   <p id="cumul-status" role="status" class="hint">Chargement…</p>
+   <div class="cumul-periods"><div><small>Aujourd’hui</small><b id="cumul-today">—</b><span id="cumul-today-chf">—</span></div><div><small>Ce mois</small><b id="cumul-month">—</b><span id="cumul-month-chf">—</span></div></div>
+  </section>
+  <section class="panel"><h2>Par consommateur</h2><div id="cumul-consumers"></div><p class="hint">Surplus piloté estimé, hors appoint réseau.</p></section>
+  <section class="panel"><a class="tile" href="#economies-settings"><i data-glyph="tune"></i><span><b>Différentiel achat / vente</b><small id="cumul-rate">Non renseigné</small></span></a></section>
  </div>
  <section class="panel" id="energy-boiler"><a class="tile" href="#pilotage" id="go-boiler"><i data-glyph="boiler"></i><span><b>Boiler · <span id="tile-temp">—</span></b><small><span id="home-boiler-mode">—</span></small></span></a>
 <div id="boiler-live-gauge"><div class="boiler-gauge-heading"><span>Maintenant · Demande actuelle</span><strong id="boiler-live-value">Indisponible</strong></div><div id="boiler-live-track" class="boiler-live-track" role="meter" aria-label="Puissance demandée au boiler" aria-valuemin="0" aria-valuemax="6000" aria-valuetext="Indisponible"><span id="boiler-live-fill"></span><i id="boiler-live-pointer"></i></div><div class="boiler-gauge-scale"><span>0</span><span>3</span><span>6 kW</span></div></div><span id="home-boiler-comfort" class="diagnostic-only"></span></section>
@@ -211,6 +220,10 @@
  <button type="button" role="switch" id="diagnostic-switch" aria-checked="false"><span><b>Diagnostic</b><small>Détails, sortie et paramètres</small></span><i></i></button>
  <div class="choices" data-select="theme-picker"></div>
  <div id="theme-slot" hidden></div>
+ <a class="tile" href="#economies-settings"><i data-glyph="tune"></i><span><b>Économies</b><small>Différentiel achat / vente du kWh</small></span></a>
+ </section>
+ <section class="panel" id="economies-settings"><h2>Économies</h2>
+  <form id="cumul-tariff-form"><label for="cumul-tariff">Différentiel achat − vente (CHF/kWh)</label><div class="cumul-input"><input id="cumul-tariff" type="number" min="0" max="100" step="0.000001" inputmode="decimal" placeholder="Non renseigné" disabled><button type="submit" id="cumul-save" disabled>Enregistrer</button></div><p class="hint">Tarif applicable uniquement aux futurs kWh. Laisser vide pour ne pas chiffrer les prochains kWh.</p><p id="cumul-save-status" role="status"></p></form>
  </section>
  <section class="panel application-health" id="application-health" aria-labelledby="application-health-heading"><div class="application-health-heading"><h2 id="application-health-heading"><span id="application-heartbeat-icon" class="application-health-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path class="heart-shape" d="M12 20.5C4 14 2 11.1 2 8a5.3 5.3 0 0 1 10-2.4A5.3 5.3 0 0 1 22 8c0 3.1-2.1 6-10 12.5z"></path><path class="heart-ecg" d="M2 12h4l2-3.6 3.2 7.6 2.1-4H22"></path></svg></span> État de l'application</h2><div class="application-global"><strong id="system-state" class="application-badge">Non vérifiable</strong></div></div><p id="application-version" class="pv-accueil-muted">Version indisponible</p><p id="application-health-mode" class="diagnostic-only">Diagnostic en attente.</p><p id="application-health-estimate" class="diagnostic-only"></p><details class="diagnostic-only"><summary>Voir les diagnostics</summary><div class="notice"><span class="mode">Surplus PV</span><span>Gestion de l’énergie solaire</span><span id="poll-text" role="status">Connexion…</span><span id="poll-dot" class="statusdot"></span></div><div class="application-alarm-head" aria-hidden="true"><span>ID</span><span>Alarme</span><span>État</span><span>Description</span><span>Horodatage</span></div><div id="application-alarms" class="application-alarms"></div></details></section>
 

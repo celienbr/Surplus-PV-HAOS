@@ -1,3 +1,9 @@
+## 1.1.13
+
+- #135 : onglet Énergie → Cumul, registre indépendant persistant des kWh de surplus explicitement attribués aux consommateurs pilotés (boiler à ce stade).
+- Économies estimées en CHF, différentiel achat-vente réglable dans Système → Économies, sans réécriture des kWh ou des tarifs passés. Aucun historique inventé.
+- Bilan de confort, régulation, protections, heartbeat et DAC inchangés.
+
 # 1.1.12 — Répartition PV estimée
 
 - Présentation estimée du boiler et des autres usages lorsque les données journalières sont suffisamment couvertes et comparables.
