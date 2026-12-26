@@ -2579,7 +2579,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.1.12",
+            "version": "1.1.13",
             "curve_smooth_active": self.curve_smooth_active if self.output.power_curve is not None else None,
             "curve_smooth_next": self.curve_smooth_next,
             "weather_toggle_token": self.weather_toggle_token,
@@ -3124,6 +3124,14 @@ def handler_factory(diag: Diagnostic):
             elif path in ("/boiler", "/boiler.html"):
                 body = BOILER_VIEW.read_bytes()
                 content_type = "text/html; charset=utf-8"
+            elif path == "/api/cumulative":
+                if self.path != path:
+                    self.send_error(400, "Cumulative endpoint does not accept parameters")
+                    return
+                runtime = getattr(diag, "cumul_runtime", None)
+                result = runtime.snapshot() if runtime is not None else {"status": "unavailable"}
+                body = json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8")
+                content_type = "application/json; charset=utf-8"
             elif path == "/api/washer":
                 # No request parameters, control lock, raw HA response or write API.
                 if self.path != path:
@@ -3222,7 +3230,7 @@ def handler_factory(diag: Diagnostic):
             elif path == "/theme.js":
                 body = THEME_JS.read_bytes()
                 content_type = "application/javascript; charset=utf-8"
-            elif path in ("/ui.js", "/dashboard.js", "/chart.js", "/output.js", "/power-gauge.js", "/heartbeat_status.js", "/home-boiler.js", "/home-summary.js", "/washer.js", "/curve-ui.js"):
+            elif path in ("/ui.js", "/dashboard.js", "/chart.js", "/output.js", "/power-gauge.js", "/heartbeat_status.js", "/home-boiler.js", "/home-summary.js", "/washer.js", "/curve-ui.js", "/cumul.js"):
                 body = (MOBILE_INPUTS.parent / path[1:]).read_bytes()
                 content_type = "application/javascript; charset=utf-8"
             elif path == "/history.js":
@@ -3369,7 +3377,7 @@ def handler_factory(diag: Diagnostic):
         def do_POST(self):
             # Authenticated Ingress session. Only OutputControl can write the DAC.
             path = self.path.split("?", 1)[0]
-            if path not in ("/api/output", "/api/heartbeat", "/api/preferences"):
+            if path not in ("/api/output", "/api/heartbeat", "/api/preferences", "/api/cumulative"):
                 self.send_error(405, "No hardware/HA write operations")
                 return
             # HA ingress can remove or rewrite Sec-Fetch-Site and Host,
@@ -3398,6 +3406,13 @@ def handler_factory(diag: Diagnostic):
                     diag.set_output(content['command'])
                 elif path == '/api/preferences':
                     diag.set_user_preferences(content['command'])
+                elif path == '/api/cumulative':
+                    if self.path != path:
+                        raise ValueError('Paramètres URL non autorisés')
+                    runtime = getattr(diag, "cumul_runtime", None)
+                    if runtime is None:
+                        raise OSError('Registre indisponible')
+                    runtime.set_tariff(content['command'])
                 else:
                     diag.set_heartbeat(content['command'])
             except (OSError, sqlite3.Error):
@@ -3495,6 +3510,16 @@ def main():
                             daemon=True, name='spv-energy-archives')
     boiler_worker.start()
     archive_worker.start()
+    # Independent display-only counter; failure cannot block startup or actuation.
+    try:
+        from .surplus_cumul.runtime import CumulativeRuntime
+        if diag.boiler_energy is not None:
+            source = diag.boiler_energy.path
+            cumul_path = os.environ.get("SPV_CUMUL_DB", str(source.with_name("surplus_pv_cumul.sqlite3")))
+            diag.cumul_runtime = CumulativeRuntime(source, cumul_path, stop)
+            diag.cumul_runtime.start()
+    except Exception:
+        LOG.warning("Cumul des économies indisponible; régulation inchangée")
     if grid_indices_enabled(diag.options) and client is not None:
         def grid_index_loop():
             while not stop.is_set():

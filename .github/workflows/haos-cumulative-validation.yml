@@ -1,0 +1,53 @@
+name: HAOS cumulative validation
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'haos_diagnostic/**'
+      - '.github/tests/cumul135/**'
+      - '.github/workflows/haos-cumulative-validation.yml'
+permissions:
+  contents: read
+jobs:
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and verify native ARM64 package
+        run: |
+          set -eu
+          test "$(uname -m)" = aarch64
+          version=$(sed -n 's/^version: "\(.*\)"$/\1/p' haos_diagnostic/config.yaml)
+          test -n "$version"
+          grep -Fx "ARG BUILD_VERSION=$version" haos_diagnostic/Dockerfile
+          grep -F "\"version\": \"$version\"" haos_diagnostic/app/diagnostic_server.py
+          docker build --platform linux/arm64 --network none --tag "spv-validation:$version" haos_diagnostic
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "spv-validation:$version")" = linux/arm64
+          cid=$(docker create --network none "spv-validation:$version")
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+          mkdir -p "$RUNNER_TEMP/spv-image"
+          docker cp "$cid:/opt/surplus-pv/app" "$RUNNER_TEMP/spv-image/app"
+          docker cp "$cid:/opt/surplus-pv/web" "$RUNNER_TEMP/spv-image/web"
+          docker cp "$cid:/run.sh" "$RUNNER_TEMP/spv-image/run.sh"
+          diff -r haos_diagnostic/app "$RUNNER_TEMP/spv-image/app"
+          diff -r haos_diagnostic/web "$RUNNER_TEMP/spv-image/web"
+          cmp haos_diagnostic/run.sh "$RUNNER_TEMP/spv-image/run.sh"
+          test "$(stat -c %a "$RUNNER_TEMP/spv-image/run.sh")" = 755
+          docker run --rm --network none --entrypoint python "spv-validation:$version" -c 'import platform; assert platform.machine() in ("aarch64","arm64"); import app.diagnostic_server; import app.surplus_cumul.runtime; print("ARM64 import OK")'
+          docker run --rm --network none --entrypoint python "spv-validation:$version" -m compileall -q /opt/surplus-pv/app
+          docker run --rm --network none -v "$PWD:/source:ro" -e PYTHONPATH=/source -e PYTHONDONTWRITEBYTECODE=1 --entrypoint python "spv-validation:$version" -m unittest discover -s /source/.github/tests/cumul135 -v
+  mobile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install browser driver
+        run: npm install --ignore-scripts --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/spv-mobile" playwright-core@1.51.1
+      - name: Render daily balance and cumulative counter
+        env:
+          NODE_PATH: ${{ runner.temp }}/spv-mobile/node_modules
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          node .github/tests/spv_mobile_115.js
+          node .github/tests/cumul135/check_mobile.js

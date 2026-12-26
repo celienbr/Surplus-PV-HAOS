@@ -426,6 +426,7 @@ const groups=[
  ['pilotage','Lave-linge','lave-linge'],
  ['profil','Séries','series'],['profil','Tableau · Zurich','values'],
  ['profil','Archives et exports','historic'],
+ ['systeme','Économies','economies-settings'],
  ['systeme','Journal technique','journal',true],
  ['systeme','Diagnostic du bilan','balance-diagnostic',true],
  ['systeme','Paramètres Auto','auto-ramp-settings',true],

@@ -134,11 +134,17 @@
   const el=id=>root.document?.getElementById(id);
   const day=el('pv-view-day'), live=el('pv-view-live');
   const dayPanel=el('pv-view-day-content'), livePanel=el('pv-view-live-content');
+  const cumul=el('pv-view-cumul'),cumulPanel=el('pv-view-cumul-content');
   if(day&&live&&dayPanel&&livePanel){
-   const show=direct=>{
-    dayPanel.hidden=direct;livePanel.hidden=!direct;
-    day.setAttribute('aria-pressed',String(!direct));
-    live.setAttribute('aria-pressed',String(direct));
+   const show=mode=>{
+    dayPanel.hidden=mode!=='day';livePanel.hidden=mode!=='live';
+    day.setAttribute('aria-pressed',String(mode==='day'));
+    live.setAttribute('aria-pressed',String(mode==='live'));
+    if(cumul&&cumulPanel){
+     cumulPanel.hidden=mode!=='cumul';cumul.setAttribute('aria-pressed',String(mode==='cumul'));
+     for(const id of ['energy-boiler','explore'])if(el(id))el(id).hidden=mode==='cumul';
+     if(mode==='cumul')root.SurplusCumul?.refresh();
+    }
    };
    const sky=el('daily-sky');
    let start=null;
@@ -152,10 +158,11 @@
     start=null;
     if(Math.abs(dx)>Math.max(50,2*Math.abs(dy)))el(dx>0?'energy-prev':'energy-next').click();
    });
-   const remember=direct=>{show(direct);try{sessionStorage.setItem('spv130-home',direct?'live':'day');}catch(_){}};
-   try{if(sessionStorage.getItem('spv130-home')==='day')show(false);}catch(_){}
-   day.addEventListener('click',()=>remember(false));
-   live.addEventListener('click',()=>remember(true));
+   const remember=mode=>{show(mode);try{sessionStorage.setItem('spv130-home',mode==='day'?'day':'live');}catch(_){}};
+   try{if(sessionStorage.getItem('spv130-home')==='day')show('day');}catch(_){}
+   day.addEventListener('click',()=>remember('day'));
+   live.addEventListener('click',()=>remember('live'));
+   cumul?.addEventListener('click',()=>remember('cumul'));
   }
  }
 })(typeof window==='undefined'?null:window);
