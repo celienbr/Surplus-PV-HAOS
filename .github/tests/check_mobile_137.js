@@ -70,7 +70,7 @@ const port=new Promise((resolve,reject)=>{
    await page.locator('#absence-arrival').fill('2027-01-05');
    await page.keyboard.press('Escape');
    await drawer.waitFor({state:'hidden'});
-   assert.equal(await page.evaluate(()=>document.activeElement.id),'absence-summary');
+   await page.waitForFunction(()=>document.activeElement.id==='absence-summary');
    assert.equal(submitted.length,0);
    await page.keyboard.press('Enter');
    await form.waitFor({state:'visible'});
