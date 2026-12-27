@@ -541,7 +541,7 @@ function showForm(id){
 }
 boilerFrame.addEventListener('load',setupFrame);
 setupFrame();
-let activePage='',focusOrigin=null,scrollOrigin=0;
+let activePage='',focusOrigin=null,scrollOrigin=0,pendingFocusOrigin=null;
 function dismiss(){
  if(!drawer.open)return;
  if(history.state?.sheet)history.back();
@@ -591,7 +591,7 @@ function openLinkedDetails(){
  if(switched)scrollTo(0,0);
  for(const child of content.children)child.hidden=true;
  if(sheet&&(!sheet.diagnostic||window.SurplusViewMode.selected()==='diagnostic')){
-  if(!drawer.open){scrollOrigin=scrollY;focusOrigin=document.activeElement;}
+  if(!drawer.open){scrollOrigin=scrollY;focusOrigin=pendingFocusOrigin||document.activeElement;pendingFocusOrigin=null;}
   text('drawer-title',sheet.title);
   drawer.dataset.active=key;
   const view=sheet.node||boilerFrame;
@@ -610,8 +610,11 @@ function openLinkedDetails(){
   if(target&&target!==view)target.scrollIntoView({block:'nearest'});
  }else{
   if(drawer.open){
-   drawer.close();focusOrigin?.focus({preventScroll:true});
+   const origin=focusOrigin;
+   drawer.close();origin?.focus({preventScroll:true});
    if(!switched)scrollTo(0,scrollOrigin);
+   // Hash/history navigation may restore focus after the close handler.
+   requestAnimationFrame(()=>{if(!drawer.open&&origin?.isConnected&&origin.getClientRects().length)origin.focus({preventScroll:true});});
   }else if(target&&target!==page&&page.contains(target)){
    for(let node=target;node;node=node.parentElement)if(node.tagName==='DETAILS')node.open=true;
    target.scrollIntoView({block:'start'});
@@ -624,6 +627,7 @@ document.addEventListener('click',e=>{
  if(!link||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;
  e.preventDefault();
  const hash=link.hash;
+ if(!drawer.open&&sheets.has(hash.slice(1)))pendingFocusOrigin=link;
  if(hash!==location.hash)history.pushState(sheets.has(hash.slice(1))?{sheet:true,parentPage:activePage}:null,'',hash);
  openLinkedDetails();
 });
