@@ -614,7 +614,8 @@ function openLinkedDetails(){
    drawer.close();origin?.focus({preventScroll:true});
    if(!switched)scrollTo(0,scrollOrigin);
    // Hash/history navigation may restore focus after the close handler.
-   requestAnimationFrame(()=>{if(!drawer.open&&origin?.isConnected&&origin.getClientRects().length)origin.focus({preventScroll:true});});
+   setTimeout(()=>{if(!drawer.open&&origin?.isConnected&&origin.getClientRects().length&&
+      (document.activeElement===document.body||document.activeElement===drawer||drawer.contains(document.activeElement)))origin.focus({preventScroll:true});},100);
   }else if(target&&target!==page&&page.contains(target)){
    for(let node=target;node;node=node.parentElement)if(node.tagName==='DETAILS')node.open=true;
    target.scrollIntoView({block:'start'});
