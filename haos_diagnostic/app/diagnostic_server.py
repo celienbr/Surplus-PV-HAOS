@@ -23,6 +23,7 @@ from .user_settings import (read_settings, write_b3_settings, read_ramp_settings
                             B3_FIELDS, RAMP_FIELDS, FINE_FIELDS)
 from .auto_target import resolve_auto_target
 from .comfort_planner import plan_comfort
+from .absence_store import Absence, read_absence, write_absence
 from .first_shower import FirstShowerStore, validate as validate_first_shower, evaluate as evaluate_first_shower
 from .backup_cycle import BackupCycleGuard
 from .backup_occurrence import OccurrenceStore
@@ -326,6 +327,16 @@ class Diagnostic:
                 self.curve_smooth_next = None
         self.migrated_forecast_solar_entry_id = ""
         self.settings_error = None
+        self._absence_path = (self.user_settings_path.with_name(self.user_settings_path.name + '.absence')
+                              if self.user_settings_path is not None else None)
+        self._experimental_absence = Absence.from_settings({})
+        self._absence_error = False
+        self._absence_last_applied_active = None
+        try:
+            self._experimental_absence = read_absence(self._absence_path)
+        except (OSError, ValueError, TypeError):
+            self._absence_error = True
+            LOG.error('Préférences Vacances illisibles ; appoint suspendu')
         self.stop_persistence_pending = False
         # A remembered slider setting is a preference, never a new command.
         self._manual_pending_percent = 0.0
@@ -586,6 +597,8 @@ class Diagnostic:
     def poll_once(self, now: datetime | None = None) -> dict:
         injected_clock = now is not None
         now = now or datetime.now(timezone.utc)
+        with self.startup_lock:
+            self._absence_cancel_manual_locked(now)
         generation = self.output.snapshot()['revision']
         meter_observation = None
         new_sample = False
@@ -603,6 +616,7 @@ class Diagnostic:
         feedback = None
         capped_import = False
         with self.lock:
+            absence_active = self._absence_active(now)
             self._rescue_diagnostic = 'NOT_OBSERVED'
             self.auto_applied = None
             if generation != self._control_generation:
@@ -617,6 +631,18 @@ class Diagnostic:
             # Forecast HTTP work belongs to the profile worker. No forecast
             # dependency may postpone the fast measurement / thermal gate.
             try:
+                if absence_active:
+                    if self._absence_last_applied_active is not True:
+                        self.regulator.invalid_data('Vacances : nouvelle mesure réseau requise')
+                        self._last_meter_reports = None
+                    if self._backup_cycle_deadline is not None or self._first_shower_backup_active:
+                        self.regulator.invalid_data('Absence: appoint terminé')
+                    self._backup_cycle_deadline = None
+                    self._backup_pause = None
+                    self._backup_next_step = None
+                    self._first_shower_backup_active = False
+                    # Reuse the existing permit invalidation/zero path.
+                    self.output._invalidate_backup()
                 auto_calculated = False
                 measurement_status = "OK"
                 measurement_reason = "Current HA reports"
@@ -786,6 +812,9 @@ class Diagnostic:
                 self.water_temperature_c = water_c
                 self.comfort_estimate = None
                 self.comfort = plan_comfort(self.options, now, water_c, self.profile)
+                if absence_active:
+                    self.comfort['backup_power_w'] = 0
+                    self.comfort['absence_suspended'] = True
                 self.comfort["temperature_source"] = self.temperature_source
                 observation_at = temperature.measured_at.isoformat()
                 if self._last_comfort_measure is None or self._last_comfort_measure['at'] != observation_at:
@@ -801,7 +830,11 @@ class Diagnostic:
                         'plan_deadline': self.comfort['deadline_utc'],
                         'grace_minutes': self.options['comfort_grace_minutes']}
                     self._backup_reference_options = dict(self.options)
-                if self.first_shower_options['enabled']:
+                if absence_active:
+                    self.first_shower_state = {'enabled': self.first_shower_options['enabled'],
+                                               'status':'ABSENCE_SUSPENDED', 'reached':None,
+                                               'backup_power_w':0.0}
+                elif self.first_shower_options['enabled']:
                     self.first_shower_state = evaluate_first_shower(
                         self.first_shower_store,self.first_shower_options,self.options,now,temperature,
                         max_age_s=self.options['boiler_temperature_max_age_seconds'],profile=self.profile)
@@ -844,7 +877,7 @@ class Diagnostic:
                         # Never carry an import-backed setpoint into PV control.
                         self.regulator.invalid_data('Comfort backup cycle ended')
                     self._backup_cycle_deadline = None
-                if (automatic and self.options['grid_backup_enabled'] and backup > 0
+                if (not absence_active and automatic and self.options['grid_backup_enabled'] and backup > 0
                         and water_c < self.options['weather_min_c']
                         and deadline != self._backup_completed_deadline
                         and self._backup_cycle_deadline is None):
@@ -918,9 +951,11 @@ class Diagnostic:
                     failure_stage = 'auto_calculation'
                     old_command = self.regulator.command_w
                     target = resolve_auto_target(self.options, self.weather, self.predictive, now)
-                    limit = target['target_c']
+                    limit = self.options['weather_min_c'] if absence_active else target['target_c']
                     if limit is None:
                         raise ValueError('Consigne calculée invalide ; AUTO inhibé')
+                    if absence_active:
+                        target = {**target, 'target_c': limit, 'absence_suspended': True}
                     reserve = self.options['target_export_w']
                     if self.weather_enabled:
                         reserve += self.options['weather_reserve_w']
@@ -977,7 +1012,7 @@ class Diagnostic:
                 if self.first_shower_options['enabled']:
                     self.first_shower_state = {'enabled':True,'status':'SENSOR_UNAVAILABLE',
                                                'backup_power_w':0.0,'reached':None}
-                if (failure_stage == 'thermal' and self._backup_cycle_deadline
+                if (not absence_active and failure_stage == 'thermal' and self._backup_cycle_deadline
                         and self.output.mode == 'AUTO_REEL' and self.options['grid_backup_enabled']):
                     self._backup_pause = self._backup_cycle_deadline
                 self._backup_cycle_deadline = None
@@ -1040,7 +1075,7 @@ class Diagnostic:
                 self.comfort['reason'] = ('Durée nominale terminée ; énergie théorique commandée '
                     + f"{estimate:.3f} kWh sur {rescue['budget_kwh']:.3f} kWh de besoin estimé ; "
                     + 'confort non confirmé.')
-            if failure_stage == 'thermal' and temperature_invalid:
+            if not absence_active and failure_stage == 'thermal' and temperature_invalid:
                 backup_permit = self._rescue_existing_appointment(now, generation, before_command)
                 if backup_permit is not None:
                     rescue = self._backup_rescue
@@ -1129,6 +1164,16 @@ class Diagnostic:
                     self.regulator.invalid_data('AUTO safety gate unavailable')
                     self._backup_next_step = None
                     self._backup_cycle_deadline = None
+                # A changed local day during calculation invalidates the result.
+                # A narrower race remains before the output lock; see proof.
+                check_at = now if injected_clock else datetime.now(timezone.utc)
+                if self._absence_active(check_at) != absence_active:
+                    self.regulator.invalid_data('Frontière Vacances : calcul à reprendre')
+                    decision = Decision(0, 'FAULT', 'Frontière Vacances : calcul à reprendre')
+                    self.latest['control_state'] = 'FAULT'
+                    self.comfort['gate_state'] = 'FAULT'
+                    auto_healthy = False
+                    new_sample = True
                 if isinstance(self.client, AsyncControlInputs) and grid_generation is not None:
                     # Publishing a newer cache entry and committing a command
                     # are serialized. A superseded calculation fails closed.
@@ -1142,11 +1187,13 @@ class Diagnostic:
                             auto_healthy = False
                         observation_i2c = self._apply_auto(
                             decision.command_w if self.latest['control_state'] != 'FAULT' else 0,
-                            generation, auto_healthy, new_sample, now, backup_permit)
+                            generation, auto_healthy, new_sample, now, backup_permit,
+                            absence_active=absence_active, injected_clock=injected_clock)
                 else:
                     observation_i2c = self._apply_auto(
                         decision.command_w if self.latest['control_state'] != 'FAULT' else 0,
-                        generation, auto_healthy, new_sample, now, backup_permit)
+                        generation, auto_healthy, new_sample, now, backup_permit,
+                            absence_active=absence_active, injected_clock=injected_clock)
             except Exception as exc:
                 self._backup_cycle_deadline = None
                 observation_i2c = getattr(exc, 'i2c_timing', None)
@@ -1285,12 +1332,30 @@ class Diagnostic:
             self._record_telemetry(now, result)
         return result
 
-    def _apply_auto(self, power, revision, healthy, new_sample, now, permit):
+    def _apply_auto(self, power, revision, healthy, new_sample, now, permit, *,
+                    absence_active=None, injected_clock=False):
         # Revalidate under the same lock used by stop, sensor and DAC. The
         # reservation and its disk I/O were completed before reaching here.
-        if permit is None:
-            return self.output.observe_auto(power, revision, healthy, new_sample, now)
         with self.output.lock:
+            boundary_now = now if injected_clock else datetime.now(timezone.utc)
+            active_now = self._absence_active(boundary_now)
+            if (absence_active is not None and active_now != absence_active
+                    or active_now and permit is not None
+                    or active_now and power > 0 and (
+                        not valid_boiler_temperature(self.output.temperature, boundary_now, self.output.max_age)
+                        or self.output.temperature.value >= self.options['weather_min_c'])):
+                self.regulator.invalid_data('Vacances : consigne suspendue')
+                self.latest['control_state'] = 'INHIBITED'
+                self.comfort['gate_state'] = 'INHIBITED'
+                self.output._invalidate_backup()
+                if self.output.mode == 'AUTO_REEL':
+                    self.output._suspend_auto('Vacances : consigne suspendue')
+                self._absence_last_applied_active = None
+                return None
+            if permit is None:
+                result = self.output.observe_auto(power, revision, healthy, new_sample, boundary_now)
+                self._absence_last_applied_active = active_now
+                return result
             current = self._backup_rescue
             hb = self._watchdog_snapshot()
             current_time = datetime.now(timezone.utc)
@@ -1785,6 +1850,22 @@ class Diagnostic:
                     self._complete_manual_to_auto_locked()
         self._heartbeat_capability('thermal', self.output.snapshot()['mode'])
 
+    def _absence_active(self, now):
+        absence = getattr(self, '_experimental_absence', None)
+        return getattr(self, '_absence_error', False) or (absence is not None and absence.state(now) == 'ACTIVE')
+
+    def _absence_cancel_manual_locked(self, now):
+        # No direct positive write: use the established zero and guarded AUTO
+        # transition. ARRET remains ARRET; a MANUEL session is ended, not replayed.
+        if not self._absence_active(now) or self.requested_mode != 'MANUEL':
+            return
+        try:
+            self.output.command({'action': 'stop'})
+        except OSError:
+            self._latch_dac_fault()
+            return
+        self._complete_manual_to_auto_locked()
+
     def set_output(self, values):
         if not isinstance(values, dict):
             raise ValueError('Expected command object')
@@ -1799,6 +1880,10 @@ class Diagnostic:
                 return
             if self.shutdown_event.is_set():
                 raise ValueError('Application en cours d’arrêt')
+            if self._absence_active(datetime.now(timezone.utc)) and (
+                    action in ('manual', 'manual_target') or
+                    action == 'mode' and values.get('mode') == 'MANUEL_REEL'):
+                raise ValueError('Annuler Vacances avant de sélectionner MANUEL')
             if action == 'mode':
                 if values.get('mode') == 'AUTO' and set(values) <= {'action', 'mode', 'confirmed', 'target_c'}:
                     self._stop_requested_output()
@@ -1949,6 +2034,9 @@ class Diagnostic:
         self.options['manual_percent'] = percent
         self._manual_pending_percent = percent
         with self.output.lock:
+            if self._absence_active(datetime.now(timezone.utc)):
+                self._absence_cancel_manual_locked(datetime.now(timezone.utc))
+                raise ValueError('Vacances : commande MANUEL refusée')
             if self.output.mode != 'MANUEL_REEL' or self.dac_fault_latched:
                 return
             try:
@@ -1987,6 +2075,8 @@ class Diagnostic:
                 with self.lock:
                     self.curve_smooth_next=smooth
             return
+        if isinstance(changes, dict) and set(changes) == {'absence'}:
+            return self.set_absence_preferences(changes['absence'])
         if isinstance(changes, dict) and set(changes) == {'first_shower'}:
             return self.set_first_shower_preferences(changes['first_shower'])
         if not isinstance(changes, dict) or not changes or set(changes) - B3_FIELDS:
@@ -2042,6 +2132,36 @@ class Diagnostic:
                     self.predictive = {'status': 'WAITING', 'target_c': None, 'fallback': True,
                                        'reason': 'Réglages modifiés ; nouveau calcul en attente.'}
                     self.profile_wake.set()
+
+    def set_absence_preferences(self, values):
+        """Save only a schedule; never issue an output command."""
+        if self._absence_path is None:
+            raise ValueError('Stockage Vacances indisponible')
+        if type(values) is not dict or set(values) != {'enabled','departure','arrival'}:
+            raise ValueError('Préférences Vacances invalides')
+        candidate = Absence.from_settings(values)
+        with self.preferences_lock:
+            with self.startup_lock:
+                if (candidate.state(datetime.now(timezone.utc)) == 'ACTIVE'
+                        and (self.requested_mode == 'MANUEL' or self.output.snapshot()['mode'] == 'MANUEL_REEL')):
+                    raise ValueError('Quitter MANUEL avant d’activer Vacances')
+                try:
+                    saved = write_absence(self._absence_path, values)
+                except OSError:
+                    # A replacement may have occurred before directory sync.
+                    # Reload the visible file, expose uncertainty, inhibit grid
+                    # until a subsequent successful explicit save.
+                    with self.lock:
+                        try:
+                            self._experimental_absence = read_absence(self._absence_path, allow_pending=True)
+                        except (OSError, ValueError, TypeError):
+                            pass
+                        self._absence_error = True
+                    raise
+                with self.lock, self.output.lock:
+                    self._experimental_absence = saved
+                    self._absence_error = False
+                    self._absence_last_applied_active = None
 
     def set_first_shower_preferences(self, values):
         """Persist separately so Alpha.75 can still read its own preferences."""
@@ -2196,6 +2316,9 @@ class Diagnostic:
                     self.autostart_idle_heartbeat()
                 return
             requested = self.requested_mode
+            if requested == 'MANUEL' and self._absence_active(datetime.now(timezone.utc)):
+                self._absence_cancel_manual_locked(datetime.now(timezone.utc))
+                return
             if self.settings_error:
                 self.startup_reason = 'Reprise suspendue : préférences indisponibles'
                 return
@@ -2258,6 +2381,9 @@ class Diagnostic:
                         self.output.auto_suspended = True
                         self.output.reason = 'AUTO prêt : attente de nouvelles mesures réseau'
                     else:
+                        if self._absence_active(datetime.now(timezone.utc)):
+                            self._absence_cancel_manual_locked(datetime.now(timezone.utc))
+                            return
                         self._require_watchdog()
                         self.output.command({'action': 'manual', 'percent': self._manual_pending_percent})
             except OSError:
@@ -2388,6 +2514,17 @@ class Diagnostic:
 
     def guard_output_once(self):
         try:
+            now = datetime.now(timezone.utc)
+            with self.startup_lock:
+                self._absence_cancel_manual_locked(now)
+            with self.output.lock:
+                if (self._absence_active(now) and self.output.mode == 'AUTO_REEL'
+                        and (self._absence_last_applied_active is not True
+                             or self.output._backup_permit is not None
+                             or not valid_boiler_temperature(self.output.temperature, now, self.output.max_age)
+                             or self.output.temperature.value >= self.options['weather_min_c'])):
+                    self.output._suspend_auto('Vacances : attente d’une commande solaire valide')
+
             self.output.check_freshness()
             if self.output.inhibit_unready_dac():
                 self._latch_dac_fault()
@@ -2579,7 +2716,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.1.13",
+            "version": "1.1.14",
             "curve_smooth_active": self.curve_smooth_active if self.output.power_curve is not None else None,
             "curve_smooth_next": self.curve_smooth_next,
             "weather_toggle_token": self.weather_toggle_token,
@@ -2590,6 +2727,13 @@ class Diagnostic:
             "comfort": dict(self.comfort),
             "first_shower_options": dict(self.first_shower_options),
             "first_shower": dict(self.first_shower_state),
+            "absence": {
+                'state': self._experimental_absence.state(datetime.now(timezone.utc)) if not self._absence_error else 'UNAVAILABLE',
+                'enabled': self._experimental_absence.enabled,
+                'departure': self._experimental_absence.departure.isoformat() if self._experimental_absence.departure else None,
+                'arrival': self._experimental_absence.arrival.isoformat() if self._experimental_absence.arrival else None,
+                'ceiling_c': self.options['weather_min_c'],
+            },
             "comfort_estimate": self.comfort_estimate,
             "predictive": dict(self.predictive),
             "auto_target": (resolve_auto_target(self.options, self.weather, self.predictive, datetime.now(timezone.utc))
@@ -2695,7 +2839,8 @@ class Diagnostic:
                         fresh = valid_boiler_temperature(temperature, now, self.output.max_age)
                         water = temperature.value if fresh else None
                     options = dict(self.options)
-                if water is not None:
+                    absence_active = self._absence_active(now)
+                if water is not None and not absence_active:
                     remaining = plan_comfort(options, now, water)['energy_needed_kwh']
                     balance = self.energy_balance.daily(now)
                     self.daily_comfort_goal.observe(now, options['weather_min_c'], water, remaining, balance)
@@ -2808,6 +2953,9 @@ class Diagnostic:
         if snapshots is None:
             return
         now = now or datetime.now(timezone.utc)
+        if Diagnostic._absence_active(self, now):
+            self._pending_energy_capture = None
+            return
         pending = getattr(self, '_pending_energy_capture', None)
         if pending is None:
             if not self.lock.acquire(blocking=False):
@@ -2903,6 +3051,9 @@ def comfort_bar_data(diag, now, water, options, *, for_snapshot=False):
     daily_goal = getattr(diag, 'daily_comfort_goal', None)
     if daily_goal is not None:
         data.update(daily_goal.read(now, options['weather_min_c']))
+    if Diagnostic._absence_active(diag, now):
+        data.update(remaining_kwh=None, comfort_met=False, daily_goal_reached=False,
+                    comfort_goal_suspended=True)
     # Visual fallback only: partial observation of commands and
     # export, not part of the strict acceptance/goal/controller.
     topology_verified = options.get('pv_self_consumption_topology_verified', False)
@@ -3162,9 +3313,24 @@ def handler_factory(diag: Diagnostic):
                 snapshots = getattr(diag, 'energy_snapshots', None)
                 try:
                     data['energy_snapshot'] = snapshots.read(day) if snapshots is not None else None
+                    if data['energy_snapshot'] is not None:
+                        from .pv_home_model import decorate_snapshot
+                        data['energy_snapshot'] = decorate_snapshot(data['energy_snapshot'])
                 except (ValueError, OSError, sqlite3.Error):
                     LOG.warning('Lecture du bilan figé impossible')
                     data['energy_snapshot_error'] = True
+                # Optional presentation model only accompanies this LIVE response.
+                # Never add it to a frozen snapshot or write it to persistence.
+                identity = data.get('pv_home_estimated_identity')
+                if (not data.get('energy_snapshot_error') and data.get('energy_snapshot') is None
+                        and isinstance(identity, dict) and data.get('calculation_cutoff') == identity.get('cutoff')):
+                    try:
+                        from .pv_home_model import model as pv_home_model
+                        view_model = pv_home_model(data)
+                        if view_model is not None:
+                            data['pv_home_model'] = view_model
+                    except Exception:
+                        pass  # Presentation is optional; existing rendering remains available.
                 partition = data.pop('_live_partition', None)
                 if (partition is not None and not data.get('energy_snapshot_error')
                         and data.get('energy_snapshot') is None
@@ -3197,6 +3363,9 @@ def handler_factory(diag: Diagnostic):
                     if snapshots is None:
                         raise sqlite3.OperationalError
                     snapshot = snapshots.read(day)
+                    if snapshot is not None:
+                        from .pv_home_model import decorate_snapshot
+                        snapshot = decorate_snapshot(snapshot)
                 except (ValueError, OSError, sqlite3.Error):
                     self.send_error(503, 'Archives des bargraphes indisponibles')
                     return

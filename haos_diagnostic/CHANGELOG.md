@@ -1,3 +1,10 @@
+## 1.1.14
+
+- Mode Vacances : dates locales de départ inclus et retour exclu, dans Maison → Boiler. En AUTO, appoint réseau et Première douche suspendus pendant cette période ; surplus solaire autorisé jusqu’à la consigne Confort existante avec sonde fraîche. Retour automatique au calendrier normal. Arrêt reste Arrêt ; une session MANUEL est interrompue au départ, et MANUEL reste indisponible tant que Vacances est actif.
+- #136 : télémétrie opt-in des agrégats de Production photovoltaïque (LIVE/FROZEN) et de Cumul, valeurs estimées et couverture, sans dates d’absence ni modification des archives antérieures.
+- Protections thermiques matérielles et logiciel, seuils et heartbeat existants conservés. Le changement de calendrier est pris en compte par la boucle de garde ; ce n’est pas une coupure matérielle synchronisée à la milliseconde.
+- Retour arrière : la version précédente ignore le fichier Vacances ; désactiver Vacances et effectuer le retour sous surveillance. Les historiques et réglages existants sont conservés.
+
 ## 1.1.13
 
 - #135 : onglet Énergie → Cumul, registre indépendant persistant des kWh de surplus explicitement attribués aux consommateurs pilotés (boiler à ce stade).

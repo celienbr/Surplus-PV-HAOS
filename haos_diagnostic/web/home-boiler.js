@@ -681,14 +681,19 @@
       Math.abs(site.self_kwh+site.export_kwh-production) <= coverageTolerance + 1e-9;
     // Prefer the best-covered site series when index endpoint is early; both
     // remain explicitly estimated rather than implying matched intervals.
-    const selectedSite = goodSite && (!goodIndex ||
+    // Server supplies the comparable LIVE model; absent model preserves the
+    // original path, including every historical frozen snapshot.
+    const pvModel = data.pv_home_model?.schema === 1 && ['LIVE','FROZEN'].includes(data.pv_home_model?.status) &&
+      data.pv_home_model?.day === identity?.day && data.pv_home_model?.cutoff === identity?.cutoff
+      ? data.pv_home_model : null;
+    const selectedSite = pvModel ? pvModel.source === 'SITE' : goodSite && (!goodIndex ||
       Math.abs(site.self_kwh+site.export_kwh-production) < Math.abs(index.production_kwh-production));
-    const selectedIndex = goodIndex && !selectedSite;
+    const selectedIndex = pvModel ? pvModel.source === 'INDEX' : goodIndex && !selectedSite;
     const comparable = selectedSite || selectedIndex;
-    const self = selectedSite ? site.self_kwh : selectedIndex ? index.production_kwh-index.export_kwh :
+    const self = pvModel ? pvModel.self_kwh : selectedSite ? site.self_kwh : selectedIndex ? index.production_kwh-index.export_kwh :
       byIndex ? index.production_kwh-index.export_kwh :
       validSite ? site.self_kwh : allocation && !allocation.boiler_only_export ? solar+allocation.other_kwh : null;
-    const exported = selectedSite ? site.export_kwh : selectedIndex ? index.export_kwh :
+    const exported = pvModel ? pvModel.export_kwh : selectedSite ? site.export_kwh : selectedIndex ? index.export_kwh :
       byIndex ? index.export_kwh : validSite ? site.export_kwh :
       allocation?.boiler_only_export ? null : allocation?.export_kwh;
     const covered = selectedSite ? site : selectedIndex ? index : byIndex ? index : validSite ? site : allocation;
@@ -744,9 +749,9 @@
     const dailyReached = data.daily_goal_reached === true;
     const remaining = dailyReached ? 0 : data.remaining_kwh;
     const indicative = data.indicative_display || {};
-    el('ce-remaining').textContent = dailyReached ? 'Objectif du jour atteint' : data.comfort_met ? 'Confort atteint' :
+    el('ce-remaining').textContent = data.comfort_goal_suspended ? 'Objectif suspendu · Vacances' : dailyReached ? 'Objectif du jour atteint' : data.comfort_met ? 'Confort atteint' :
       valid(data.remaining_kwh) ? kwh(data.remaining_kwh) : '—';
-    el('ce-remaining-label').textContent = dailyReached || data.comfort_met ? '' :
+    el('ce-remaining-label').textContent = data.comfort_goal_suspended || dailyReached || data.comfort_met ? '' :
       valid(data.remaining_kwh) ? 'à fournir' : 'Besoin restant indisponible';
     el('ce-reference').textContent = kwh(!data.boiler_total && valid(data.daily_goal_reference_kwh) ? data.daily_goal_reference_kwh : data.reference_kwh);
     if (data.boiler_total) return renderIndependentBoiler(data);

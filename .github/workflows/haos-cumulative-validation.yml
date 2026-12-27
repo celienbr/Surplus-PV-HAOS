@@ -4,7 +4,8 @@ on:
     branches: [main]
     paths:
       - 'haos_diagnostic/**'
-      - '.github/tests/cumul135/**'
+      - '.github/tests/**'
+      - 'tests/**'
       - '.github/workflows/haos-cumulative-validation.yml'
 permissions:
   contents: read
@@ -37,6 +38,8 @@ jobs:
           docker run --rm --network none --entrypoint python "spv-validation:$version" -c 'import platform; assert platform.machine() in ("aarch64","arm64"); import app.diagnostic_server; import app.surplus_cumul.runtime; print("ARM64 import OK")'
           docker run --rm --network none --entrypoint python "spv-validation:$version" -m compileall -q /opt/surplus-pv/app
           docker run --rm --network none -v "$PWD:/source:ro" -e PYTHONPATH=/source -e PYTHONDONTWRITEBYTECODE=1 --entrypoint python "spv-validation:$version" -m unittest discover -s /source/.github/tests/cumul135 -v
+          docker run --rm --network none -v "$PWD:/source:ro" -e PYTHONPATH=/source:/source/tests:/source/tests/current -e PYTHONDONTWRITEBYTECODE=1 --entrypoint python "spv-validation:$version" -m unittest discover -s /source/tests/current -v
+          docker run --rm --network none -v "$PWD:/source:ro" -e PYTHONPATH=/source:/source/tests -e PYTHONDONTWRITEBYTECODE=1 --entrypoint python "spv-validation:$version" -m unittest discover -s /source/tests -p 'test_137*.py' -v
   mobile:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -51,3 +54,6 @@ jobs:
         run: |
           node .github/tests/spv_mobile_115.js
           node .github/tests/cumul135/check_mobile.js
+          node .github/tests/check_mobile_137.js
+          node tests/test_136_pv_ui.js
+          node tests/test_137_absence_ui.js

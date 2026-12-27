@@ -113,6 +113,62 @@ def reg(payload, t):
     return out
 
 
+# Issue #136: bounded projection of the exact /api/cumulative view model.
+# Decimal strings remain strings, preserving the UI value without binary rounding.
+CUMUL_NUMBER = re.compile(r"^\d{1,12}(?:\.\d{1,28})?(?:[eE][+-]?\d{1,2})?$")
+CUMUL_STATUS = frozenset(("initializing", "available", "unavailable", "stale", "catching_up", "partial"))
+CUMUL_CONSUMERS = frozenset(("boiler",))
+
+
+def cumulative_135(payload):
+    """Explicitly allowlisted aggregate; never return raw API fields."""
+    body = obj(payload)
+    def value(x):
+        return (x if type(x) is str and len(x) <= 48 and CUMUL_NUMBER.fullmatch(x)
+                and math.isfinite(float(x)) and 0 <= float(x) <= 1e12 else None)
+    def date(x):
+        parsed = parse_stamp(x)
+        return stamp(parsed.timestamp()) if parsed else None
+    periods = obj(body.get("periods"))
+    projected_periods = {}
+    for period in ("today", "month", "all"):
+        item = obj(periods.get(period))
+        projected_periods[period] = {
+            field: value(item.get(field))
+            for field in ("kwh", "estimated_chf", "priced_chf", "unpriced_kwh")
+        } if item else None
+    rows = body.get("consumers")
+    found = {}
+    if type(rows) is list and len(rows) <= 8:
+        for item in rows:
+            if type(item) is not dict:
+                continue
+            identity = item.get("id")
+            if type(identity) is str and identity in CUMUL_CONSUMERS and identity not in found:
+                found[identity] = {"id": identity, "kwh": value(item.get("kwh"))}
+    # cumul.js renders a zero boiler row when there are periods but no
+    # boiler entry. Mark that UI placeholder explicitly; it is not a reading.
+    placeholder = False
+    if (type(body.get("periods")) is dict and 'boiler' not in found
+            and (rows is None or type(rows) is list and len(rows) <= 8)):
+        found['boiler'] = {'id': 'boiler', 'kwh': '0'}
+        placeholder = True
+    return {
+        "schema": 1, "units": {"energy": "kWh", "money": "CHF", "tariff": "CHF/kWh"},
+        "provenance": "estimated",
+        "status": body.get("status") if type(body.get("status")) is str and body.get("status") in CUMUL_STATUS else None,
+        "started_at": date(body.get("started_at")), "observed_at": date(body.get("observed_at")),
+        "coverage_incomplete": flag(body.get("coverage_incomplete")),
+        "tariff_chf_per_kwh": value(body.get("tariff_chf_per_kwh")),
+        "periods": projected_periods,
+        "consumers": ([found[k] for k in sorted(found)] if
+                      (type(rows) is list and len(rows) <= 8 or rows is None and placeholder) else None),
+        "consumers_complete": (len(found) - int(placeholder) == len(rows)
+                               if type(rows) is list and len(rows) <= 8 else None),
+        "boiler_zero_source": "UI_PLACEHOLDER" if placeholder else None,
+    }
+
+
 def pv_from_energy(payload, t):
     body = obj(payload)
     pv = obj(obj(body.get("pv_actual")).get("power"))
@@ -133,6 +189,41 @@ def pv_from_energy(payload, t):
                and num(house.get("sync_delta_seconds"), 0, 15) is not None else None)
     return {"pv_ac_w": pv_w, "pv_at": pv_at if pv_w is not None else None,
             "house_estimate_w": house_w, "house_estimate_at": house_at if house_w is not None else None}
+
+
+def pv_home_projection(body, day, cutoff, status):
+    """Allowlist a same-response display model; never copy raw snapshot fields."""
+    item = obj(body.get('pv_home_model'))
+    sources = ('SITE', 'INDEX', 'SITE_FALLBACK', 'INDEX_FALLBACK', 'ATTRIBUTION', 'UNAVAILABLE')
+    reasons = ('BOILER_EXCEEDS_SELF', 'COMPATIBLE_ESTIMATE', 'SEPARATE_BOILER',
+               'INCOMPATIBLE_COVERAGE', 'DATA_UNAVAILABLE')
+    if (item.get('schema') != 1 or status not in ('LIVE', 'FROZEN')
+            or item.get('status') != status or item.get('source') not in sources
+            or item.get('day') != day or cutoff is None
+            or parse_stamp(item.get('cutoff')) != cutoff):
+        return None
+    start, through = parse_stamp(item.get('period_start')), parse_stamp(item.get('production_through'))
+    if start is None or not start < cutoff or (through is not None and not start <= through <= cutoff):
+        return None
+    limits = {
+        'production_kwh':5000, 'self_kwh':5000, 'export_kwh':5000,
+        'boiler_kwh':5000, 'boiler_separate_kwh':5000, 'other_kwh':5000,
+        'unattributed_kwh':5000, 'coverage_gap_kwh':5000, 'coverage_tolerance_kwh':5000,
+        'coverage_seconds':90000, 'production_age_seconds':90000,
+    }
+    values = {}
+    for field, limit in limits.items():
+        raw = item.get(field)
+        value = exact_num(raw, 0, limit)
+        if raw is not None and value is None:
+            return None
+        values[field] = value
+    return {'schema':1, 'status':status, 'day':day, 'cutoff':cutoff.isoformat(),
+            'period_start':start.isoformat(), 'production_through':through.isoformat() if through else None,
+            'source':item['source'], 'provenance':'estimated', 'unit':'kWh',
+            'coverage_status':item.get('coverage_status') if item.get('coverage_status') in ('PARTIAL','PARTIAL_ESTIMATED','UNAVAILABLE') else None,
+            'reason':item.get('reason') if item.get('reason') in reasons else None,
+            'exact_window':flag(item.get('exact_window')), **values}
 
 
 def comfort_energy(payload, t):
@@ -225,8 +316,10 @@ def comfort_energy(payload, t):
             partition = validate_partition(x['live_partition'], x.get('boiler_total'), x.get('boiler_attribution'))
         except Exception:
             pass
+    pv_home = pv_home_projection(d, day, at if valid else live_cutoff, 'FROZEN' if valid else 'LIVE')
     return {"state": "FROZEN" if valid else "LIVE", "local_day": day,
             "capture_identity": identity,
+            'pv_home': pv_home, 'pv_home_status': 'AVAILABLE' if pv_home is not None else 'MODEL_UNAVAILABLE',
             **({'estimated_origin': estimated_origin} if estimated_origin is not None else {}),
             **({'live_partition': {'identity': identity, **partition}} if partition is not None else {}),
             "captured_at": stamp(at.timestamp()) if valid else None,
@@ -314,7 +407,7 @@ class Source:
             path = "/api/comfort-energy/archive?day=" + day
         else:
             path = {"status": "/api/telemetry", "comfort": "/api/comfort-energy",
-                    "energy": "/api/energy?period=day"}[kind]
+                    "energy": "/api/energy?period=day", "cumulative": "/api/cumulative"}[kind]
         conn = http.client.HTTPConnection("127.0.0.1", 8099, timeout=10.0 if kind == "comfort" else 1.5)
         try:
             conn.request("GET", path, headers={"Accept": "application/json", "Connection": "close"})
@@ -350,10 +443,19 @@ def read_comfort_summary(src, t):
 
 
 def latest_blob(sample, energy, t, lost, exceptional, diagnostics=None):
-    return json.dumps({"schema": 2, "created_at": stamp(t), "sample": sample,
-                       "energy_estimates": energy, "expired_local_batches": lost,
-                       "exceptional": exceptional, **({'diagnostics': diagnostics} if diagnostics is not None else {})}, allow_nan=False, separators=(",", ":"),
-                      sort_keys=True).encode()
+    body = {"schema": 2, "created_at": stamp(t), "sample": sample,
+            "energy_estimates": energy, "expired_local_batches": lost,
+            "exceptional": exceptional, **({'diagnostics': diagnostics} if diagnostics is not None else {})}
+    encoded = json.dumps(body, allow_nan=False, separators=(",", ":"), sort_keys=True).encode()
+    # The added optional projection must never make an otherwise valid batch
+    # exceed the transport's existing 16 KiB limit.
+    if len(encoded) > 16 * 1024 and isinstance(diagnostics, dict) and 'cumulative_135' in diagnostics:
+        body['diagnostics'] = {k: v for k, v in diagnostics.items() if k != 'cumulative_135'}
+        encoded = json.dumps(body, allow_nan=False, separators=(",", ":"), sort_keys=True).encode()
+    if len(encoded) > 16 * 1024 and isinstance(energy, dict) and 'pv_home' in energy:
+        body['energy_estimates'] = {k: v for k, v in energy.items() if k not in ('pv_home', 'pv_home_status')}
+        encoded = json.dumps(body, allow_nan=False, separators=(",", ":"), sort_keys=True).encode()
+    return encoded
 
 
 class DiagnosticEvidence:
@@ -763,12 +865,16 @@ def main(option_file=Path("/data/options.json"), data=Path("/data/surplus_pv_tel
             try:
                 extra = local.wants_extra(t)
                 energy = None
+                cumulative = None
                 if extra and row["available"]:
+                    cumulative = cumulative_135(src.read("cumulative"))
                     energy = read_comfort_summary(src, time.time())
                     if opts.get("telemetry_include_hourly_pv") is True:
                         row.update(pv_from_energy(src.read("energy"), time.time()))
                 diagnostic = evidence.snapshot()
                 diagnostic['comfort'] = comfort_diagnostic(energy)
+                if cumulative is not None:
+                    diagnostic['cumulative_135'] = cumulative
                 local.record(t, row, alarms.observe(row), energy,
                              None if enabled else data / "preview.json", trace_rows(payload), diagnostic)
             except (OSError, sqlite3.Error):

@@ -60,7 +60,7 @@ function renderGrid(status){
 function render(p,requestStarted){
  renderGrid(p);
  text("application-version", typeof p.version === "string" && p.version.trim() ? "Version " + p.version : "Version indisponible");
- currentData=p; if(solarData) scheduleSolar(solarData); window.SurplusCurveUI?.render(p); renderTiles(p);
+ currentData=p; if(solarData) scheduleSolar(solarData); window.SurplusCurveUI?.render(p); renderTiles(p); renderAbsence(p);
  renderApplicationHealth(p);
  const o=p.options||{},w=p.weather||{},s=p.sensors||{},prof=p.profile||{};
  renderRampSettings(o);
@@ -157,6 +157,43 @@ function render(p,requestStarted){
   (w.pv_status||"non évalué")+" · PAC "+(w.pac_model_status||"non évaluée")+
   " · "+p.version);
 }
+
+let absenceDirty=false, absenceBusy=false;
+function renderAbsence(p){
+ const a=p.absence||{}, labels={DISABLED:'Désactivé',SCHEDULED:'Programmé',ACTIVE:'Actif',FINISHED:'Terminé',UNAVAILABLE:'Indisponible'};
+ const state=labels[a.state]||'Indisponible';
+ const ceiling=isnum(a.ceiling_c)?celsius(a.ceiling_c):'plafond non confirmé';
+ text('absence-status',state+(a.state==='ACTIVE'?' · Solaire seul jusqu’à '+ceiling:'')+
+   (a.enabled&&a.arrival?' · Reprise le '+a.arrival:''));
+ if(!absenceDirty&&!absenceBusy){
+  $('absence-enabled').checked=a.enabled===true;
+  $('absence-departure').value=a.departure||'';
+  $('absence-arrival').value=a.arrival||'';
+ }
+}
+$('absence-form').addEventListener('input',()=>{absenceDirty=true;text('absence-feedback','Modifications non enregistrées');});
+async function saveAbsence(command){
+ if(absenceBusy)return;
+ if(!currentData?.weather_toggle_token){text('absence-feedback','Session indisponible');return;}
+ absenceBusy=true;
+ for(const id of ['absence-save','absence-cancel'])$(id).disabled=true;
+ try{
+  const response=await fetch('./api/preferences',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({token:currentData.weather_toggle_token,command:{absence:command}})});
+  if(!response.ok){const error=await response.json().catch(()=>({}));throw Error(error.error||'Enregistrement impossible');}
+  absenceDirty=false;text('absence-feedback','Enregistré');await update();
+ }catch(error){text('absence-feedback','Non enregistré : '+error.message);}
+ finally{absenceBusy=false;for(const id of ['absence-save','absence-cancel'])$(id).disabled=false;}
+}
+$('absence-form').addEventListener('submit',event=>{
+ event.preventDefault();
+ const enabled=$('absence-enabled').checked,departure=$('absence-departure').value,arrival=$('absence-arrival').value;
+ if(enabled&&(!departure||!arrival||arrival<=departure)){
+  text('absence-feedback','Choisir un retour après le départ.');return;
+ }
+ saveAbsence(enabled?{enabled:true,departure,arrival}:{enabled:false,departure:null,arrival:null});
+});
+$('absence-cancel').addEventListener('click',()=>saveAbsence({enabled:false,departure:null,arrival:null}));
 
 const rampForm=$('auto-ramp-form');
 rampForm.addEventListener('input',()=>{rampDirty=true;text('auto-ramp-feedback','Modifications non enregistrées');});
@@ -400,7 +437,7 @@ function renderTiles(p){
  text('active-target',s.startup_pending||s.error||s.dac_recovery?.pending?'—':celsius(target));
  tile('auto-link',(o.predictive_target_enabled===true?'Prévision':o.predictive_target_enabled===false?'Utilisateur':'—')+' · Plafond '+celsius(o.auto_target_c??o.boiler_max_temp_c));
  tile('manual-link','Mémoire · '+celsius(o.manual_target_c)+' · '+(isnum(o.manual_percent)?o.manual_percent+' %':'—'));
- tile('shower-link',p.first_shower?.status==='STATE_UNAVAILABLE'?'Indisponible':
+ tile('shower-link',p.first_shower?.status==='ABSENCE_SUSPENDED'?'Suspendue · Vacances':p.first_shower?.status==='STATE_UNAVAILABLE'?'Indisponible':
   f.enabled===false?'Désactivée':f.enabled?(f.time||'—')+' · '+celsius(f.target_c)+' · '+(f.grid_enabled?'Appoint':'Solaire'):'—');
  tile('evening-link',(o.comfort_time||'—')+' · '+celsius(o.weather_min_c)+(o.grid_backup_enabled===true?' · Appoint':o.grid_backup_enabled===false?' · Solaire':''));
  const age=(Date.now()-Date.parse(s.temperature_at))/1000;
