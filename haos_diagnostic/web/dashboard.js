@@ -541,11 +541,15 @@ function showForm(id){
 }
 boilerFrame.addEventListener('load',setupFrame);
 setupFrame();
-let activePage='',focusOrigin=null,scrollOrigin=0,pendingFocusOrigin=null;
+let activePage='',focusOrigin=null,scrollOrigin=0,pendingFocusOrigin=null,pendingDismissPage=null;
 function dismiss(){
- if(!drawer.open)return;
- if(history.state?.sheet)history.back();
- else {history.replaceState(null,'','#'+activePage);openLinkedDetails();}
+ if(!drawer.open||pendingDismissPage)return;
+ if(history.state?.sheet){
+  const parent=activePage;pendingDismissPage=parent;
+  history.back();
+  // Some browser histories skip script-created entries; dismissal must stay on its parent page.
+  setTimeout(()=>{if(pendingDismissPage===parent){pendingDismissPage=null;history.replaceState(null,'','#'+parent);openLinkedDetails();}},300);
+ }else {history.replaceState(null,'','#'+activePage);openLinkedDetails();}
 }
 $('close-drawer').onclick=dismiss;
 drawer.addEventListener('cancel',e=>{e.preventDefault();dismiss();});
@@ -613,9 +617,6 @@ function openLinkedDetails(){
    const origin=focusOrigin;
    drawer.close();origin?.focus({preventScroll:true});
    if(!switched)scrollTo(0,scrollOrigin);
-   // Hash/history navigation may restore focus after the close handler.
-   setTimeout(()=>{if(!drawer.open&&origin?.isConnected&&origin.getClientRects().length&&
-      (document.activeElement===document.body||document.activeElement===drawer||drawer.contains(document.activeElement)))origin.focus({preventScroll:true});},100);
   }else if(target&&target!==page&&page.contains(target)){
    for(let node=target;node;node=node.parentElement)if(node.tagName==='DETAILS')node.open=true;
    target.scrollIntoView({block:'start'});
@@ -633,7 +634,13 @@ document.addEventListener('click',e=>{
  openLinkedDetails();
 });
 
-window.addEventListener('hashchange',openLinkedDetails);
+window.addEventListener('hashchange',()=>{
+ if(pendingDismissPage){
+  const parent=pendingDismissPage;pendingDismissPage=null;
+  if(location.hash!=='#'+parent)history.replaceState(null,'','#'+parent);
+ }
+ openLinkedDetails();
+});
 $('archive-open').addEventListener('click',()=>{if($('archive-day').value)dismiss();});
 $('leave-diagnostic').onclick=()=>window.SurplusViewMode.set('normal');
 $('diagnostic-switch').onclick=()=>window.SurplusViewMode.set(window.SurplusViewMode.selected()==='normal'?'diagnostic':'normal');
