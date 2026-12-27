@@ -455,6 +455,7 @@ function mountNavigation(){
 const boilerFrame=$('boiler-frame'), drawer=$('drawer'), content=$('sheet-body');
 const pages=[...document.querySelectorAll('[data-page]')];
 const groups=[
+ ['pilotage','Vacances','absence-form'],
  ['pilotage','Consigne Auto','boiler-auto-options'],
  ['pilotage','Réglages manuels','manual-settings'],
  ['pilotage','Première douche','first-shower-card'],
