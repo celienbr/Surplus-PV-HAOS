@@ -1,3 +1,7 @@
+## 1.1.15
+
+- #137 : volet Vacances replié par défaut dans Maison → Boiler, état visible même fermé, dates et actions accessibles à l’ouverture. Aucun changement de la logique de vacances, régulation, protections ou télémétrie.
+
 ## 1.1.14
 
 - Mode Vacances : dates locales de départ inclus et retour exclu, dans Maison → Boiler. En AUTO, appoint réseau et Première douche suspendus pendant cette période ; surplus solaire autorisé jusqu’à la consigne Confort existante avec sonde fraîche. Retour automatique au calendrier normal. Arrêt reste Arrêt ; une session MANUEL est interrompue au départ, et MANUEL reste indisponible tant que Vacances est actif.

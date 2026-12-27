@@ -162,6 +162,7 @@ let absenceDirty=false, absenceBusy=false;
 function renderAbsence(p){
  const a=p.absence||{}, labels={DISABLED:'Désactivé',SCHEDULED:'Programmé',ACTIVE:'Actif',FINISHED:'Terminé',UNAVAILABLE:'Indisponible'};
  const state=labels[a.state]||'Indisponible';
+ text('absence-summary-status',state);
  const ceiling=isnum(a.ceiling_c)?celsius(a.ceiling_c):'plafond non confirmé';
  text('absence-status',state+(a.state==='ACTIVE'?' · Solaire seul jusqu’à '+ceiling:'')+
    (a.enabled&&a.arrival?' · Reprise le '+a.arrival:''));
@@ -354,7 +355,7 @@ async function update(){
  try{const response=await fetch("./api/status",{cache:"no-store",signal:AbortSignal.timeout(12000)});
  if(!response.ok)throw Error('HTTP '+response.status);render(await response.json(),requestStarted);
  document.body.classList.remove('disconnected');
- }catch(error){document.body.classList.add('disconnected');renderTiles({});renderGrid({});if(solarData) scheduleSolar(solarData,{});text("tile-temp","—");text('application-version','Version non vérifiable · hors connexion');text('poll-text','Connexion perdue · valeurs précédentes périmées');
+ }catch(error){document.body.classList.add('disconnected');renderTiles({});renderGrid({});if(solarData) scheduleSolar(solarData,{});text("tile-temp","—");text('application-version','Version non vérifiable · hors connexion');text('absence-summary-status','Indisponible');text('absence-status','État non confirmé · connexion perdue');text('poll-text','Connexion perdue · valeurs précédentes périmées');
  renderApplicationHealth({application_health:{state:'NON_VERIFIABLE',alarms:(currentData?.application_health?.alarms||[]).map(a=>({...a,state:'NON_VERIFIABLE'}))}});
  currentData=null;
  text('application-health-mode','Connexion perdue · état actuel non confirmé.');

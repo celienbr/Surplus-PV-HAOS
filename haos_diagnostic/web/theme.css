@@ -874,3 +874,23 @@ html.embedded[data-view-mode=diagnostic] [data-form=output-panel] #output-panel 
 .cumul-input input{min-width:0;flex:1 1 100px;max-width:100%;height:44px;color:var(--ink);background:var(--panel-bg);border:1px solid var(--border-ui);border-radius:9px;padding:8px}
 .cumul-input button{min-height:44px}
 #pv-view-cumul-content[hidden],#energy-boiler[hidden],#explore[hidden]{display:none!important}
+
+/* #137: compact, native disclosure within Maison > Boiler (both themes). */
+#absence-details>summary{list-style:none;margin:0;min-height:64px}
+#absence-details>summary::-webkit-details-marker{display:none}
+#absence-details>summary::marker{content:''}
+#absence-details>summary::after{content:'⌄';line-height:1;flex:none}
+#absence-details[open]>summary::after{transform:rotate(180deg)}
+#absence-details>summary:focus-visible{outline:2px solid var(--accent-ui);outline-offset:2px}
+#absence-form{display:grid;gap:10px;padding:4px 0 10px}
+#absence-details:not([open])>#absence-form{display:none}
+#absence-form p{margin:0;color:var(--muted-ui);font-size:13px}
+#absence-form .absence-switch{display:flex;align-items:center;gap:8px;font-weight:600}
+#absence-form .absence-switch input{width:20px;height:20px;min-height:20px;accent-color:var(--accent-ui)}
+#absence-form .absence-dates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#absence-form .absence-dates label{display:grid;gap:4px;min-width:0;font-weight:600}
+#absence-form input[type=date]{min-width:0;width:100%;padding:8px}
+#absence-form .absence-actions{display:flex;gap:8px;flex-wrap:wrap}
+#absence-form .absence-actions button{flex:1 1 120px}
+#absence-save{background:var(--accent-ui);color:var(--accent-ink);font-weight:700}
+#absence-feedback:empty{display:none}

@@ -87,18 +87,26 @@
  <div class="adjust"><button type="button" aria-label="Diminuer la commande DAC">⊖</button><input id="home-boiler-power" type="range" min="0" max="100" step="1" value="0" disabled aria-describedby="home-boiler-power-hint" style="--home-level:0%"><button type="button" aria-label="Augmenter la commande DAC">⊕</button></div><div hidden class="home-boiler-gauge-scale" aria-hidden="true"><span>0 %</span><span>25</span><span>50</span><span>75</span><span>100 %</span></div><p id="home-boiler-power-hint" class="home-boiler-power-hint">Lecture de la commande…</p><p id="home-boiler-command-result" role="status" aria-live="polite"></p></div></div>
  <div id="mode-error" role="alert"></div>
  <hr>
- <form id="absence-form" class="panel" aria-labelledby="absence-title">
-  <h3 id="absence-title">Vacances</h3>
-  <p id="absence-status" role="status">État indisponible</p>
-  <label><input id="absence-enabled" type="checkbox"> Programmer une absence</label>
-  <label for="absence-departure">Départ</label><input id="absence-departure" type="date">
-  <label for="absence-arrival">Retour</label><input id="absence-arrival" type="date">
-  <p>Départ inclus, retour exclu. Surplus solaire seul jusqu’à la température de confort.</p>
-  <p>Pendant l’absence, le mode manuel est suspendu. Annuler Vacances pour le réactiver.</p>
-  <button type="submit" id="absence-save">Enregistrer</button>
-  <button type="button" id="absence-cancel">Annuler l’absence</button>
-  <p id="absence-feedback" role="status" aria-live="polite"></p>
- </form>
+ <details id="absence-details">
+  <summary class="tile" id="absence-summary">
+   <i aria-hidden="true"><svg class="glyph" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4m8-4v4M4 10h16M8 14h3m2 0h3"/></svg></i>
+   <span><b id="absence-title">Vacances</b><small id="absence-summary-status" role="status" aria-live="polite">Indisponible</small></span>
+  </summary>
+  <form id="absence-form" aria-labelledby="absence-title">
+   <p id="absence-status" class="muted" role="status">État indisponible</p>
+   <label class="absence-switch"><input id="absence-enabled" type="checkbox"> Programmer une absence</label>
+   <div class="absence-dates">
+    <label for="absence-departure">Départ<input id="absence-departure" type="date"></label>
+    <label for="absence-arrival">Retour<input id="absence-arrival" type="date"></label>
+   </div>
+   <p>Surplus solaire jusqu’à la température de confort. Appoint réseau et mode manuel suspendus pendant l’absence. Reprise à la date de retour.</p>
+   <div class="absence-actions">
+    <button type="submit" id="absence-save">Enregistrer</button>
+    <button type="button" id="absence-cancel">Annuler l’absence</button>
+   </div>
+   <p id="absence-feedback" role="status" aria-live="polite"></p>
+  </form>
+ </details>
  <hr>
  <a class="tile" href="#boiler-auto-options" id="auto-link"><i data-glyph="sun"></i><span><b>Consigne Auto</b><small>—</small></span></a>
 <a class="tile" href="#manual-settings" id="manual-link"><i data-glyph="tune"></i><span><b>Réglages manuels</b><small>—</small></span></a>
