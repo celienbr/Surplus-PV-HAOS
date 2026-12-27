@@ -1,3 +1,7 @@
+## 1.1.16
+
+- #137 : Vacances utilise désormais la même ligne et le même panneau Navi que Consigne Auto et Réglages manuels. Dimensions, chevron, icône et présentation des champs harmonisés ; fermeture et saisies cohérentes avec les autres réglages. Aucune modification de la logique de vacances, de la régulation, de la sécurité ou de la télémétrie.
+
 ## 1.1.15
 
 - #137 : volet Vacances replié par défaut dans Maison → Boiler, état visible même fermé, dates et actions accessibles à l’ouverture. Aucun changement de la logique de vacances, régulation, protections ou télémétrie.

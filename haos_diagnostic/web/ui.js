@@ -20,6 +20,7 @@ const sunGlyph='<circle class="sun-disc" cx="12" cy="12" r="5"/><path class="sun
 // Compact rows share the same symbols in both themes.
 (()=>{
  const paths={
+  calendar:'M5 5h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM8 3v4m8-4v4M4 10h16M8 14h3m2 0h3',
   tune:'M2 6h11m4 0h5M2 12h4m4 0h12M2 18h12m4 0h4M15 4v4M8 10v4m8 2v4',
   shower:'M12 2v3M5 12a7 7 0 0 1 14 0ZM8 15v1m4-1v1m4-1v1m-8 3v1m4-1v1m4-1v1',
   moon:'M16 2a10 10 0 1 0 0 20a12 12 0 0 1 0-20Z',
