@@ -70,7 +70,7 @@ const port=new Promise((resolve,reject)=>{
    await page.locator('#absence-arrival').fill('2027-01-05');
    await page.keyboard.press('Escape');
    await drawer.waitFor({state:'hidden'});
-   await page.locator('#absence-summary:focus').waitFor({state:'visible'});
+   try{await page.locator('#absence-summary:focus').waitFor({state:'visible',timeout:5000});}catch(error){console.error('focus after Escape',await page.evaluate(()=>({active:document.activeElement?.outerHTML?.slice(0,350),location:location.hash,drawerOpen:document.getElementById('drawer').open,absenceRects:document.getElementById('absence-summary').getClientRects().length})));throw error;}
    assert.equal(submitted.length,0);
    await page.keyboard.press('Enter');
    await form.waitFor({state:'visible'});
