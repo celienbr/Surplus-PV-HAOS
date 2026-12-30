@@ -5,6 +5,7 @@ from datetime import datetime, date, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.parse import urlencode
 
 ENDPOINT = 'https://api.bkw.ch/api/dyntariffs/v1/tariffs?tariff_type=feed_in'
 MAX_RESPONSE = 512 * 1024
@@ -16,13 +17,19 @@ class _NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
 
-def fetch(*, enabled=False, opener=None):
+def fetch(*, enabled=False, opener=None, day=None):
     """Fetch only when explicitly enabled. Return unmodified JSON, not tariff conclusions."""
     if enabled is not True:
         raise BkwError('récupération BKW désactivée')
     if opener is None:
         opener = build_opener(_NoRedirect())
-    request = Request(ENDPOINT, headers={'Accept':'application/json'}, method='GET')
+    url=ENDPOINT
+    if day is not None:
+        if not isinstance(day,date) or isinstance(day,datetime): raise BkwError('jour invalide')
+        zone=ZoneInfo('Europe/Zurich')
+        start=datetime.combine(day,time.min,zone);end=datetime.combine(day+timedelta(days=1),time.min,zone)
+        url+='&'+urlencode({'start_timestamp':start.isoformat(),'end_timestamp':end.isoformat()})
+    request = Request(url, headers={'Accept':'application/json'}, method='GET')
     try:
         with opener.open(request, timeout=5) as response:
             if response.status != 200:

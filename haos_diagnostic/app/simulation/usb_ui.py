@@ -18,7 +18,7 @@ def _root(create=False):
     return worker._dir(p)
 
 def status():
-    cfg=worker.load_config(ROOT);out={'active':bool(cfg and cfg.get('archive_enabled') is True),'support':'unavailable'}
+    cfg=worker.load_config(ROOT);out={'active':bool(cfg and cfg.get('archive_enabled') is True),'bkw_active':bool(cfg and cfg.get('bkw_enabled') is True),'support':'unavailable'}
     try:
         archive.check_mount(MOUNT);usage=shutil.disk_usage(MOUNT)
         out.update(support='identified',free_bytes=usage.free,total_bytes=usage.total)
@@ -28,7 +28,8 @@ def status():
     out['worker']=w
     return out
 
-def _save(enabled):
+def _save(enabled, feature="archive"):
+    if feature not in ("archive", "bkw") or type(enabled) is not bool: raise ValueError("configuration invalide")
     fd=_root(create=True);tmp='worker-ui-'+secrets.token_hex(12)+'.part';owned=False
     try:
         try: data=json.loads(worker._read(fd,'worker.json',4096))
@@ -38,11 +39,13 @@ def _save(enabled):
         for key in ('enabled','bkw_enabled','archive_enabled','usb_mount_verified'):
             if key in data and type(data[key]) is not bool: raise ValueError('configuration existante invalide')
         if data.get('native_source') not in (None,'queue','preview'): raise ValueError('source de télémétrie invalide')
-        data['archive_enabled']=enabled
+        data[feature+'_enabled']=enabled
         if enabled:
-            data.update(enabled=True,usb_mount=str(MOUNT),usb_mount_verified=True)
-            if not data.get('native_source'):data['native_source']='queue'
-        elif data.get('bkw_enabled') is not True: data['enabled']=False
+            data['enabled']=True
+            if feature=='archive':
+                data.update(usb_mount=str(MOUNT),usb_mount_verified=True)
+                if not data.get('native_source'):data['native_source']='queue'
+        elif not data.get('bkw_enabled') and not data.get('archive_enabled'): data['enabled']=False
         blob=json.dumps(data,sort_keys=True,separators=(',',':')).encode()
         f=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=fd);owned=True
         with os.fdopen(f,'wb') as stream: stream.write(blob);stream.flush();os.fsync(stream.fileno())
@@ -54,6 +57,9 @@ def _save(enabled):
         os.close(fd)
 
 def action(command):
+    if command in ('bkw-enable','bkw-disable'):
+        _save(command=='bkw-enable',feature='bkw')
+        return {'status':'enabled' if command=='bkw-enable' else 'disabled'}
     if command=='test':
         fd=_root(create=True)
         try:

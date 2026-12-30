@@ -24,6 +24,8 @@ class Opener:
     def open(self,req,timeout):self.count+=1;return Response(self.data)
 class WorkerTests(unittest.TestCase):
     def setUp(self):
+        background=patch.object(worker,'backfill',return_value='complete');background.start();self.addCleanup(background.stop)
+        sync=patch.object(worker,'archive_history',return_value={'copied':0,'existing':0,'bounded':False});sync.start();self.addCleanup(sync.stop)
         self.mountfd=patch.object(archive,'_validate_mountfd',return_value=None);self.mountfd.start();self.addCleanup(self.mountfd.stop)
         self.vfat=patch.object(archive,'_vfat_mount',return_value=True);self.vfat.start();self.addCleanup(self.vfat.stop)
         self.identity=patch.object(archive,'_verify_identity',return_value=None);self.identity.start();self.addCleanup(self.identity.stop)

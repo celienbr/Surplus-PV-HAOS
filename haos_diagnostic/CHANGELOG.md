@@ -1,7 +1,13 @@
-# 1.1.17 — Simulation expérimentale
+# 1.1.18 — candidate expérimentale
+
+- Collecte volontaire BKW du prix de reprise pour Simulation, historique local borné et copie vers USB associé et activé. Acquisition et archivage restent désactivés par défaut.
+- Prix d’achat, réseau, taxes et garanties d’origine distincts ; Plein Soleil Jura non implémenté. Historique automatique limité à sept jours et jointure à 31 jours.
+- Aucun changement du pilotage ; essai HAOS et clé physique encore nécessaire. Retour à 1.1.17 : les archives et le format de configuration sont conservés ; la version précédente ne relit pas le nouvel historique.
+
+# 1.1.17 — candidate privée à qualifier
 
 - Simulation isolée, cache tarifaire local et archivage USB volontaire désactivé par défaut.
-- CI réussie : image ARM64 native, navigateur Chromium mobile, essais lecture/écriture sur image FAT jetable. La clé réelle et le montage HAOS restent à qualifier via le test volontaire avant activation ; la restauration complète de l’historique est à venir.
+- Essais matériels HAOS, vfat et ARM64 non réalisés ; aucun statut de réception terrain.
 
 ## 1.1.16
 
