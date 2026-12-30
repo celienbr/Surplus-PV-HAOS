@@ -2716,7 +2716,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.1.16",
+            "version": "1.1.17",
             "curve_smooth_active": self.curve_smooth_active if self.output.power_curve is not None else None,
             "curve_smooth_next": self.curve_smooth_next,
             "weather_toggle_token": self.weather_toggle_token,
@@ -3272,9 +3272,32 @@ def handler_factory(diag: Diagnostic):
             elif path in ("/profil", "/profil.html"):
                 body = MOBILE_INPUTS.read_bytes()
                 content_type = "text/html; charset=utf-8"
+            elif path == "/simulation.html":
+                body = (MOBILE_INPUTS.parent / "simulation.html").read_bytes()
+                content_type = "text/html; charset=utf-8"
+            elif path == "/simulation.css":
+                body = (MOBILE_INPUTS.parent / "simulation.css").read_bytes()
+                content_type = "text/css; charset=utf-8"
             elif path in ("/boiler", "/boiler.html"):
                 body = BOILER_VIEW.read_bytes()
                 content_type = "text/html; charset=utf-8"
+            elif path == "/api/simulation/usb":
+                if self.path != path:
+                    self.send_error(400, "Unexpected parameters")
+                    return
+                from .simulation.usb_ui import status
+                body = json.dumps({'usb': status(), 'token': diag.weather_toggle_token}, ensure_ascii=False).encode('utf-8')
+                content_type = "application/json; charset=utf-8"
+            elif path == "/api/simulation/cache":
+                if self.path != path:
+                    self.send_error(400, "Simulation cache endpoint does not accept parameters")
+                    return
+                from .simulation.worker import load_config, read_cache, read_status
+                cfg = load_config()
+                cache = read_cache() if cfg and cfg.get('bkw_enabled') is True else {'status': 'disabled', 'complete': False, 'slots': {}}
+                body = json.dumps({'cache': cache, 'worker': read_status() if cfg else {'status': 'disabled'}},
+                                  ensure_ascii=False, allow_nan=False).encode('utf-8')
+                content_type = "application/json; charset=utf-8"
             elif path == "/api/cumulative":
                 if self.path != path:
                     self.send_error(400, "Cumulative endpoint does not accept parameters")
@@ -3399,7 +3422,7 @@ def handler_factory(diag: Diagnostic):
             elif path == "/theme.js":
                 body = THEME_JS.read_bytes()
                 content_type = "application/javascript; charset=utf-8"
-            elif path in ("/ui.js", "/dashboard.js", "/chart.js", "/output.js", "/power-gauge.js", "/heartbeat_status.js", "/home-boiler.js", "/home-summary.js", "/washer.js", "/curve-ui.js", "/cumul.js"):
+            elif path in ("/ui.js", "/dashboard.js", "/chart.js", "/output.js", "/power-gauge.js", "/heartbeat_status.js", "/home-boiler.js", "/home-summary.js", "/washer.js", "/curve-ui.js", "/cumul.js", "/simulation-engine.js", "/simulation-app.js", "/simulation-import.js"):
                 body = (MOBILE_INPUTS.parent / path[1:]).read_bytes()
                 content_type = "application/javascript; charset=utf-8"
             elif path == "/history.js":
@@ -3546,7 +3569,7 @@ def handler_factory(diag: Diagnostic):
         def do_POST(self):
             # Authenticated Ingress session. Only OutputControl can write the DAC.
             path = self.path.split("?", 1)[0]
-            if path not in ("/api/output", "/api/heartbeat", "/api/preferences", "/api/cumulative"):
+            if path not in ("/api/output", "/api/heartbeat", "/api/preferences", "/api/cumulative", "/api/simulation/usb"):
                 self.send_error(405, "No hardware/HA write operations")
                 return
             # HA ingress can remove or rewrite Sec-Fetch-Site and Host,
@@ -3575,6 +3598,10 @@ def handler_factory(diag: Diagnostic):
                     diag.set_output(content['command'])
                 elif path == '/api/preferences':
                     diag.set_user_preferences(content['command'])
+                elif path == '/api/simulation/usb':
+                    if self.path != path or not isinstance(content['command'], str): raise ValueError('Action USB invalide')
+                    from .simulation.usb_ui import action
+                    action(content['command'])
                 elif path == '/api/cumulative':
                     if self.path != path:
                         raise ValueError('Paramètres URL non autorisés')

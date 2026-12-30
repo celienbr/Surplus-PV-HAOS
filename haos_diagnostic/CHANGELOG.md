@@ -1,3 +1,8 @@
+# 1.1.17 — candidate privée à qualifier
+
+- Simulation isolée, cache tarifaire local et archivage USB volontaire désactivé par défaut.
+- Essais matériels HAOS, vfat et ARM64 non réalisés ; aucun statut de réception terrain.
+
 ## 1.1.16
 
 - #137 : Vacances utilise désormais la même ligne et le même panneau Navi que Consigne Auto et Réglages manuels. Dimensions, chevron, icône et présentation des champs harmonisés ; fermeture et saisies cohérentes avec les autres réglages. Aucune modification de la logique de vacances, de la régulation, de la sécurité ou de la télémétrie.
