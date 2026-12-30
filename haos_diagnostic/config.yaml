@@ -1,6 +1,6 @@
 name: "Surplus PV"
 slug: "surplus_pv_diagnostic"
-version: "1.1.16"
+version: "1.1.17"
 description: "Gestion du surplus photovoltaïque et du chauffe-eau"
 url: "https://github.com/celienbr/Surplus-PV-HAOS"
 arch:
@@ -18,9 +18,11 @@ panel_admin: true
 devices:
   - /dev/i2c-1
   - /dev/gpiochip0
-# Only this add-on's own protected config directory; no HA configuration mount.
+# App configuration and shared storage; no Home Assistant configuration mount.
 map:
   - app_config:ro
+  - type: share
+    read_only: false
 backup_exclude:
   - spv-github-pat
   - "*/spv-github-pat"

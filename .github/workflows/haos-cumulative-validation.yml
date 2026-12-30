@@ -40,6 +40,7 @@ jobs:
           docker run --rm --network none -v "$PWD:/source:ro" -e PYTHONPATH=/source -e PYTHONDONTWRITEBYTECODE=1 --entrypoint python "spv-validation:$version" -m unittest discover -s /source/.github/tests/cumul135 -v
           docker run --rm --network none -v "$PWD:/source:ro" -e PYTHONPATH=/source:/source/tests:/source/tests/current -e PYTHONDONTWRITEBYTECODE=1 --entrypoint python "spv-validation:$version" -m unittest discover -s /source/tests/current -v
           docker run --rm --network none -v "$PWD:/source:ro" -e PYTHONPATH=/source:/source/tests -e PYTHONDONTWRITEBYTECODE=1 --entrypoint python "spv-validation:$version" -m unittest discover -s /source/tests -p 'test_137*.py' -v
+          docker run --rm --network none -v "$PWD:/source:ro" -e PYTHONPATH=/source -e PYTHONDONTWRITEBYTECODE=1 --entrypoint python "spv-validation:$version" -m unittest discover -s /source/tests -p 'test_simulation*_138.py' -v
   mobile:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -57,3 +58,30 @@ jobs:
           node .github/tests/check_mobile_137.js
           node tests/test_136_pv_ui.js
           node tests/test_137_absence_ui.js
+          node tests/test_simulation_138.cjs
+          node tests/test_simulation_import_138.cjs
+          node tests/test_simulation_ui_138.cjs
+          node .github/tests/check_mobile_138.js
+
+  fat-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate on disposable FAT image
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+          PYTHONDONTWRITEBYTECODE: 1
+        run: |
+          set -eu
+          if ! command -v mkfs.vfat >/dev/null; then sudo apt-get update -qq; sudo apt-get install -y dosfstools; fi
+          work=$(mktemp -d "$RUNNER_TEMP/spv-fat-XXXXXXXX")
+          image="$work/test.img"
+          mountpoint="$work/mount"
+          mkdir "$mountpoint"
+          cleanup() { if mountpoint -q "$mountpoint"; then sudo umount "$mountpoint"; fi; rm -rf "$work"; }
+          trap cleanup EXIT
+          truncate -s 64M "$image"
+          mkfs.vfat "$image" >/dev/null
+          sudo mount -o "loop,uid=$(id -u),gid=$(id -g)" "$image" "$mountpoint"
+          SPV_TEST_FAT_MOUNT="$mountpoint" python3 .github/tests/fat_138.py

@@ -1,3 +1,8 @@
+# 1.1.17 — Simulation expérimentale
+
+- Simulation isolée, cache tarifaire local et archivage USB volontaire désactivé par défaut.
+- CI réussie : image ARM64 native, navigateur Chromium mobile, essais lecture/écriture sur image FAT jetable. La clé réelle et le montage HAOS restent à qualifier via le test volontaire avant activation ; la restauration complète de l’historique est à venir.
+
 ## 1.1.16
 
 - #137 : Vacances utilise désormais la même ligne et le même panneau Navi que Consigne Auto et Réglages manuels. Dimensions, chevron, icône et présentation des champs harmonisés ; fermeture et saisies cohérentes avec les autres réglages. Aucune modification de la logique de vacances, de la régulation, de la sécurité ou de la télémétrie.
