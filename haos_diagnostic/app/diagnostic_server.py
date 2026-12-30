@@ -2716,7 +2716,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.1.18",
+            "version": "1.1.19",
             "curve_smooth_active": self.curve_smooth_active if self.output.power_curve is not None else None,
             "curve_smooth_next": self.curve_smooth_next,
             "weather_toggle_token": self.weather_toggle_token,
@@ -3288,6 +3288,22 @@ def handler_factory(diag: Diagnostic):
                 from .simulation.usb_ui import status
                 body = json.dumps({'usb': status(), 'token': diag.weather_toggle_token}, ensure_ascii=False).encode('utf-8')
                 content_type = "application/json; charset=utf-8"
+            elif path == "/api/simulation/real":
+                from urllib.parse import parse_qs
+                from .simulation.real_data import read, ReplayError
+                try:
+                    args = parse_qs(self.path.partition('?')[2], keep_blank_values=True)
+                    if set(args)-{'day','offset','limit'} or any(len(v)!=1 for v in args.values()): raise ReplayError('Paramètres invalides')
+                    day_text=args.get('day',[''])[0]
+                    requested=date.fromisoformat(day_text) if day_text else None
+                    if requested and requested.isoformat()!=day_text: raise ReplayError('Jour invalide')
+                    result = read(day=requested,offset=int(args.get('offset',['0'])[0]),limit=int(args.get('limit',['256'])[0]))
+                except ReplayError as error:
+                    result = {'status': 'unavailable', 'reason': str(error)[:180]}
+                except (OSError, ValueError, TypeError, KeyError, EOFError):
+                    result = {'status': 'unavailable', 'reason': 'Archives locales indisponibles, incompatibles ou trop volumineuses'}
+                body = json.dumps(result, ensure_ascii=False, allow_nan=False).encode('utf-8')
+                content_type = "application/json; charset=utf-8"
             elif path == "/api/simulation/history":
                 from urllib.parse import parse_qs
                 from .simulation.worker import ROOT, load_config, read_history
@@ -3437,7 +3453,7 @@ def handler_factory(diag: Diagnostic):
             elif path == "/theme.js":
                 body = THEME_JS.read_bytes()
                 content_type = "application/javascript; charset=utf-8"
-            elif path in ("/ui.js", "/dashboard.js", "/chart.js", "/output.js", "/power-gauge.js", "/heartbeat_status.js", "/home-boiler.js", "/home-summary.js", "/washer.js", "/curve-ui.js", "/cumul.js", "/simulation-engine.js", "/simulation-app.js", "/simulation-import.js"):
+            elif path in ("/ui.js", "/dashboard.js", "/chart.js", "/output.js", "/power-gauge.js", "/heartbeat_status.js", "/home-boiler.js", "/home-summary.js", "/washer.js", "/curve-ui.js", "/cumul.js", "/simulation-engine.js", "/simulation-app.js", "/simulation-import.js", "/simulation-real.js"):
                 body = (MOBILE_INPUTS.parent / path[1:]).read_bytes()
                 content_type = "application/javascript; charset=utf-8"
             elif path == "/history.js":

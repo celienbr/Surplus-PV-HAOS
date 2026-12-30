@@ -1,3 +1,10 @@
+# 1.1.19 — Simulation sur archives locales
+
+- Simulation fondée sur les archives locales et les tarifs BKW disponibles, sans maquette fictive. La comparaison de batteries exige la confirmation volontaire de la topologie ; le boiler et la régulation restent inchangés.
+- Profils BKW sélectionnés explicitement : 2026 et 2027 selon l’année suisse. Les redevances locales 2027 suivent la dernière publication connue et restent à confirmer ; la reprise dynamique, les GO et le contrat ne sont pas présumés. Coûts indicatifs, sans frais fixes ni annualisation.
+- Les archives sont lues par jour et par pages bornées. Les pages ne sont pas combinées : une journée peut rester partielle, et les périodes manquantes ne sont pas inventées. La restauration complète et le rejeu de plusieurs mois restent à réaliser.
+- Tests synthétiques et qualification CI demandés ; essais du montage HAOS, de la clé réelle et retour arrière terrain non réalisés. Les réglages et archives existants ne sont pas migrés ni supprimés.
+
 # 1.1.18 — Simulation BKW expérimentale
 
 - La collecte locale du prix BKW de reprise pour Simulation est désactivée par défaut et peut être activée volontairement. Un réglage d’archivage USB existant est conservé lors de la mise à jour ; les versions locales peuvent être copiées vers un support associé et activé.

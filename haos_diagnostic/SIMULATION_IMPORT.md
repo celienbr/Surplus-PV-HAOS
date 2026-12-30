@@ -1,5 +1,7 @@
 # Simulation : import local de quarts d’heure
 
+> Depuis la version 1.1.19, la page Simulation utilise les archives locales ; cette documentation décrit les outils et mécanismes historiques. Pour le parcours actuel et ses limites, voir `SIMULATION_DONNEES_REELLES.md`.
+
 Dans Simulation, l’utilisateur choisit explicitement un fichier UTF-8 CSV (maximum 5 Mio). Il reste dans le navigateur et n’est ni transmis ni conservé par l’add-on. Le texte affiché donne son SHA-256 UTF-8 lorsque l’API cryptographique du navigateur est disponible. Les résultats fictifs existants restent indépendants du calcul sur historique importé.
 
 En-tête exact : `start_utc,pv_kwh,import_kwh,export_kwh`. Une ligne par intervalle de 15 minutes, temps de début UTC `AAAA-MM-JJTHH:MM:00Z` aligné au quart d’heure ; énergies en kWh décimales avec point, valeurs positives ou nulles. Une cellule vide est inconnue, distincte de zéro. Pas de guillemets, séparateur virgule, pas de doublons. Les imports et exports sont séparés, jamais compensés à l’intérieur du quart d’heure. Chaque jour local Europe/Zurich présente le nombre de quarts attendus, reçus et disponibles par grandeur ; 92/96/100 selon le changement d’heure. Les sommes incomplètes sont explicitement partielles, sans extrapolation. Période maximale 366 jours.
