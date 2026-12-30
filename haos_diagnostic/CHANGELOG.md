@@ -1,7 +1,7 @@
-# 1.1.17 — candidate privée à qualifier
+# 1.1.17 — Simulation expérimentale
 
 - Simulation isolée, cache tarifaire local et archivage USB volontaire désactivé par défaut.
-- Essais matériels HAOS, vfat et ARM64 non réalisés ; aucun statut de réception terrain.
+- CI réussie : image ARM64 native, navigateur Chromium mobile, essais lecture/écriture sur image FAT jetable. La clé réelle et le montage HAOS restent à qualifier via le test volontaire avant activation ; la restauration complète de l’historique est à venir.
 
 ## 1.1.16
 
