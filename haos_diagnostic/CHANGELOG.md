@@ -1,3 +1,10 @@
+# 1.1.18 — Simulation BKW expérimentale
+
+- La collecte locale du prix BKW de reprise pour Simulation est désactivée par défaut et peut être activée volontairement. Un réglage d’archivage USB existant est conservé lors de la mise à jour ; les versions locales peuvent être copiées vers un support associé et activé.
+- Les prix d’achat contractuels, le réseau, les taxes et les garanties d’origine restent distincts et ne sont pas obtenus par cette collecte ; Plein Soleil Jura n’est pas implémenté. La reprise automatique porte sur sept jours et la jointure sur 31 jours au maximum.
+- CI de qualification réussie sur la candidate précédente : paquet ARM64 natif, Chromium mobile 360/390, image FAT jetable et tests synthétiques. L’essai du montage HAOS et de la clé physique reste nécessaire ; aucune qualification terrain n’est revendiquée.
+- Le format de configuration compatible 1.1.17 et la conservation de données témoins ont été vérifiés par des tests synthétiques. Un retour arrière complet sur HAOS n’a pas été effectué ; la version 1.1.17 ne relit pas le nouvel historique local.
+
 # 1.1.17 — Simulation expérimentale
 
 - Simulation isolée, cache tarifaire local et archivage USB volontaire désactivé par défaut.

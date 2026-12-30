@@ -2716,7 +2716,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.1.17",
+            "version": "1.1.18",
             "curve_smooth_active": self.curve_smooth_active if self.output.power_curve is not None else None,
             "curve_smooth_next": self.curve_smooth_next,
             "weather_toggle_token": self.weather_toggle_token,
@@ -3287,6 +3287,21 @@ def handler_factory(diag: Diagnostic):
                     return
                 from .simulation.usb_ui import status
                 body = json.dumps({'usb': status(), 'token': diag.weather_toggle_token}, ensure_ascii=False).encode('utf-8')
+                content_type = "application/json; charset=utf-8"
+            elif path == "/api/simulation/history":
+                from urllib.parse import parse_qs
+                from .simulation.worker import ROOT, load_config, read_history
+                try:
+                    args = parse_qs(self.path.partition('?')[2], keep_blank_values=True)
+                    if set(args) != {'first', 'last'} or any(len(v) != 1 for v in args.values()): raise ValueError('Paramètres historiques invalides')
+                    first, last = date.fromisoformat(args['first'][0]), date.fromisoformat(args['last'][0])
+                    cfg = load_config()
+                    if not cfg or cfg.get('bkw_enabled') is not True: raise ValueError('Acquisition BKW désactivée')
+                    history = read_history(ROOT, first, last)
+                except (OSError, ValueError, TypeError):
+                    self.send_error(400, 'Historique local indisponible ou période invalide')
+                    return
+                body = json.dumps(history, ensure_ascii=False, allow_nan=False).encode('utf-8')
                 content_type = "application/json; charset=utf-8"
             elif path == "/api/simulation/cache":
                 if self.path != path:

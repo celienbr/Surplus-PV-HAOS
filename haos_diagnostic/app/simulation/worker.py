@@ -4,11 +4,12 @@ import base64
 import fcntl
 import json
 import os
+import secrets
 from pathlib import Path
 import stat
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from . import bkw, archive, native
 
@@ -17,6 +18,7 @@ USB_MOUNT = Path('/share/spv_archive')
 MAX_CACHE = 512*1024
 INTERVAL = 600
 FETCH_INTERVAL = timedelta(hours=1)
+MAX_HISTORY = 128*1024*1024
 
 class WorkerError(ValueError): pass
 
@@ -59,6 +61,38 @@ def _encode(document):
     data=json.dumps(document,sort_keys=True,separators=(',',':'),allow_nan=False).encode()
     return json.dumps({'schema':1,'sha256':hashlib.sha256(data).hexdigest(),'data':document},sort_keys=True,separators=(',',':'),allow_nan=False).encode()
 
+def _save_history(fd, document):
+    """Keep immutable local versions, bounded; never delete or overwrite a version."""
+    semantic={'day':document['day'],'payload':document['payload']}
+    digest=hashlib.sha256(json.dumps(semantic,sort_keys=True,separators=(',',':'),allow_nan=False).encode()).hexdigest()
+    name='bkw-history-'+digest+'.json'
+    blob=_encode(document)
+    try:
+        existing=json.loads(_read(fd,name,MAX_CACHE))
+        old=existing['data']
+        if existing!=json.loads(_encode(old)) or {'day':old['day'],'payload':old['payload']}!=semantic:
+            raise WorkerError('historique tarifaire corrompu')
+        return
+    except FileNotFoundError: pass
+    total=0
+    with os.scandir(fd) as entries:
+        for entry in entries:
+            if entry.name.startswith('bkw-history-') and entry.name.endswith('.json'):
+                st=entry.stat(follow_symlinks=False)
+                if not stat.S_ISREG(st.st_mode): raise WorkerError('historique tarifaire invalide')
+                total+=st.st_size
+                if total>MAX_HISTORY: raise WorkerError('quota historique atteint')
+    if total+len(blob)>MAX_HISTORY: raise WorkerError('quota historique atteint')
+    tmp='bkw-history-'+secrets.token_hex(12)+'.part';owned=False
+    try:
+        f=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=fd);owned=True
+        with os.fdopen(f,'wb') as out: out.write(blob);out.flush();os.fsync(out.fileno())
+        archive._rename_noreplace(fd,tmp,name);owned=False;os.fsync(fd)
+    finally:
+        if owned:
+            try: os.unlink(tmp,dir_fd=fd)
+            except FileNotFoundError: pass
+
 def write_cache(root,payload,now):
     day=target_day(now);validated=bkw.validate_day(payload,day,now)
     document={'day':day.isoformat(),'retrieved_at':now.astimezone(timezone.utc).isoformat(),'payload':payload}
@@ -70,6 +104,7 @@ def write_cache(root,payload,now):
         old=read_cache(root,now)
         if old.get('day')==day.isoformat() and (old.get('published_at','')>validated['published_at'] or (old.get('complete') and not validated['complete'])):
             return validated
+        _save_history(fd,document)
         f=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=fd);owned=True
         with os.fdopen(f,'wb') as out: out.write(blob);out.flush();os.fsync(out.fileno())
         os.replace(tmp,'bkw-cache.json',src_dir_fd=fd,dst_dir_fd=fd);os.fsync(fd)
@@ -102,6 +137,73 @@ def read_cache(root=ROOT,now=None):
         parsed['status']='stale' if parsed['stale'] else ('complete' if parsed['complete'] else 'incomplete')
         return parsed
     except (OSError,ValueError,TypeError,KeyError,OverflowError): return {'status':'unavailable','complete':False,'slots':{}}
+
+def read_history(root, first, last, now=None):
+    """Read at most 31 local days, rejecting altered records and never filling gaps."""
+    if not isinstance(first,date) or isinstance(first,datetime) or not isinstance(last,date) or isinstance(last,datetime) or not 0 <= (last-first).days < 31:
+        raise WorkerError('période historique limitée à 31 jours')
+    now=now or datetime.now(timezone.utc)
+    fd=_dir(root);chosen={};bad=0
+    try:
+        names=[]
+        with os.scandir(fd) as entries:
+            for entry in entries:
+                if entry.name.startswith('bkw-history-') and entry.name.endswith('.json'):
+                    names.append(entry.name)
+                    if len(names)>4096: raise WorkerError('historique trop volumineux')
+        for name in names:
+            try:
+                envelope=json.loads(_read(fd,name,MAX_CACHE));doc=envelope['data']
+                if envelope!=json.loads(_encode(doc)): raise WorkerError('intégrité historique invalide')
+                semantic={'day':doc['day'],'payload':doc['payload']}
+                digest=hashlib.sha256(json.dumps(semantic,sort_keys=True,separators=(',',':'),allow_nan=False).encode()).hexdigest()
+                if name!='bkw-history-'+digest+'.json': raise WorkerError('nom historique invalide')
+                day=date.fromisoformat(doc['day']);retrieved=datetime.fromisoformat(doc['retrieved_at'])
+                if retrieved.tzinfo is None or retrieved>now: raise WorkerError('date de récupération invalide')
+                if not first<=day<=last: continue
+                parsed=bkw.validate_day(doc['payload'],day,retrieved)
+                previous=chosen.get(day.isoformat())
+                if previous is None or (parsed['published_at'],parsed['retrieved_at'])>(previous['published_at'],previous['retrieved_at']): chosen[day.isoformat()]=parsed
+            except (OSError,ValueError,TypeError,KeyError,OverflowError): bad+=1
+    finally: os.close(fd)
+    days=[];slots={}
+    for i in range((last-first).days+1):
+        day=(first+timedelta(days=i)).isoformat();entry=chosen.get(day)
+        if entry:
+            slots.update(entry['slots']);days.append({k:entry[k] for k in ('day','published_at','retrieved_at','expected','available','missing','complete')})
+        else: days.append({'day':day,'status':'unavailable'})
+    return {'days':days,'slots':slots,'invalid_records':bad}
+
+def backfill(root, now, opener=None):
+    """One missing day per pass, bounded to the seven preceding the target day."""
+    target=target_day(now);first=target-timedelta(days=7);last=target-timedelta(days=1)
+    history=read_history(root,first,last,now)
+    if history['invalid_records']: raise WorkerError('historique invalide')
+    missing=[date.fromisoformat(item['day']) for item in history['days'] if item.get('status')=='unavailable' or item.get('complete') is False]
+    if not missing: return 'complete'
+    # Rotate the next day even on failure, so one unavailable day cannot starve others.
+    fd=_dir(root)
+    try:
+        try: cursor=int(_read(fd,'bkw-backfill-cursor',8))
+        except (FileNotFoundError,ValueError): cursor=0
+        day=missing[cursor % len(missing)]
+        tmp='bkw-backfill-'+secrets.token_hex(12)+'.part';owned=False
+        try:
+            f=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=fd);owned=True
+            with os.fdopen(f,'wb') as out: out.write(str(cursor+1).encode());out.flush();os.fsync(out.fileno())
+            os.replace(tmp,'bkw-backfill-cursor',src_dir_fd=fd,dst_dir_fd=fd);os.fsync(fd)
+        finally:
+            if owned:
+                try: os.unlink(tmp,dir_fd=fd)
+                except FileNotFoundError: pass
+    finally: os.close(fd)
+    payload=bkw.fetch(enabled=True,opener=opener,day=day);parsed=bkw.validate_day(payload,day,now)
+    doc={'day':day.isoformat(),'retrieved_at':now.astimezone(timezone.utc).isoformat(),'payload':payload}
+    fd=_dir(root)
+    try:
+        fcntl.flock(fd,fcntl.LOCK_EX);_save_history(fd,doc)
+    finally: os.close(fd)
+    return 'pending' if parsed['complete'] else 'incomplete'
 
 def _write_cursor(root,value):
     data=value.encode('utf-8')
@@ -200,6 +302,46 @@ def _archive_record(mount,record):
     if archive.read_archive(mount,written,enabled=True)!=record: raise WorkerError('vérification archive impossible')
     return True
 
+def archive_history(root,mount,now):
+    """Copy up to eight locally validated versions per pass; resume after interruption."""
+    archive.check_mount(mount);fd=_dir(root)
+    try:
+        names=[]
+        with os.scandir(fd) as entries:
+            for entry in entries:
+                if entry.name.startswith('bkw-history-') and entry.name.endswith('.json'):
+                    names.append(entry.name)
+                    if len(names)>4096: raise WorkerError('historique trop volumineux')
+        names.sort()
+        try: cursor=_read(fd,'bkw-history-usb-cursor',100).decode('ascii')
+        except FileNotFoundError: cursor=''
+        remaining=[name for name in names if name>cursor]
+        if not remaining: remaining=names
+        selected=remaining[:8];copied=existing=0
+        for name in selected:
+            envelope=json.loads(_read(fd,name,MAX_CACHE));doc=envelope['data']
+            if envelope!=json.loads(_encode(doc)): raise WorkerError('intégrité historique invalide')
+            semantic={'day':doc['day'],'payload':doc['payload']}
+            digest=hashlib.sha256(json.dumps(semantic,sort_keys=True,separators=(',',':'),allow_nan=False).encode()).hexdigest()
+            if name!='bkw-history-'+digest+'.json': raise WorkerError('nom historique invalide')
+            retrieved=datetime.fromisoformat(doc['retrieved_at']);day=date.fromisoformat(doc['day'])
+            if retrieved.tzinfo is None or retrieved>now: raise WorkerError('date de récupération invalide')
+            bkw.validate_day(doc['payload'],day,retrieved)
+            record=json.dumps({'schema':1,'kind':'bkw-history','data':doc},sort_keys=True,separators=(',',':'),allow_nan=False).encode()
+            if _archive_record(mount,record): copied+=1
+            else: existing+=1
+            tmp='bkw-history-usb-'+secrets.token_hex(12)+'.part';owned=False
+            try:
+                f=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=fd);owned=True
+                with os.fdopen(f,'wb') as out: out.write(name.encode());out.flush();os.fsync(out.fileno())
+                os.replace(tmp,'bkw-history-usb-cursor',src_dir_fd=fd,dst_dir_fd=fd);os.fsync(fd)
+            finally:
+                if owned:
+                    try: os.unlink(tmp,dir_fd=fd)
+                    except FileNotFoundError: pass
+        return {'copied':copied,'existing':existing,'bounded':len(remaining)>len(selected)}
+    finally: os.close(fd)
+
 def archive_native(root,mount,expected_device,source,now):
     if source not in native.SOURCES: raise WorkerError('source invalide')
     archive.check_mount(mount)
@@ -281,7 +423,7 @@ def once(root=ROOT, *, now=None, opener=None):
         try: result['tariff_archive']=archive_tariff(root,config['usb_mount'],config.get('usb_device_id'))
         except (OSError,ValueError,TypeError,KeyError):
             result['tariff_archive']='unavailable'
-            # Do not overwrite an unarchived cache after support loss.
+            # Fail closed until the previous cache is safely archived.
             try:
                 fd=_dir(root)
                 try: os.stat('bkw-cache.json',dir_fd=fd,follow_symlinks=False);archive_ready=False
@@ -301,6 +443,12 @@ def once(root=ROOT, *, now=None, opener=None):
                 try: result['tariff_archive']=archive_tariff(root,config['usb_mount'],config.get('usb_device_id'))
                 except (OSError,ValueError,TypeError,KeyError): result['tariff_archive']='unavailable'
         except (OSError,ValueError,TypeError,KeyError): result['bkw']='unavailable'
+    if config.get('bkw_enabled') is True:
+        try: result['bkw_history']=backfill(root,now,opener)
+        except (OSError,ValueError,TypeError,KeyError): result['bkw_history']='unavailable'
+    if config.get('archive_enabled') is True and config.get('bkw_enabled') is True:
+        try: result['bkw_history_usb']=archive_history(root,config['usb_mount'],now)
+        except (OSError,ValueError,TypeError,KeyError): result['bkw_history_usb']='unavailable'
     if config.get('archive_enabled') is True:
         try: result['archive']=archive_inbox(root,config['usb_mount'],config.get('usb_device_id'))
         except (OSError,ValueError,TypeError): result['archive']='unavailable'
@@ -342,6 +490,10 @@ def read_status(root=ROOT):
         updated=datetime.fromisoformat(data['updated_at']);now=datetime.now(timezone.utc)
         if updated.tzinfo is None or updated>now+timedelta(minutes=1): return {'status':'unavailable'}
         result={'status':'stale' if now-updated>timedelta(seconds=INTERVAL*2+60) else 'enabled','updated_at':updated.isoformat(),'bkw':data.get('bkw') if data.get('bkw') in ('disabled','complete','incomplete','unavailable') else 'unavailable'}
+        if data.get('bkw_history') in ('pending','complete','incomplete','unavailable'): result['bkw_history']=data['bkw_history']
+        h=data.get('bkw_history_usb')
+        if isinstance(h,dict) and all(type(h.get(k)) is int and 0<=h[k]<=8 for k in ('copied','existing')) and type(h.get('bounded')) is bool: result['bkw_history_usb']=h
+        elif h=='unavailable': result['bkw_history_usb']='unavailable'
         last=data.get('last_archive_success')
         if isinstance(last,str):
             try:
