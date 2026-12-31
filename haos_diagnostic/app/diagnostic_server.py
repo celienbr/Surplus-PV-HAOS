@@ -2716,7 +2716,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.1.20",
+            "version": "1.1.21",
             "curve_smooth_active": self.curve_smooth_active if self.output.power_curve is not None else None,
             "curve_smooth_next": self.curve_smooth_next,
             "weather_toggle_token": self.weather_toggle_token,
@@ -3281,6 +3281,17 @@ def handler_factory(diag: Diagnostic):
             elif path in ("/boiler", "/boiler.html"):
                 body = BOILER_VIEW.read_bytes()
                 content_type = "text/html; charset=utf-8"
+            elif path == "/api/weather-advice":
+                if self.path != path:
+                    self.send_error(400, "Unexpected parameters")
+                    return
+                from .weather_preview import preview
+                from .simulation.real_data import read
+                with diag.lock:
+                    snapshot = diag.snapshot()
+                result = preview(snapshot, datetime.now(timezone.utc), read)
+                body = json.dumps(result, ensure_ascii=False, allow_nan=False).encode('utf-8')
+                content_type = "application/json; charset=utf-8"
             elif path == "/api/simulation/usb":
                 if self.path != path:
                     self.send_error(400, "Unexpected parameters")
@@ -3293,11 +3304,15 @@ def handler_factory(diag: Diagnostic):
                 from .simulation.real_data import read, ReplayError
                 try:
                     args = parse_qs(self.path.partition('?')[2], keep_blank_values=True)
-                    if set(args)-{'day','offset','limit'} or any(len(v)!=1 for v in args.values()): raise ReplayError('Paramètres invalides')
+                    if set(args)-{'day','offset','limit','combine'} or any(len(v)!=1 for v in args.values()): raise ReplayError('Paramètres invalides')
                     day_text=args.get('day',[''])[0]
                     requested=date.fromisoformat(day_text) if day_text else None
                     if requested and requested.isoformat()!=day_text: raise ReplayError('Jour invalide')
-                    result = read(day=requested,offset=int(args.get('offset',['0'])[0]),limit=int(args.get('limit',['256'])[0]))
+                    combine=args.get('combine',['0'])[0]
+                    if combine not in ('0','1'): raise ReplayError('Rejeu groupé invalide')
+                    kwargs={'day':requested,'offset':int(args.get('offset',['0'])[0]),'limit':int(args.get('limit',['256'])[0])}
+                    if combine=='1': kwargs['combine']=True
+                    result = read(**kwargs)
                 except ReplayError as error:
                     result = {'status': 'unavailable', 'reason': str(error)[:180]}
                 except (OSError, ValueError, TypeError, KeyError, EOFError):
@@ -3453,7 +3468,7 @@ def handler_factory(diag: Diagnostic):
             elif path == "/theme.js":
                 body = THEME_JS.read_bytes()
                 content_type = "application/javascript; charset=utf-8"
-            elif path in ("/ui.js", "/dashboard.js", "/chart.js", "/output.js", "/power-gauge.js", "/heartbeat_status.js", "/home-boiler.js", "/home-summary.js", "/washer.js", "/curve-ui.js", "/cumul.js", "/simulation-engine.js", "/simulation-app.js", "/simulation-import.js", "/simulation-real.js", "/simulation-tariffs.js"):
+            elif path in ("/ui.js", "/dashboard.js", "/chart.js", "/output.js", "/power-gauge.js", "/heartbeat_status.js", "/home-boiler.js", "/home-summary.js", "/washer.js", "/curve-ui.js", "/cumul.js", "/simulation-engine.js", "/simulation-app.js", "/simulation-import.js", "/simulation-real.js", "/simulation-tariffs.js", "/tariff-plan.js", "/tariff-plan-input.js", "/tariff-plan-ui.js", "/weather-preview.js"):
                 body = (MOBILE_INPUTS.parent / path[1:]).read_bytes()
                 content_type = "application/javascript; charset=utf-8"
             elif path == "/history.js":
