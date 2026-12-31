@@ -449,6 +449,10 @@ def latest_blob(sample, energy, t, lost, exceptional, diagnostics=None):
     encoded = json.dumps(body, allow_nan=False, separators=(",", ":"), sort_keys=True).encode()
     # The added optional projection must never make an otherwise valid batch
     # exceed the transport's existing 16 KiB limit.
+    if len(encoded) > 16 * 1024 and isinstance(diagnostics, dict) and 'bkw_collection' in diagnostics:
+        body['diagnostics'] = {k: v for k, v in diagnostics.items() if k != 'bkw_collection'}
+        diagnostics = body['diagnostics']
+        encoded = json.dumps(body, allow_nan=False, separators=(',', ':'), sort_keys=True).encode()
     if len(encoded) > 16 * 1024 and isinstance(diagnostics, dict) and 'cumulative_135' in diagnostics:
         body['diagnostics'] = {k: v for k, v in diagnostics.items() if k != 'cumulative_135'}
         encoded = json.dumps(body, allow_nan=False, separators=(",", ":"), sort_keys=True).encode()
@@ -768,17 +772,41 @@ class Local:
             return t // 3600 > self.read_state(db, "slot", t // 3600)
 
 
-def outbox(local, publisher, stop, once=False):
+def outbox(local, publisher, stop, once=False, usb_data=None):
     delay = 5
     while not stop.is_set():
+        usb = None
         try:
             batch = local.oldest()
             if batch:
                 t, j, c = batch
-                publisher.publish(Batch(datetime.fromtimestamp(t, UTC), j, c))
+                message = Batch(datetime.fromtimestamp(t, UTC), j, c)
+                usb = None
+                if usb_data is not None:
+                    try:
+                        from .simulation import usb_export
+                        usb = usb_export.pending_payload(usb_data)
+                    except (OSError, ValueError, TypeError, KeyError):
+                        usb = None  # A damaged optional lot must never block the existing queue.
+                if usb is None:
+                    publisher.publish(message)
+                else:
+                    try:
+                        publisher.publish(message, usb_document=usb)
+                    except PublishError as error:
+                        if error.code not in ('invalid_batch_format', 'invalid_batch_size', 'credential_in_payload'):
+                            raise
+                        publisher.publish(message)  # Reject the optional lot, preserve normal telemetry.
+                    else:
+                        try:
+                            usb_export.acknowledge(usb_data, usb)
+                        except (OSError, ValueError, TypeError, KeyError):
+                            pass  # A repeat uses the same content-addressed archive path.
                 local.acknowledge(t)
             delay = 5
         except PublishError as error:
+            if usb_data is not None and usb is not None:
+                usb_export.report_failure(usb_data, error.retryable)
             if not error.retryable:
                 if not once:
                     print("Surplus PV telemetry: export paused; check local authorization or repository", flush=True)
@@ -838,7 +866,10 @@ def main(option_file=Path("/data/options.json"), data=Path("/data/surplus_pv_tel
     evidence = DiagnosticEvidence()
     if enabled:
         p = Publisher(token_path, enabled=True)
-        Thread(target=outbox, args=(local, p, stop), daemon=True).start()
+        Thread(target=outbox, args=(local, p, stop), kwargs={"usb_data": data}, daemon=True).start()
+        # Prepare locally; the existing outbox sends the lot with its ordinary bounded commit.
+        from .simulation import usb_export
+        Thread(target=usb_export.loop, args=(data, stop), daemon=True).start()
     print(f"Surplus PV telemetry: {'export opt-in' if enabled else 'local preview only'}", flush=True)
     previous_health = None
     misses = 0
@@ -872,6 +903,11 @@ def main(option_file=Path("/data/options.json"), data=Path("/data/surplus_pv_tel
                     if opts.get("telemetry_include_hourly_pv") is True:
                         row.update(pv_from_energy(src.read("energy"), time.time()))
                 diagnostic = evidence.snapshot()
+                try:
+                    from .simulation.usb_export import bkw_metadata
+                    diagnostic['bkw_collection'] = bkw_metadata()
+                except (OSError,ValueError,TypeError,KeyError):
+                    diagnostic['bkw_collection'] = {'status':'unavailable'}
                 diagnostic['comfort'] = comfort_diagnostic(energy)
                 if cumulative is not None:
                     diagnostic['cumulative_135'] = cumulative

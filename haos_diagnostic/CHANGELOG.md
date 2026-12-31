@@ -1,3 +1,12 @@
+# 1.1.20 — Qualification de la télémétrie et des archives USB
+
+- Dans Simulation, les tarifs locaux de reprise BKW sont présentés par quart et par heure avec le profil d’achat explicitement choisi ; les lacunes et jours suisses de 23 ou 25 heures restent visibles. Le prix de reprise ne comprend pas les GO ni le minimum légal et le contrat n’est pas présumé. Plein Soleil dynamique n’est pas disponible.
+
+- L’export télémétrique privé existant, lorsqu’il est déjà activé et autorisé, inclut des lots bornés de télémétrie native archivés sur la clé USB associée ; il utilise la même file et le même dépôt privé. Les réglages déjà actifs sont conservés. Les prix BKW, secrets et identités techniques du support sont exclus.
+- Le suivi par identifiant permet le rattrapage, avec limites de taille et compteurs de données exclues. Les imports non natifs et données purgées restent hors périmètre ; les fichiers trop volumineux ou invalides exigent une intervention. La limite du dépôt privé peut interrompre l’export.
+- Les diagnostics distinguent l’acquisition BKW, son cache et l’archivage USB. Une nouvelle collecte sans USB exige la conservation vérifiée du cache précédent dans l’historique local.
+- Tests synthétiques uniquement à ce stade : clé physique, montage HAOS, réseau du Raspberry et retour arrière sur installation réelle restent à qualifier. La régulation et les protections ne sont pas modifiées.
+
 # 1.1.19 — Simulation sur archives locales
 
 - Simulation fondée sur les archives locales et les tarifs BKW disponibles, sans maquette fictive. La comparaison de batteries exige la confirmation volontaire de la topologie ; le boiler et la régulation restent inchangés.

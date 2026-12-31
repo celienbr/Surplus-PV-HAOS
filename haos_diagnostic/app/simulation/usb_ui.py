@@ -26,6 +26,8 @@ def status():
     w=worker.read_status(ROOT)
     if not cfg: w={**w,'status':'disabled'}
     out['worker']=w
+    from .usb_export import status as transfer_status
+    out['telemetry_transfer']=transfer_status()
     return out
 
 def _save(enabled, feature="archive"):

@@ -125,14 +125,21 @@ class WorkerTests(unittest.TestCase):
                 record=json.loads(archive.read_archive(m,item.name,enabled=True));self.assertEqual(record['kind'],'bkw');self.assertIn('retrieved_at',record);self.assertEqual(record['day'],'2027-01-02')
             before=(root/'bkw-cache.json').read_bytes();opener=Opener(payload(date(2027,1,3)))
             with patch.object(archive.os.path,'ismount',return_value=False):result=worker.once(t,now=now+timedelta(days=1),opener=opener)
-            self.assertEqual(result['tariff_archive'],'unavailable');self.assertEqual(result['bkw'],'unavailable');self.assertEqual(opener.count,0);self.assertEqual((root/'bkw-cache.json').read_bytes(),before)
+            self.assertEqual(result['tariff_archive'],'unavailable');self.assertEqual(result['bkw'],'complete');self.assertEqual(result['bkw_api'],'success');self.assertEqual(opener.count,1);self.assertNotEqual((root/'bkw-cache.json').read_bytes(),before);self.assertEqual(worker.read_history(t,d,d,now+timedelta(days=1))['days'][0]['available'],96)
     def test_corrupt_tariff_archive_blocks_overwrite(self):
         with tempfile.TemporaryDirectory() as t,tempfile.TemporaryDirectory() as m,patch.object(archive.os.path,'ismount',return_value=True),patch.object(archive,'MIN_FREE',0),patch.object(worker,'USB_MOUNT',Path(m)),patch.object(archive,'ALLOWED_MOUNT',Path(m)):
             root=Path(t);dest=Path(m)/'surplus-pv-archives';dest.mkdir();now=datetime(2027,1,2,12,tzinfo=timezone.utc)
             cfg={'enabled':True,'bkw_enabled':True,'archive_enabled':True,'usb_mount':m,'usb_mount_verified':True,'usb_device_id':Path(m).stat().st_dev};(root/'worker.json').write_text(json.dumps(cfg))
             worker.once(t,now=now,opener=Opener(payload(date(2027,1,2))));before=(root/'bkw-cache.json').read_bytes();next(dest.iterdir()).write_bytes(b'corrupt')
             opener=Opener(payload(date(2027,1,3)));res=worker.once(t,now=now+timedelta(days=1),opener=opener)
-            self.assertEqual(res['tariff_archive'],'unavailable');self.assertEqual(res['bkw'],'unavailable');self.assertEqual(opener.count,0);self.assertEqual((root/'bkw-cache.json').read_bytes(),before)
+            self.assertEqual(res['tariff_archive'],'unavailable');self.assertEqual(res['bkw'],'complete');self.assertEqual(res['bkw_api'],'success');self.assertEqual(opener.count,1);self.assertNotEqual((root/'bkw-cache.json').read_bytes(),before);self.assertEqual(worker.read_history(t,date(2027,1,2),date(2027,1,2),now+timedelta(days=1))['days'][0]['available'],96)
+    def test_missing_or_damaged_history_blocks_fetch_and_reports_untested(self):
+        with tempfile.TemporaryDirectory() as t,tempfile.TemporaryDirectory() as m,patch.object(archive.os.path,'ismount',return_value=True),patch.object(archive,'MIN_FREE',0),patch.object(worker,'USB_MOUNT',Path(m)),patch.object(archive,'ALLOWED_MOUNT',Path(m)):
+            root=Path(t);(Path(m)/'surplus-pv-archives').mkdir();now=datetime(2027,1,2,12,tzinfo=timezone.utc);cfg={'enabled':True,'bkw_enabled':True,'archive_enabled':True,'usb_mount':m,'usb_mount_verified':True,'usb_device_id':Path(m).stat().st_dev};(root/'worker.json').write_text(json.dumps(cfg))
+            worker.once(t,now=now,opener=Opener(payload(date(2027,1,2))));before=(root/'bkw-cache.json').read_bytes()
+            next(root.glob('bkw-history-*.json')).write_text('{}');opener=Opener(payload(date(2027,1,3)))
+            with patch.object(archive.os.path,'ismount',return_value=False):res=worker.once(t,now=now+timedelta(days=1),opener=opener)
+            self.assertEqual(res['bkw_reason'],'usb_archive_blocked');self.assertEqual(res['bkw_api'],'not_tested');self.assertEqual(opener.count,0);self.assertEqual((root/'bkw-cache.json').read_bytes(),before)
     def test_last_archive_success_is_preserved(self):
         with tempfile.TemporaryDirectory() as t:
             worker.write_status(t,{'status':'enabled','bkw':'disabled','archive':{'found':1,'copied':1,'existing':0,'failed':0,'bounded':False}})
@@ -145,3 +152,10 @@ class WorkerTests(unittest.TestCase):
             result=worker.read_status(t);self.assertEqual(result['status'],'enabled');self.assertEqual(result['bkw'],'complete');self.assertEqual(result['archive'],'disabled');self.assertNotIn('secret',result)
 
 if __name__=='__main__':unittest.main()
+
+class BkwDiagnosticStatus(unittest.TestCase):
+    def test_sanitized_reason_and_cache_without_prices(self):
+        with tempfile.TemporaryDirectory() as t:
+            now=datetime.now(timezone.utc);d=worker.target_day(now);(Path(t)/'worker.json').write_text('{"enabled":true,"bkw_enabled":true}')
+            worker.write_cache(t,payload(d),now);worker.write_status(t,{'status':'enabled','bkw':'unavailable','bkw_reason':'dns_error','archive':'disabled','secret':'do-not-export'})
+            info=worker.read_status(t);self.assertEqual(info['bkw_reason'],'dns_error');self.assertEqual(info['bkw_cache']['available'],info['bkw_cache']['expected']);self.assertNotIn('slots',json.dumps(info));self.assertNotIn('do-not-export',json.dumps(info))
