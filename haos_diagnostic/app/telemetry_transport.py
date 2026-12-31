@@ -13,6 +13,7 @@ import urllib.request
 
 REPO = "celienbr/Surplus-PV-Telemetry"
 ORIGIN = "https://api.github.com/repos/" + REPO
+MAX_USB = 2 * 1024 * 1024
 MAX_CSV = 256 * 1024
 MAX_LATEST = 16 * 1024
 MAX_RESPONSE = 256 * 1024
@@ -160,13 +161,18 @@ class Publisher:
             raise PublishError("unexpected_github_metadata")
         return result
 
-    def publish(self, batch: Batch) -> str:
+    def publish(self, batch: Batch, *, usb_document=None) -> str:
         if not self._enabled:
             raise PublishError("publish_disabled")
         if not isinstance(batch, Batch):
             raise PublishError("invalid_batch")
+        usb_env=usb_raw=None
+        if usb_document is not None:
+            if not isinstance(usb_document,bytes) or len(usb_document)>MAX_USB:raise PublishError('invalid_batch_size')
+            from .simulation.usb_export import _unpack_verified
+            usb_env,usb_raw=_unpack_verified(usb_document)
         token = _read_token(self._token_path)
-        if token in batch.latest or token in batch.csv or _PAT.search(batch.latest) or _PAT.search(batch.csv):
+        if token in batch.latest or token in batch.csv or _PAT.search(batch.latest) or _PAT.search(batch.csv) or (usb_document is not None and (token in usb_document or token in usb_raw or _PAT.search(usb_document) or _PAT.search(usb_raw))):
             raise PublishError("credential_in_payload")
         repo = self._request(token, "GET", "")
         if (repo.get("full_name") != REPO or repo.get("private") is not True
@@ -197,6 +203,10 @@ class Publisher:
             _entry(path, batch.csv),
             _entry(path + ".sha256", _checksum(batch.csv, path.rsplit("/", 1)[1])),
         ]}
+        if usb_document is not None:
+            digest=hashlib.sha256(usb_document).hexdigest()
+            usb_path='usb-archive/'+usb_env['created_at'][:10]+'/'+digest+'.json'
+            tree_body['tree'].extend([_entry(usb_path,usb_document),_entry(usb_path+'.sha256',_checksum(usb_document,digest+'.json'))])
         if base_tree is not None:
             tree_body["base_tree"] = base_tree
         tree = _get_sha(self._request(token, "POST", "/git/trees", tree_body))

@@ -414,35 +414,52 @@ def archive_tariff(root,mount,expected_device):
     _write_tariff_state(root,{'schema':1,'semantic':semantic,'name':name})
     return 'copied'
 
+def cache_history_verified(root):
+    """Verify the exact current cache already exists as immutable local history."""
+    data,_,_= _cache_document(root)
+    semantic={'day':data['day'],'payload':data['payload']}
+    digest=hashlib.sha256(json.dumps(semantic,sort_keys=True,separators=(',',':'),allow_nan=False).encode()).hexdigest()
+    fd=_dir(root)
+    try: envelope=json.loads(_read(fd,'bkw-history-'+digest+'.json',MAX_CACHE))
+    finally: os.close(fd)
+    old=envelope['data']
+    if envelope!=json.loads(_encode(old)) or {'day':old['day'],'payload':old['payload']}!=semantic:raise WorkerError('historique cache invalide')
+    return True
+
 def once(root=ROOT, *, now=None, opener=None):
     config=load_config(root)
     if not config: return {'status':'disabled'}
-    now=now or datetime.now(timezone.utc);result={'status':'enabled','bkw':'disabled','archive':'disabled'}
+    now=now or datetime.now(timezone.utc);result={'status':'enabled','bkw':'disabled','bkw_api':'not_tested','archive':'disabled'}
     archive_ready=True
     if config.get('archive_enabled') is True and config.get('bkw_enabled') is True:
         try: result['tariff_archive']=archive_tariff(root,config['usb_mount'],config.get('usb_device_id'))
         except (OSError,ValueError,TypeError,KeyError):
             result['tariff_archive']='unavailable'
-            # Fail closed until the previous cache is safely archived.
+            # Continue only if the exact previous cache has immutable local history.
             try:
                 fd=_dir(root)
-                try: os.stat('bkw-cache.json',dir_fd=fd,follow_symlinks=False);archive_ready=False
+                try: os.stat('bkw-cache.json',dir_fd=fd,follow_symlinks=False)
                 finally: os.close(fd)
+                try: archive_ready=cache_history_verified(root)
+                except (OSError,ValueError,TypeError,KeyError): archive_ready=False
             except FileNotFoundError: pass
             except OSError: archive_ready=False
     if config.get('bkw_enabled') is True:
         try:
-            if not archive_ready: raise WorkerError('archive tarif indisponible')
+            if not archive_ready: raise bkw.BkwError('archive tarif indisponible','usb_archive_blocked')
             cached=read_cache(root,now)
             recent=(cached.get('status')=='complete' and now.astimezone(timezone.utc)-datetime.fromisoformat(cached['retrieved_at'])<FETCH_INTERVAL)
             if recent: result['bkw']='complete'
             else:
-                payload=bkw.fetch(enabled=True,opener=opener);valid=write_cache(root,payload,now)
+                payload=bkw.fetch(enabled=True,opener=opener);result['bkw_api']='success';valid=write_cache(root,payload,now)
                 result['bkw']='complete' if valid['complete'] else 'incomplete'
-            if config.get('archive_enabled') is True:
+            if config.get('archive_enabled') is True and result.get('tariff_archive')!='unavailable':
                 try: result['tariff_archive']=archive_tariff(root,config['usb_mount'],config.get('usb_device_id'))
                 except (OSError,ValueError,TypeError,KeyError): result['tariff_archive']='unavailable'
-        except (OSError,ValueError,TypeError,KeyError): result['bkw']='unavailable'
+        except bkw.BkwError as error:
+            result['bkw']='unavailable';result['bkw_reason']=error.code
+            if error.code!='usb_archive_blocked':result['bkw_api']='error'
+        except (OSError,ValueError,TypeError,KeyError): result['bkw']='unavailable';result['bkw_reason']='local_cache_error'
     if config.get('bkw_enabled') is True:
         try: result['bkw_history']=backfill(root,now,opener)
         except (OSError,ValueError,TypeError,KeyError): result['bkw_history']='unavailable'
@@ -490,6 +507,12 @@ def read_status(root=ROOT):
         updated=datetime.fromisoformat(data['updated_at']);now=datetime.now(timezone.utc)
         if updated.tzinfo is None or updated>now+timedelta(minutes=1): return {'status':'unavailable'}
         result={'status':'stale' if now-updated>timedelta(seconds=INTERVAL*2+60) else 'enabled','updated_at':updated.isoformat(),'bkw':data.get('bkw') if data.get('bkw') in ('disabled','complete','incomplete','unavailable') else 'unavailable'}
+        allowed_reason={'http_error','content_type','response_limit','invalid_data','tls_error','dns_error','timeout','network_error','usb_archive_blocked','local_cache_error'}
+        if data.get('bkw_reason') in allowed_reason: result['bkw_reason']=data['bkw_reason']
+        if data.get('bkw_api') in ('not_tested','success','error'):result['bkw_api']=data['bkw_api']
+        cached=read_cache(root,now)
+        if cached.get('status') in ('complete','incomplete','stale'):
+            result['bkw_cache']={k:cached[k] for k in ('day','published_at','retrieved_at','expected','available','missing','status')}
         if data.get('bkw_history') in ('pending','complete','incomplete','unavailable'): result['bkw_history']=data['bkw_history']
         h=data.get('bkw_history_usb')
         if isinstance(h,dict) and all(type(h.get(k)) is int and 0<=h[k]<=8 for k in ('copied','existing')) and type(h.get('bounded')) is bool: result['bkw_history_usb']=h

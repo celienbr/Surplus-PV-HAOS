@@ -56,3 +56,15 @@ class DayValidation(unittest.TestCase):
             if kind=='future':p['publication_timestamp']='2029-01-01T00:00:00Z'
             if kind=='badvalue':p['prices'][0]['feed_in'][0]['value']=float('nan')
             with self.subTest(kind=kind), self.assertRaises(bkw.BkwError):bkw.validate_day(p,d,at)
+
+class DiagnosticsTests(unittest.TestCase):
+    def test_sanitized_failures(self):
+        import socket, ssl
+        from urllib.error import URLError, HTTPError
+        class Broken:
+            def __init__(self,error): self.error=error
+            def open(self,*args,**kwargs): raise self.error
+        for failure,code in [(URLError(socket.gaierror('private detail')),'dns_error'),(URLError(ssl.SSLError('private detail')),'tls_error'),(URLError(TimeoutError('private detail')),'timeout'),(HTTPError('https://example.invalid/secret',503,'sensitive',{},None),'http_error'),(OSError('private detail'),'network_error')]:
+            with self.subTest(code=code):
+                with self.assertRaises(bkw.BkwError) as caught:bkw.fetch(enabled=True,opener=Broken(failure))
+                self.assertEqual(caught.exception.code,code);self.assertNotIn('private detail',str(caught.exception));self.assertNotIn('secret',str(caught.exception))

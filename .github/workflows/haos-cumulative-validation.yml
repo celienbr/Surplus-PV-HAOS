@@ -63,6 +63,7 @@ jobs:
           node tests/test_simulation_ui_138.cjs
           node tests/test_simulation_real_138.cjs
           node tests/test_simulation_real_ui_138.cjs
+          node tests/test_simulation_tariffs_138.cjs
           node .github/tests/check_mobile_138.js
 
   fat-image:

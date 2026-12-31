@@ -1,6 +1,8 @@
 """Explicit BKW retrieval primitive, disabled by default; no scheduler or storage."""
 import json
 import math
+import socket
+import ssl
 from datetime import datetime, date, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 from urllib.error import HTTPError, URLError
@@ -11,7 +13,8 @@ ENDPOINT = 'https://api.bkw.ch/api/dyntariffs/v1/tariffs?tariff_type=feed_in'
 MAX_RESPONSE = 512 * 1024
 
 class BkwError(ValueError):
-    pass
+    def __init__(self, message, code='invalid_data'):
+        super().__init__(message); self.code=code
 
 class _NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -33,18 +36,28 @@ def fetch(*, enabled=False, opener=None, day=None):
     try:
         with opener.open(request, timeout=5) as response:
             if response.status != 200:
-                raise BkwError('réponse HTTP inattendue')
+                raise BkwError('réponse HTTP inattendue','http_error')
             if response.headers.get_content_type() != 'application/json':
-                raise BkwError('type de réponse inattendu')
+                raise BkwError('type de réponse inattendu','content_type')
             body = response.read(MAX_RESPONSE + 1)
         if len(body) > MAX_RESPONSE:
-            raise BkwError('réponse trop volumineuse')
+            raise BkwError('réponse trop volumineuse','response_limit')
         result = json.loads(body, parse_constant=lambda _: (_ for _ in ()).throw(ValueError('non-finite')))
         if not isinstance(result, dict) or not isinstance(result.get('prices'), list):
-            raise BkwError('format BKW non reconnu')
+            raise BkwError('format BKW non reconnu','invalid_data')
         return result
-    except (OSError, HTTPError, URLError, ValueError, UnicodeError) as exc:
-        raise BkwError('récupération ou format BKW indisponible') from exc
+    except BkwError:
+        raise
+    except HTTPError as exc:
+        exc.close();raise BkwError('service HTTP indisponible','http_error') from None
+    except URLError as exc:
+        reason=exc.reason
+        code='tls_error' if isinstance(reason,ssl.SSLError) else 'dns_error' if isinstance(reason,socket.gaierror) else 'timeout' if isinstance(reason,(TimeoutError,socket.timeout)) else 'network_error'
+        raise BkwError('connexion BKW indisponible',code) from None
+    except (TimeoutError,socket.timeout): raise BkwError('délai BKW dépassé','timeout') from None
+    except ssl.SSLError: raise BkwError('certificat ou connexion TLS','tls_error') from None
+    except OSError: raise BkwError('connexion BKW indisponible','network_error') from None
+    except (ValueError,UnicodeError): raise BkwError('réponse BKW invalide','invalid_data') from None
 
 
 def validate_day(payload, local_day, retrieved_at):
