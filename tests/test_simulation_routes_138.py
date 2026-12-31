@@ -50,7 +50,7 @@ class SimulationRoutes(unittest.TestCase):
         thread.start()
         try:
             c = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
-            for path, content_type in [("/simulation.html", "text/html"), ("/simulation.css", "text/css"), ("/simulation-engine.js", "application/javascript"), ("/simulation-app.js", "application/javascript"), ("/simulation-import.js", "application/javascript")]:
+            for path, content_type in [("/simulation.html", "text/html"), ("/simulation.css", "text/css"), ("/simulation-engine.js", "application/javascript"), ("/simulation-app.js", "application/javascript"), ("/simulation-import.js", "application/javascript"), ("/simulation-tariffs.js", "application/javascript")]:
                 c.request("GET", path)
                 r = c.getresponse()
                 self.assertEqual(r.status, 200)

@@ -3453,7 +3453,7 @@ def handler_factory(diag: Diagnostic):
             elif path == "/theme.js":
                 body = THEME_JS.read_bytes()
                 content_type = "application/javascript; charset=utf-8"
-            elif path in ("/ui.js", "/dashboard.js", "/chart.js", "/output.js", "/power-gauge.js", "/heartbeat_status.js", "/home-boiler.js", "/home-summary.js", "/washer.js", "/curve-ui.js", "/cumul.js", "/simulation-engine.js", "/simulation-app.js", "/simulation-import.js", "/simulation-real.js"):
+            elif path in ("/ui.js", "/dashboard.js", "/chart.js", "/output.js", "/power-gauge.js", "/heartbeat_status.js", "/home-boiler.js", "/home-summary.js", "/washer.js", "/curve-ui.js", "/cumul.js", "/simulation-engine.js", "/simulation-app.js", "/simulation-import.js", "/simulation-real.js", "/simulation-tariffs.js"):
                 body = (MOBILE_INPUTS.parent / path[1:]).read_bytes()
                 content_type = "application/javascript; charset=utf-8"
             elif path == "/history.js":
