@@ -1,6 +1,6 @@
-# 1.1.21 — Qualification privée du tarif dynamique
+# 1.1.21 — Tarif dynamique et conseil météo
 
-Planification informative sur données locales et tarifs couverts. Le conseil météo reste en repli si la provenance ou la fraîcheur ne sont pas attestées. Confort et économies sont estimatifs. Qualification matérielle, navigateur et ARM64 à compléter avant diffusion.
+Planification informative sur données locales et tarifs couverts. Le conseil météo reste en repli si la provenance ou la fraîcheur ne sont pas attestées. Confort et économies sont estimatifs. Qualification CI synthétique ARM64, FAT jetable et navigateur mobile en clair et sombre. La simulation complète et les échéances sont testées synthétiquement. Le test physique, le retour arrière terrain et la qualification du conseil météo restent à réaliser.
 
 # 1.1.20 — Qualification de la télémétrie et des archives USB
 
