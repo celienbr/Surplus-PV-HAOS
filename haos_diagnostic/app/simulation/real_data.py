@@ -22,9 +22,10 @@ class ReplayError(ValueError): pass
 def local_date_for_slot(stamp,zone):
     return datetime.fromisoformat(stamp.replace('Z','+00:00')).astimezone(zone).date()
 
-def read(mount=worker.USB_MOUNT, root=worker.ROOT, *, day=None, offset=0, limit=DEFAULT_PAGE):
+def read(mount=worker.USB_MOUNT, root=worker.ROOT, *, day=None, offset=0, limit=DEFAULT_PAGE, combine=False):
     if day is not None and (not isinstance(day,date) or isinstance(day,datetime)): raise ReplayError('Jour invalide')
     if type(offset) is not int or not 0<=offset<=MAX_ARCHIVES or type(limit) is not int or not 1<=limit<=MAX_PAGE: raise ReplayError('Page invalide')
+    if type(combine) is not bool or (combine and (day is None or offset!=0)): raise ReplayError('Rejeu groupé invalide')
     zone=ZoneInfo('Europe/Zurich')
     day_start=datetime.combine(day,time.min,zone).timestamp() if day else None
     day_end=datetime.combine(day+timedelta(days=1),time.min,zone).timestamp() if day else None
@@ -40,7 +41,8 @@ def read(mount=worker.USB_MOUNT, root=worker.ROOT, *, day=None, offset=0, limit=
                     entries_found.append((info.st_mtime_ns,entry.name))
                     if len(entries_found)>MAX_ARCHIVES: raise ReplayError('Trop de noms pour une lecture sûre ; indexation nécessaire')
         entries_found.sort(reverse=True)
-        selected=entries_found[offset:offset+limit]
+        if combine and len(entries_found)>10240: raise ReplayError('Trop d’archives pour une lecture groupée sûre')
+        selected=entries_found if combine else entries_found[offset:offset+limit]
         names=[name for _,name in selected]
         page={'offset':offset,'limit':limit,'total':len(entries_found),'next_offset':offset+len(names) if offset+len(names)<len(entries_found) else None,'partial':offset>0 or offset+len(names)<len(entries_found),'day':day.isoformat() if day else None}
     finally: os.close(fd)
@@ -110,6 +112,17 @@ def read(mount=worker.USB_MOUNT, root=worker.ROOT, *, day=None, offset=0, limit=
                     pv_time=datetime.fromisoformat(obs[1]).timestamp()
                     if 0<=t-pv_time<=120: row.update(pv_ac_w=obs[0],pv_at=obs[1]);trace_count+=1
         combined.append((t,row))
+    # Estimated energy from the archived commanded power, never a physical meter.
+    # Only continuous, available 30-second intervals contribute to a quarter.
+    boiler_buckets={}
+    for (t,row),(end,_) in zip(combined,combined[1:]):
+        power=row.get('boiler_requested_w')
+        if not (0 < end-t <= 30 and row.get('available') is True and type(power) in (int,float) and math.isfinite(power) and 0<=power<=10000): continue
+        pos=t
+        while pos<end:
+            bucket=int(pos//900)*900; stop=min(end,bucket+900)
+            entry=boiler_buckets.setdefault(bucket,[0.,0.]); entry[0]+=stop-pos;entry[1]+=power*(stop-pos)/3600000
+            pos=stop
     out=io.StringIO(newline='');writer=csv.DictWriter(out,fieldnames=FIELDS,extrasaction='ignore',lineterminator='\n');writer.writeheader()
     for _,row in combined: writer.writerow({k:row.get(k) if row.get(k) is not None else '' for k in FIELDS})
     converted=telemetry_convert.convert(out.getvalue());reader=csv.DictReader(io.StringIO(converted));slots=[]
@@ -125,7 +138,7 @@ def read(mount=worker.USB_MOUNT, root=worker.ROOT, *, day=None, offset=0, limit=
                 if all(x is not None for x in series) and all(x[1:]==series[0][1:] for x in series) and all(b[0]>=a[0] for a,b in zip(series,series[1:])):
                     delta=series[-1][0]-series[0][0]
                     if 0<=delta<=25: vals[0]=delta;method='compteur';counter_quarters+=1
-        if not day or local_date_for_slot(row['start_utc'],zone)==day: slots.append({'start_utc':row['start_utc'],'pv_kwh':vals[0],'pv_method':method,'import_kwh':vals[1],'export_kwh':vals[2]})
+        if not day or local_date_for_slot(row['start_utc'],zone)==day: slots.append({'start_utc':row['start_utc'],'pv_kwh':vals[0],'pv_method':method,'import_kwh':vals[1],'export_kwh':vals[2], 'boiler_kwh': (lambda b: b[1] if b and abs(b[0]-900)<1e-6 else None)(boiler_buckets.get(int(datetime.fromisoformat(row['start_utc'].replace('Z','+00:00')).timestamp()))), 'boiler_method':'estimation_consigne'})
     if not slots: return {'status':'unavailable','reason':'Aucun quart dans cette page pour le jour demandé','page':page,'invalid_archives':invalid}
     local_first=datetime.fromtimestamp(datetime.fromisoformat(slots[0]['start_utc'].replace('Z','+00:00')).timestamp(),zone).date()
     local_last=datetime.fromtimestamp(datetime.fromisoformat(slots[-1]['start_utc'].replace('Z','+00:00')).timestamp(),zone).date()

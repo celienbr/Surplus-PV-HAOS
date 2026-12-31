@@ -32,6 +32,15 @@ class RealReplayTests(unittest.TestCase):
     usb=real_data.read(Path(m),Path(empty));self.assertEqual(usb['tariffs']['days'][0]['expected'],92);self.assertEqual(len(usb['tariffs']['slots']),92)
    row=json.loads(rows[1]['v']);row['grid_net_w']=200;conflict={'schema':1,'kind':'spv-native','source':'queue','table':'sample','rows':[{'t':rows[1]['t'],'v':json.dumps(row)}]};archive.write_archive(m,json.dumps(conflict).encode(),enabled=True)
    with self.assertRaises(real_data.ReplayError):real_data.read(Path(m),Path(t))
+ def test_combined_native_pages_preserve_quarter(self):
+  with tempfile.TemporaryDirectory() as m, tempfile.TemporaryDirectory() as t, patch.object(archive.os.path,'ismount',return_value=True),patch.object(archive,'_vfat_mount',return_value=True),patch.object(archive,'_validate_mountfd'),patch.object(archive,'_verify_identity'),patch.object(archive,'ALLOWED_MOUNT',Path(m)),patch.object(archive,'MIN_FREE',0):
+   (Path(m)/'surplus-pv-archives').mkdir();start=datetime(2026,4,1,tzinfo=timezone.utc);rows=[]
+   for i in range(91):
+    at=start+timedelta(seconds=i*10);stamp=at.isoformat().replace('+00:00','Z');row={'sample_at':stamp,'available':True,'grid_net_w':-500,'grid_age_s':0,'grid_coverage':'TWO_RECENT','pv_ac_w':1000,'pv_at':stamp,'boiler_requested_w':600};rows.append({'t':int(at.timestamp()),'v':json.dumps(row)})
+   for subset in (rows[:46],rows[45:]):archive.write_archive(m,json.dumps({'kind':'spv-native','source':'queue','table':'sample','rows':subset}).encode(),enabled=True)
+   if True:
+    full=real_data.read(Path(m),Path(t),day=date(2026,4,1),combine=True);self.assertFalse(full['page']['partial']);self.assertAlmostEqual(full['slots'][0]['pv_kwh'],.25);self.assertAlmostEqual(full['slots'][0]['boiler_kwh'],.15)
+    page=real_data.read(Path(m),Path(t),day=date(2026,4,1),limit=1);self.assertIsNone(page['slots'][0]['pv_kwh'])
  def test_routes_and_unavailable(self):
   class Handler(handler_factory(SimpleNamespace(weather_toggle_token='fake'))):
    def log_message(self,*a):pass

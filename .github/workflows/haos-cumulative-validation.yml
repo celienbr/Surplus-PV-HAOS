@@ -41,6 +41,7 @@ jobs:
           docker run --rm --network none -v "$PWD:/source:ro" -e PYTHONPATH=/source:/source/tests:/source/tests/current -e PYTHONDONTWRITEBYTECODE=1 --entrypoint python "spv-validation:$version" -m unittest discover -s /source/tests/current -v
           docker run --rm --network none -v "$PWD:/source:ro" -e PYTHONPATH=/source:/source/tests -e PYTHONDONTWRITEBYTECODE=1 --entrypoint python "spv-validation:$version" -m unittest discover -s /source/tests -p 'test_137*.py' -v
           docker run --rm --network none -v "$PWD:/source:ro" -e PYTHONPATH=/source -e PYTHONDONTWRITEBYTECODE=1 --entrypoint python "spv-validation:$version" -m unittest discover -s /source/tests -p 'test_simulation*_138.py' -v
+          docker run --rm --network none -v "$PWD:/source:ro" -e PYTHONPATH=/source -e PYTHONDONTWRITEBYTECODE=1 --entrypoint python "spv-validation:$version" -m unittest discover -s /source/tests -p 'test_weather*_139.py' -v
   mobile:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -64,6 +65,12 @@ jobs:
           node tests/test_simulation_real_138.cjs
           node tests/test_simulation_real_ui_138.cjs
           node tests/test_simulation_tariffs_138.cjs
+          node tests/test_tariff_plan_138.cjs
+          node tests/test_tariff_plan_input_138.cjs
+          node tests/test_tariff_horizon_138.cjs
+          node tests/test_tariff_comfort_138.cjs
+          node tests/test_tariff_plan_ui_e2e.cjs
+          node tests/test_weather_preview_ui_139.cjs
           node .github/tests/check_mobile_138.js
 
   fat-image:

@@ -1,3 +1,7 @@
+# 1.1.21 — Qualification privée du tarif dynamique
+
+Planification informative sur données locales et tarifs couverts. Le conseil météo reste en repli si la provenance ou la fraîcheur ne sont pas attestées. Confort et économies sont estimatifs. Qualification matérielle, navigateur et ARM64 à compléter avant diffusion.
+
 # 1.1.20 — Qualification de la télémétrie et des archives USB
 
 - Dans Simulation, les tarifs locaux de reprise BKW sont présentés par quart et par heure avec le profil d’achat explicitement choisi ; les lacunes et jours suisses de 23 ou 25 heures restent visibles. Le prix de reprise ne comprend pas les GO ni le minimum légal et le contrat n’est pas présumé. Plein Soleil dynamique n’est pas disponible.
