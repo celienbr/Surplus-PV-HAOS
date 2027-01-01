@@ -244,16 +244,24 @@ class BoilerEnergy:
         if rows or event_row:
             with self.pending_lock:
                 self.pending.append((rows, event_row))
-                # Only intervals already counted by the DAC ledger, with the
-                # same separately proven origin and ACK at both ends.
-                if (previous is not None and reading.source == 'estimated'
-                        and reading.origin_key is not None
-                        and previous.origin_key == reading.origin_key
-                        and previous.ack == reading.ack):
+                # Tag only pieces already admitted by segments().  At a write
+                # boundary the old and new ACK each prove their own side; the
+                # I2C write itself and any intermediate writes remain uncovered.
+                if previous is not None and reading.source == 'estimated':
                     for left, right, _, _ in pieces:
-                        if left < right:
-                            self.origin_pending.append((left.isoformat(), right.isoformat(),
-                                                        reading.origin_key[0], stamp))
+                        origin = None
+                        if reading.writes == previous.writes:
+                            if previous.ack == reading.ack and previous.origin_key == reading.origin_key:
+                                origin = reading.origin_key
+                        elif reading.writes > previous.writes:
+                            start = reading.at - timedelta(seconds=(reading.tick-reading.started)/1e9)
+                            ack = reading.at - timedelta(seconds=(reading.tick-reading.ack)/1e9)
+                            if reading.writes == previous.writes+1 and right <= start:
+                                origin = previous.origin_key
+                            elif left >= ack:
+                                origin = reading.origin_key
+                        if origin is not None and left < right:
+                            self.origin_pending.append((left.isoformat(), right.isoformat(), origin[0], stamp))
             self.last_event, self.last_event_date = event, day
 
         if self.flush_due is None or observed >= self.flush_due:
