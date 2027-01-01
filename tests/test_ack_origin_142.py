@@ -51,6 +51,19 @@ class AckOriginTest(unittest.TestCase):
     self.assertEqual(first['imported'],2);self.assertEqual(second['imported'],0)
     from decimal import Decimal
     value=ledger.summary('2027-01-01')['totals'][('all','boiler')]['kwh'];self.assertEqual(value,Decimal('0.001166666666666666666666666667'))
+ def test_unqualified_energy_is_not_invented_as_grid(self):
+  from haos_diagnostic.app.estimated_display import estimated_distribution
+  total={'kwh':2.,'seconds':3600,'through':'2027-01-01T10:00:00+00:00'}
+  result=estimated_distribution(total,None);self.assertEqual(result['boiler_kwh'],0);self.assertEqual(result['grid_kwh'],0);self.assertEqual(result['unknown_kwh'],2);self.assertEqual(result['grid_fallback_kwh'],0)
+  share={'subset_of_boiler_total':True,'seconds':1800,'boiler_kwh':.4,'grid_kwh':.6,'unknown_kwh':0.,'total_kwh':1.}
+  result=estimated_distribution(total,share);self.assertAlmostEqual(result['boiler_kwh'],.4);self.assertAlmostEqual(result['grid_kwh'],.6);self.assertAlmostEqual(result['unknown_kwh'],1.)
+ def test_unknown_origin_survives_allowlisted_telemetry(self):
+  from haos_diagnostic.app.telemetry_export import comfort_energy,comfort_diagnostic
+  at=datetime(2027,1,1,10,tzinfo=timezone.utc);cutoff=at.isoformat()
+  estimate={'estimated_origin':True,'subset_of_boiler_total':True,'boiler_kwh':.4,'grid_kwh':.6,'unknown_kwh':1.,'total_kwh':2.,'grid_fallback_kwh':0.,'surplus_convention_kwh':0.,'grid_reclassified_kwh':0.,'unattributed_before_estimation_kwh':1.}
+  payload={'local_day':'2027-01-01','calculation_cutoff':cutoff,'boiler_total':{'kwh':2},'estimated_boiler_attribution':estimate}
+  energy=comfort_energy(payload,at.timestamp());self.assertEqual(energy['estimated_origin']['unknown_kwh'],1.)
+  out=comfort_diagnostic(energy);self.assertEqual(out['estimated_origin']['unknown_kwh'],1.);self.assertEqual(out['estimated_origin']['grid_kwh'],.6)
  def test_solar_command_display_without_grid_measurements(self):
   from haos_diagnostic.app.command_origin import StreamingDisplayWitness
   from haos_diagnostic.app.estimated_display import estimated_distribution
