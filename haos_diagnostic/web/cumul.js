@@ -13,7 +13,7 @@ function cost(p){
 if(typeof module!=='undefined')module.exports={kwh,money,cost,numeric};
 if(!root)return;
 const doc=root.document,el=id=>doc.getElementById(id),set=(id,v)=>{if(el(id))el(id).textContent=v;};
-let loading=false,dirty=false;
+let loading=false,dirty=false,pvEdit=0;
 function render(data){
  const p=data?.periods;
  set('cumul-total',kwh(p?.all?.kwh));set('cumul-savings',cost(p?.all));
@@ -52,14 +52,19 @@ async function refreshPV(){
  try{const response=await fetch('./api/pv-gains',{cache:'no-store'});if(!response.ok)throw Error();const data=await response.json();
   const periods=Array.isArray(data.quarterly_rates)?data.quarterly_rates:[];
   const rateList=a=>a.join(', ')+' CHF/kWh';
-  set('pv-quarterly-detail',periods.length?periods.map(p=>{const parts=[];if(p.provisional_rates?.length)parts.push('provisoire '+rateList(p.provisional_rates));if(p.provisional_unpriced)parts.push('provisoire non renseigné');if(p.final_rates?.length)parts.push('définitif '+rateList(p.final_rates));return p.year+' T'+p.quarter+' · '+parts.join(' · ');}).join(' | '):'Aucun tarif trimestriel enregistré.');
-  if(data.configuration){const c=data.configuration;set('pv-gain-config-status','Tarifs actifs depuis '+new Date(c.at_us/1000).toLocaleString('fr-CH',{timeZone:'Europe/Zurich'})+' · achat '+(c.buy??'—')+' · vente '+(c.sell??'—')+' · GO '+(c.go_eligible?(c.go_rate??'non renseigné'):'non éligible'));}if(data.status==='unavailable'){set('pv-gain-total','—');set('pv-gain-period','Données indisponibles');set('pv-gain-breakdown','');set('pv-gain-self','—');set('pv-gain-export','—');if(el('pv-gain-self-bar'))el('pv-gain-self-bar').style.width='0%';if(el('pv-gain-export-bar'))el('pv-gain-export-bar').style.width='0%';set('pv-gain-status',data.reason||'');return;}
+  set('pv-quarterly-detail',periods.length?periods.map(p=>{const parts=[];if(p.provisional_rates?.length)parts.push('provisoire '+rateList(p.provisional_rates));if(p.provisional_unpriced)parts.push('provisoire non renseigné');if(p.final_rates?.length)parts.push('définitif '+rateList(p.final_rates));return p.year+' T'+p.quarter+' · '+parts.join(' · ');}).join(' | '):((data.scheduled_configuration||data.active_configuration||data.configuration)?.quarterly_confirmed?'Contrat trimestriel confirmé · aucun quart valorisé pour l’instant.':'Aucun tarif trimestriel enregistré.'));
+  const current=data.active_configuration, pending=data.scheduled_configuration;
+  const config=pending||current||data.configuration;
+  const description=(label,c)=>label+' '+new Date(c.at_us/1000).toLocaleString('fr-CH',{timeZone:'Europe/Zurich'})+' · achat '+(c.buy??'—')+' · vente '+(c.sell??'—')+' · GO '+(c.go_eligible?(c.go_rate??'non renseigné'):'non éligible');
+  set('pv-gain-config-status',[current?description('Actif depuis',current):'Aucun tarif actif',pending?description('Programmé dès',pending):''].filter(Boolean).join(' · '));
+  if(config&&!pvEdit){for(const [id,key] of [['pv-buy','buy'],['pv-sell','sell'],['pv-go','go_rate']])if(el(id))el(id).value=config[key]??'';if(el('pv-quarterly'))el('pv-quarterly').checked=!!config.quarterly_confirmed;if(el('pv-go-eligible'))el('pv-go-eligible').checked=!!config.go_eligible;}
+  if(data.status==='unavailable'){set('pv-gain-total','—');set('pv-gain-period','Données indisponibles');set('pv-gain-breakdown','');set('pv-gain-self','—');set('pv-gain-export','—');if(el('pv-gain-self-bar'))el('pv-gain-self-bar').style.width='0%';if(el('pv-gain-export-bar'))el('pv-gain-export-bar').style.width='0%';set('pv-gain-status',data.reason||'');return;}
   const signed=v=>typeof v==='string'&&Number.isFinite(Number(v))?Number(v).toLocaleString('fr-CH',{minimumFractionDigits:2,maximumFractionDigits:2})+' CHF':'—';
   set('pv-gain-total',signed(data.total_chf)+(data.status==='partial'?' (partiel)':''));
-  set('pv-gain-period',kwh(data.pv_kwh)+' produits · '+new Date(data.start_us/1000).toLocaleDateString('fr-CH',{timeZone:'Europe/Zurich'})+' – '+new Date(data.end_us/1000).toLocaleDateString('fr-CH',{timeZone:'Europe/Zurich'}));
+  set('pv-gain-period',kwh(data.pv_kwh)+' produits · '+new Date(data.start_us/1000).toLocaleString('fr-CH',{timeZone:'Europe/Zurich',dateStyle:'short',timeStyle:'short'})+' – '+new Date(data.end_us/1000).toLocaleString('fr-CH',{timeZone:'Europe/Zurich',dateStyle:'short',timeStyle:'short'}));
   set('pv-gain-self',kwh(data.self_kwh)+' · '+signed(data.self_chf));set('pv-gain-export',kwh(data.export_kwh)+' · '+signed(String(Number(data.sale_chf)+Number(data.go_chf))));
   set('pv-gain-breakdown','Reprise '+signed(data.sale_chf)+' · GO '+signed(data.go_chf));const pv=numeric(data.pv_kwh),own=numeric(data.self_kwh),sold=numeric(data.export_kwh);if(el('pv-gain-self-bar'))el('pv-gain-self-bar').style.width=(pv>0&&own!==null?Math.min(100,100*own/pv):0)+'%';if(el('pv-gain-export-bar'))el('pv-gain-export-bar').style.width=(pv>0&&sold!==null?Math.min(100,100*sold/pv):0)+'%';
-  set('pv-gain-status',(data.status==='partial'?'Couverture ou tarifs incomplets · valeur partielle':'Estimation sur les intervalles couverts')+' · collecte '+(data.collector||'indisponible')+' · OFEN '+(data.ofen||'indisponible')+(data.provisional_intervals?' · vente provisoire':'')+(data.quarter_final_rates?.length?' · vente définitive':''));
+  set('pv-gain-status',(data.status==='partial'?'Couverture ou tarifs incomplets · valeur partielle':'Estimation sur les intervalles couverts')+(data.methods?.length?' · '+data.methods.join(' / '):'')+' · collecte '+(data.collector||'indisponible')+' · OFEN '+(data.ofen||'indisponible')+(data.provisional_intervals?' · vente provisoire':'')+(data.quarter_final_rates?.length?' · vente définitive':''));
  }catch(_){set('pv-gain-total','—');set('pv-gain-status','Données indisponibles');}
 }
 async function refresh(){
@@ -70,7 +75,9 @@ async function refresh(){
  catch(_){set('cumul-status','Actualisation indisponible');}
  finally{loading=false;}
 }
-el('pv-gain-form')?.addEventListener('submit',async e=>{e.preventDefault();const nullable=id=>el(id).value===''?null:el(id).value;try{const status=await fetch('./api/status',{cache:'no-store'});if(!status.ok)throw Error();const token=(await status.json()).weather_toggle_token;const eligible=el('pv-go-eligible').checked;const r=await fetch('./api/pv-gains',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,command:{buy:nullable('pv-buy'),sell:nullable('pv-sell'),go_eligible:eligible,go_rate:eligible?nullable('pv-go'):null,quarterly_confirmed:el('pv-quarterly').checked}})});if(!r.ok)throw Error();set('pv-gain-config-status','Enregistré pour les prochains quarts.');await refreshPV();}catch(_){set('pv-gain-config-status','Enregistrement impossible.');}});
+el('pv-gain-form')?.addEventListener('input',()=>{pvEdit++;});
+el('pv-gain-form')?.addEventListener('change',()=>{pvEdit++;});
+el('pv-gain-form')?.addEventListener('submit',async e=>{e.preventDefault();const submittedEdit=pvEdit;const nullable=id=>el(id).value===''?null:el(id).value;try{const status=await fetch('./api/status',{cache:'no-store'});if(!status.ok)throw Error();const token=(await status.json()).weather_toggle_token;const eligible=el('pv-go-eligible').checked;const r=await fetch('./api/pv-gains',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,command:{buy:nullable('pv-buy'),sell:nullable('pv-sell'),go_eligible:eligible,go_rate:eligible?nullable('pv-go'):null,quarterly_confirmed:el('pv-quarterly').checked}})});if(!r.ok)throw Error();if(pvEdit===submittedEdit)pvEdit=0;set('pv-gain-config-status','Enregistré pour les prochains quarts.');await refreshPV();}catch(_){set('pv-gain-config-status','Enregistrement impossible.');}});
 el('cumul-tariff')?.addEventListener('input',()=>{dirty=true;});
 el('cumul-tariff-form')?.addEventListener('submit',async event=>{
  event.preventDefault();
