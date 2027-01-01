@@ -25,6 +25,12 @@ class AckOriginTest(unittest.TestCase):
    self.assertEqual([x[2] for x in e.origin_pending],['COMFORT','SURPLUS'])
    # Mode transition is a boundary; rejected or expired evidence cannot bridge it.
    bad=Reading(t+timedelta(seconds=20),'ACK_EXPIRED');e.observe(bad,bad.at,'UNCONFIGURED');self.assertEqual(len(e.origin_pending),2)
+ def test_manual_origin_stays_distinct_with_stable_ack(self):
+  with tempfile.TemporaryDirectory() as d:
+   e=BoilerEnergy(SimpleNamespace(path=Path(d)/'history.db'));t=datetime(2027,1,1,tzinfo=timezone.utc)
+   a=Reading(t,'DAC_CONFIRMED','estimated',800,('MANUEL_REEL',1,'curve'),10_000_000_000,1,8_000_000_000,9_000_000_000,60,('MANUAL',9,1))
+   b=Reading(t+timedelta(seconds=4),'DAC_CONFIRMED','estimated',800,('MANUEL_REEL',1,'curve'),14_000_000_000,1,8_000_000_000,9_000_000_000,60,('MANUAL',9,1))
+   e.observe(a,a.at,'UNCONFIGURED');e.observe(b,b.at,'UNCONFIGURED');self.assertEqual([x[2] for x in e.origin_pending],['MANUAL'])
  def test_missing_origin_never_invented_and_intermediate_writes_unknown(self):
   with tempfile.TemporaryDirectory() as d:
    e=BoilerEnergy(SimpleNamespace(path=Path(d)/'history.db'));t=datetime(2027,1,1,tzinfo=timezone.utc)
