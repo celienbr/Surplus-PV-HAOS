@@ -1,3 +1,9 @@
+# 1.1.22 — Gains photovoltaïques
+
+- Nouvelle vue Gains PV : valorisation des quarts qualifiés à partir de la configuration choisie, GO distinctes et reprise trimestrielle provisoire ou définitive selon éligibilité confirmée.
+- Registre séparé du compteur de surplus existant ; tarif définitif OFEN appliqué sans modifier les kWh. Données absentes et couverture partielle restent signalées.
+- Qualification sur données synthétiques ; la disponibilité des archives USB et la couverture réelle restent à vérifier sur l’installation. La valeur calculée n’est pas une facture.
+
 # 1.1.21 — Tarif dynamique et conseil météo
 
 Planification informative sur données locales et tarifs couverts. Le conseil météo reste en repli si la provenance ou la fraîcheur ne sont pas attestées. Confort et économies sont estimatifs. Qualification CI synthétique ARM64, FAT jetable et navigateur mobile en clair et sombre. La simulation complète et les échéances sont testées synthétiquement. Le test physique, le retour arrière terrain et la qualification du conseil météo restent à réaliser.
