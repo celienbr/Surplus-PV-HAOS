@@ -316,11 +316,13 @@ def comfort_energy(payload, t):
     keys = ('boiler_kwh','grid_kwh','total_kwh','grid_fallback_kwh',
             'surplus_convention_kwh','grid_reclassified_kwh','unattributed_before_estimation_kwh')
     values = {key:exact_num(estimate.get(key),0,5000) for key in keys}
+    unknown=exact_num(estimate.get('unknown_kwh'),0,5000)
+    if unknown is not None and unknown>0:values['unknown_kwh']=unknown
     if (estimate.get('estimated_origin') is True and estimate.get('subset_of_boiler_total') is True
-            and estimate.get('unknown_kwh') == 0 and type(estimate.get('unknown_kwh')) in (int,float)
+            and unknown is not None
             and (valid or live_cutoff is not None) and all(value is not None for value in values.values())
             and total_kwh is not None and abs(values['total_kwh']-total_kwh)<=.0011
-            and abs(values['boiler_kwh']+values['grid_kwh']-values['total_kwh'])<=1e-6
+            and abs(values['boiler_kwh']+values['grid_kwh']+unknown-values['total_kwh'])<=1e-6
             and values['grid_fallback_kwh']<=values['grid_kwh']+1e-6
             and values['surplus_convention_kwh']<=values['boiler_kwh']+1e-6
             and values['grid_reclassified_kwh']<=values['surplus_convention_kwh']+1e-6
@@ -620,6 +622,7 @@ def comfort_diagnostic(energy):
     estimated = obj(value.get('estimated_origin'))
     fields = ('boiler_kwh','grid_kwh','total_kwh','grid_fallback_kwh',
               'surplus_convention_kwh','grid_reclassified_kwh','unattributed_before_estimation_kwh')
+    if 'unknown_kwh' in estimated:fields=(*fields,'unknown_kwh')
     ident = obj(estimated.get('identity'))
     numbers = {key:num(estimated.get(key),0,5000) for key in fields}
     if not (set(estimated)==set(fields)|{'identity'} and set(ident)=={'day','status','cutoff','known_by'}
@@ -629,7 +632,7 @@ def comfort_diagnostic(energy):
             and (state!='FROZEN' or (captured is not None and ident['cutoff']==stamp(captured.timestamp())))
             and all(v is not None for v in numbers.values()) and total is not None
             and abs(numbers['total_kwh']-total)<=.0011
-            and abs(numbers['boiler_kwh']+numbers['grid_kwh']-numbers['total_kwh'])<=.0011
+            and abs(numbers['boiler_kwh']+numbers['grid_kwh']+numbers.get('unknown_kwh',0)-numbers['total_kwh'])<=.0011
             and numbers['grid_fallback_kwh']<=numbers['grid_kwh']+.0011
             and numbers['surplus_convention_kwh']<=numbers['boiler_kwh']+.0011
             and numbers['grid_reclassified_kwh']<=numbers['surplus_convention_kwh']+.0011
