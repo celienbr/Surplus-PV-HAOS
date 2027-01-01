@@ -9,8 +9,8 @@ from .pv_value_140 import PVValue,collect_dated_replay
 from .simulation.real_data import read
 
 class Runtime:
- def __init__(self,path,stop,topology,reader=read,reference=None):
-  self.path=Path(path);self.stop=stop;self.topology=topology;self.reader=reader;self.lock=Lock();self.status='unconfigured';self.reference=reference;self.ofen_status='not_checked'
+ def __init__(self,path,stop,topology,reader=read,reference=None,daily_reader=None):
+  self.path=Path(path);self.stop=stop;self.topology=topology;self.reader=reader;self.lock=Lock();self.status='unconfigured';self.reference=reference;self.daily_reader=daily_reader;self.ofen_status='not_checked'
  def configure(self,command):
   if not isinstance(command,dict) or set(command) not in ({'buy','sell','go_eligible','go_rate'},{'buy','sell','go_eligible','go_rate','quarterly_confirmed'}):raise ValueError('Paramètres invalides')
   now=datetime.now(timezone.utc);now=now.replace(second=0,microsecond=0)+timedelta(minutes=(-now.minute)%15)
@@ -28,6 +28,21 @@ class Runtime:
     incomplete=False;readable=False
     for ago in (1,0):
      day=now.astimezone(ZoneInfo('Europe/Zurich')).date()-timedelta(days=ago)
+     if self.daily_reader is not None:
+      from datetime import time
+      z=ZoneInfo('Europe/Zurich');start=datetime.combine(day,time.min,tzinfo=z).astimezone(timezone.utc);end=datetime.combine(day+timedelta(days=1),time.min,tzinfo=z).astimezone(timezone.utc)
+      us=lambda t:int(t.timestamp()*1000000)
+      existing=db.execute('SELECT i.start_us FROM pv140_intervals i LEFT JOIN pv140_daily d ON d.start_us=i.start_us WHERE i.start_us<? AND i.end_us>? AND d.start_us IS NULL LIMIT 1',(us(end),us(start))).fetchone()
+      if existing is None:
+       raw=db.execute('SELECT r.at_us,r.buy,r.sell,r.go_eligible,r.go_rate,COALESCE(c.quarterly,0) FROM pv140_rates r LEFT JOIN pv140_contract c ON c.at_us=r.at_us WHERE r.at_us<? AND (r.at_us>=? OR r.at_us=(SELECT max(at_us) FROM pv140_rates WHERE at_us<?)) ORDER BY r.at_us',(us(end),us(start),us(start))).fetchall()
+       rates=[dict(at=datetime.fromtimestamp(a/1000000,timezone.utc),buy=b,sell=s,go_eligible=bool(g),go_rate=gr,quarterly=bool(q)) for a,b,s,g,gr,q in raw]
+       try:daily=self.daily_reader(day,now,rates)
+       except (OSError,ValueError,TypeError,sqlite3.Error):daily={'periods':[],'incomplete':True}
+       for period in daily.get('periods',[]):ledger.record_period(**period)
+       if daily.get('periods'):
+        readable=True;incomplete=incomplete or daily.get('incomplete',True);continue
+       if db.execute('SELECT 1 FROM pv140_daily d JOIN pv140_intervals i ON i.start_us=d.start_us WHERE i.start_us<? AND i.end_us>? LIMIT 1',(us(end),us(start))).fetchone():
+        readable=True;incomplete=True;continue
      try:data=self.reader(day=day,combine=True)
      except (OSError,ValueError,TypeError):incomplete=True;continue
      if data.get('status')!='ok' or data.get('page',{}).get('partial'):
