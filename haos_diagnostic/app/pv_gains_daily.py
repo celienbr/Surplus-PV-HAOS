@@ -32,6 +32,7 @@ def read_daily(path,day,now,options,rates):
         solar.insert(0,(start,0.))
     groups=[];incomplete=not rates or rates[0]['at']>start
     for index,rate in enumerate(rates):
+        if rate.get('skip'):continue
         a=max(start,rate['at']);b=min(cutoff,rates[index+1]['at'] if index+1<len(rates) else cutoff)
         if a>=b:continue
         # If the tariff boundary is not evidenced, start at the first later
@@ -63,7 +64,7 @@ def read_daily(path,day,now,options,rates):
 def frozen_daily(path,day,now,options,rates):
     """Fallback only for a frozen same-period index balance under one tariff."""
     empty={'periods':[],'incomplete':True}
-    if not enabled(options) or not rates:return empty
+    if not enabled(options) or not rates or any(r.get('skip') for r in rates):return empty
     start=datetime.combine(day,time.min,tzinfo=ZONE).astimezone(UTC)
     end=datetime.combine(day+timedelta(days=1),time.min,tzinfo=ZONE).astimezone(UTC)
     try:
