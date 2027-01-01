@@ -43,6 +43,7 @@ jobs:
           docker run --rm --network none -v "$PWD:/source:ro" -e PYTHONPATH=/source -e PYTHONDONTWRITEBYTECODE=1 --entrypoint python "spv-validation:$version" -m unittest discover -s /source/tests -p 'test_simulation*_138.py' -v
           docker run --rm --network none -v "$PWD:/source:ro" -e PYTHONPATH=/source -e PYTHONDONTWRITEBYTECODE=1 --entrypoint python "spv-validation:$version" -m unittest discover -s /source/tests -p 'test_weather*_139.py' -v
           docker run --rm --network none -v "$PWD:/source:ro" -e PYTHONPATH=/source -e PYTHONDONTWRITEBYTECODE=1 --entrypoint python "spv-validation:$version" -m unittest discover -s /source/tests -p 'test_*140.py' -v
+          docker run --rm --network none -v "$PWD:/source:ro" -e PYTHONPATH=/source:/source/tests -e PYTHONDONTWRITEBYTECODE=1 --entrypoint python "spv-validation:$version" -m unittest tests.test_ack_origin_142 tests.test_grid_indices_bars -v
   mobile:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -53,7 +54,7 @@ jobs:
       - name: Render daily balance and cumulative counter
         env:
           NODE_PATH: ${{ runner.temp }}/spv-mobile/node_modules
-          PYTHONPATH: ${{ github.workspace }}
+          PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/tests
         run: |
           node .github/tests/spv_mobile_115.js
           node .github/tests/cumul135/check_mobile.js
@@ -75,6 +76,9 @@ jobs:
           node .github/tests/check_mobile_138.js
           node tests/test_pv_gains_ui_140.cjs
           node .github/tests/check_mobile_140.js
+          node tests/test_pv_gains_config_140.cjs
+          node .github/tests/check_pv_gains_config_140.js
+          node .github/tests/check_pv_gains_daily_140.js
 
   fat-image:
     runs-on: ubuntu-24.04
