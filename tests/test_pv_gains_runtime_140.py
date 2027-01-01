@@ -46,4 +46,16 @@ class RuntimeTest(unittest.TestCase):
    rt=Runtime(dbpath,Event(),lambda:True,lambda **kw:real_data.read(Path(m),Path(data),**kw));rt.collect_once(t+timedelta(minutes=16));result=read_existing(dbpath)
    self.assertEqual(rt.status,'partial');self.assertEqual(result['pv_kwh'],'0.25');self.assertEqual(result['export_kwh'],'0.125');self.assertEqual(before,(Path(m)/'surplus-pv-archives'/name).read_bytes())
    rt.collect_once(t+timedelta(minutes=16));self.assertEqual(result,read_existing(dbpath))
+ def test_rollback_keeps_existing_135_ledger(self):
+  from haos_diagnostic.app.surplus_cumul.cumulative import Ledger
+  with tempfile.TemporaryDirectory() as d:
+   t=datetime(2026,4,1,12,tzinfo=timezone.utc);old=Path(d)/'surplus_pv_cumul.sqlite3';new=Path(d)/'surplus_pv_gain_total.sqlite3'
+   with sqlite3.connect(old,isolation_level=None) as db:
+    ledger=Ledger(db,t);ledger.set_rate('.2',t);ledger.observe('boiler',t,t+timedelta(seconds=10),3600,3600,origin='SURPLUS',ack_confirmed=True);expected=ledger.summary('2026-04-01')['totals']
+   before=old.read_bytes()
+   with sqlite3.connect(new) as db:
+    v=PVValue(db);v.set_rates(t,buy='.24',sell='.06',go_eligible=False,go_rate=None);v.record(t,t+timedelta(minutes=15),1,.5,.5,.24,.06);v.record_go(t,False,None)
+   self.assertEqual(old.read_bytes(),before)
+   with sqlite3.connect(old,isolation_level=None) as db:
+    restored=Ledger(db,t+timedelta(days=1));self.assertEqual(restored.summary('2026-04-01')['totals'],expected)
 if __name__=='__main__':unittest.main()
