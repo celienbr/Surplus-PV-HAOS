@@ -120,6 +120,20 @@ CUMUL_STATUS = frozenset(("initializing", "available", "unavailable", "stale", "
 CUMUL_CONSUMERS = frozenset(("boiler",))
 
 
+def pv_gains_140(payload):
+    """Allowlisted aggregates only, never raw price series or configuration."""
+    body=obj(payload)
+    if body.get('status') not in ('complete','partial','unavailable'):return None
+    result={'status':body['status'],'provenance':'estimated'}
+    for field in ('pv_kwh','self_kwh','export_kwh','unpriced_kwh','go_unknown_kwh','self_chf','sale_chf','go_chf','total_chf'):
+        raw=body.get(field)
+        try:
+            val=float(raw) if type(raw) is str and len(raw)<=48 else None
+            if val is None or not math.isfinite(val) or abs(val)>1e12 or (field.endswith('_kwh') and val<0):val=None
+        except (ValueError,OverflowError):val=None
+        result[field]=val
+    return result
+
 def cumulative_135(payload):
     """Explicitly allowlisted aggregate; never return raw API fields."""
     body = obj(payload)
@@ -407,7 +421,7 @@ class Source:
             path = "/api/comfort-energy/archive?day=" + day
         else:
             path = {"status": "/api/telemetry", "comfort": "/api/comfort-energy",
-                    "energy": "/api/energy?period=day", "cumulative": "/api/cumulative"}[kind]
+                    "energy": "/api/energy?period=day", "cumulative": "/api/cumulative", "pv_gains": "/api/pv-gains"}[kind]
         conn = http.client.HTTPConnection("127.0.0.1", 8099, timeout=10.0 if kind == "comfort" else 1.5)
         try:
             conn.request("GET", path, headers={"Accept": "application/json", "Connection": "close"})
@@ -451,6 +465,10 @@ def latest_blob(sample, energy, t, lost, exceptional, diagnostics=None):
     # exceed the transport's existing 16 KiB limit.
     if len(encoded) > 16 * 1024 and isinstance(diagnostics, dict) and 'bkw_collection' in diagnostics:
         body['diagnostics'] = {k: v for k, v in diagnostics.items() if k != 'bkw_collection'}
+        diagnostics = body['diagnostics']
+        encoded = json.dumps(body, allow_nan=False, separators=(',', ':'), sort_keys=True).encode()
+    if len(encoded) > 16 * 1024 and isinstance(diagnostics, dict) and 'pv_gains_140' in diagnostics:
+        body['diagnostics'] = {k: v for k, v in diagnostics.items() if k != 'pv_gains_140'}
         diagnostics = body['diagnostics']
         encoded = json.dumps(body, allow_nan=False, separators=(',', ':'), sort_keys=True).encode()
     if len(encoded) > 16 * 1024 and isinstance(diagnostics, dict) and 'cumulative_135' in diagnostics:
@@ -909,6 +927,9 @@ def main(option_file=Path("/data/options.json"), data=Path("/data/surplus_pv_tel
                 except (OSError,ValueError,TypeError,KeyError):
                     diagnostic['bkw_collection'] = {'status':'unavailable'}
                 diagnostic['comfort'] = comfort_diagnostic(energy)
+                if extra and row['available']:
+                    pv_gains = pv_gains_140(src.read('pv_gains'))
+                    if pv_gains is not None: diagnostic['pv_gains_140'] = pv_gains
                 if cumulative is not None:
                     diagnostic['cumulative_135'] = cumulative
                 local.record(t, row, alarms.observe(row), energy,
