@@ -76,6 +76,7 @@ jobs:
           node .github/tests/check_mobile_138.js
           node tests/test_pv_gains_ui_140.cjs
           node .github/tests/check_mobile_140.js
+          node tests/test_unknown_origin_142.js
           node tests/test_pv_gains_config_140.cjs
           node .github/tests/check_pv_gains_config_140.js
           node .github/tests/check_pv_gains_daily_140.js
