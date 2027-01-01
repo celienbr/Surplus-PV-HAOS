@@ -1,3 +1,9 @@
+# 1.1.23 — Gains PV et provenance boiler
+
+- Valorisation prospective à partir des index journaliers Solarman et gPlugK lorsque les bornes sont démontrées ; bilan figé compatible en repli estimé, périodes manquantes signalées.
+- Restitution des tarifs enregistrés et distinction des tarifs actifs ou programmés. Les segments de commande acquittée conservent leur provenance aux transitions.
+- Essais synthétiques ; couverture des index, affichage et retour arrière restent à vérifier sur l’installation. Aucune modification des protections ou du pilotage.
+
 # 1.1.22 — Gains photovoltaïques
 
 - Nouvelle vue Gains PV : valorisation des quarts qualifiés à partir de la configuration choisie, GO distinctes et reprise trimestrielle provisoire ou définitive selon éligibilité confirmée.
