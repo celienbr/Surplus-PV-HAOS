@@ -84,6 +84,14 @@ class DailyGainsTest(unittest.TestCase):
   self.assertEqual(after['provisional_intervals'],0);self.assertEqual(after['pv_kwh'],before['pv_kwh']);self.assertEqual(after['go_chf'],before['go_chf']);self.assertEqual(Decimal(after['sale_chf']),Decimal('.09'))
   # Old reader's essential query remains valid: no tables or historical rows rewritten.
   with sqlite3.connect(db) as conn:self.assertEqual(conn.execute('SELECT count(*) FROM pv140_intervals').fetchone()[0],1)
+ def test_daily_periods_fill_around_existing_quarter(self):
+  self.seed();mid=START+timedelta(hours=4);after=mid+timedelta(minutes=15)
+  self.put('today',mid,2);self.put('grid_export',mid,200.5);self.put('today',after,2.1);self.put('grid_export',after,200.55)
+  db=self.root/'g.sqlite3'
+  with sqlite3.connect(db) as conn:
+   v=PVValue(conn);v.set_rates(START,buy='.24',sell='.06',go_eligible=True,go_rate='.02');v.record(mid,after,'.1','.05','.05','.24','.06');v.record_go(mid,True,'.02')
+  self.runtime(db,START+timedelta(hours=22));result=read_existing(db);self.assertAlmostEqual(float(result['pv_kwh']),4);self.assertAlmostEqual(float(result['export_kwh']),1);self.assertAlmostEqual(float(result['total_chf']),.8);self.assertCountEqual(result['methods'],['index journaliers','quarts couverts'])
+  self.runtime(db,START+timedelta(hours=22));self.assertEqual(read_existing(db),result)
  def test_no_retroactive_tariff_and_http(self):
   import http.client,json,threading
   from types import SimpleNamespace
