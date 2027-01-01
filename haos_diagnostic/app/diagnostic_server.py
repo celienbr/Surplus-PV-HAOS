@@ -2716,7 +2716,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.1.21",
+            "version": "1.1.22",
             "curve_smooth_active": self.curve_smooth_active if self.output.power_curve is not None else None,
             "curve_smooth_next": self.curve_smooth_next,
             "weather_toggle_token": self.weather_toggle_token,
@@ -3281,6 +3281,17 @@ def handler_factory(diag: Diagnostic):
             elif path in ("/boiler", "/boiler.html"):
                 body = BOILER_VIEW.read_bytes()
                 content_type = "text/html; charset=utf-8"
+            elif path == "/api/pv-gains":
+                if self.path != path:
+                    self.send_error(400, "Unexpected parameters")
+                    return
+                from .pv_value_140 import read_existing
+                runtime = getattr(diag, 'cumul_runtime', None)
+                result = read_existing(runtime.ledger_path.with_name('surplus_pv_gain_total.sqlite3') if runtime else None)
+                result['collector'] = getattr(getattr(diag, 'pv_gain_runtime', None), 'status', 'unavailable')
+                result['ofen'] = getattr(getattr(diag, 'pv_gain_runtime', None), 'ofen_status', 'unavailable')
+                body = json.dumps(result, ensure_ascii=False, allow_nan=False).encode('utf-8')
+                content_type = "application/json; charset=utf-8"
             elif path == "/api/weather-advice":
                 if self.path != path:
                     self.send_error(400, "Unexpected parameters")
@@ -3615,7 +3626,7 @@ def handler_factory(diag: Diagnostic):
         def do_POST(self):
             # Authenticated Ingress session. Only OutputControl can write the DAC.
             path = self.path.split("?", 1)[0]
-            if path not in ("/api/output", "/api/heartbeat", "/api/preferences", "/api/cumulative", "/api/simulation/usb"):
+            if path not in ("/api/output", "/api/heartbeat", "/api/preferences", "/api/cumulative", "/api/simulation/usb", "/api/pv-gains"):
                 self.send_error(405, "No hardware/HA write operations")
                 return
             # HA ingress can remove or rewrite Sec-Fetch-Site and Host,
@@ -3648,6 +3659,11 @@ def handler_factory(diag: Diagnostic):
                     if self.path != path or not isinstance(content['command'], str): raise ValueError('Action USB invalide')
                     from .simulation.usb_ui import action
                     action(content['command'])
+                elif path == '/api/pv-gains':
+                    if self.path != path: raise ValueError('Paramètres URL non autorisés')
+                    runtime = getattr(diag, 'pv_gain_runtime', None)
+                    if runtime is None: raise OSError('Service indisponible')
+                    runtime.configure(content['command'])
                 elif path == '/api/cumulative':
                     if self.path != path:
                         raise ValueError('Paramètres URL non autorisés')
@@ -3760,6 +3776,9 @@ def main():
             cumul_path = os.environ.get("SPV_CUMUL_DB", str(source.with_name("surplus_pv_cumul.sqlite3")))
             diag.cumul_runtime = CumulativeRuntime(source, cumul_path, stop)
             diag.cumul_runtime.start()
+            from .pv_gains_runtime import Runtime as PVGainsRuntime
+            diag.pv_gain_runtime = PVGainsRuntime(Path(cumul_path).with_name('surplus_pv_gain_total.sqlite3'), stop, lambda: diag.options.get('pv_self_consumption_topology_verified') is True)
+            diag.pv_gain_runtime.start()
     except Exception:
         LOG.warning("Cumul des économies indisponible; régulation inchangée")
     if grid_indices_enabled(diag.options) and client is not None:

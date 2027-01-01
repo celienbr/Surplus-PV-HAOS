@@ -883,3 +883,5 @@ html.embedded[data-view-mode=diagnostic] [data-form=output-panel] #output-panel 
 #drawer #absence-form :is(p,.muted){font-size:13px;color:var(--muted-ui);margin:6px 0 10px;line-height:1.45}
 #drawer #absence-cancel{min-height:44px;width:100%;border-radius:26px;background:none;color:var(--accent-ui);border:1px solid var(--accent-ui);margin:0}
 #drawer #absence-feedback:empty{display:none}
+
+.pv-gain-bar{display:flex;width:100%;height:10px;border-radius:8px;overflow:hidden;background:var(--panel-soft);margin:12px 0}.pv-gain-bar span:first-child{background:var(--temp-chart)}.pv-gain-bar span:last-child{background:var(--surplus-chart)}.pv-gain-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--border-ui)}.pv-gain-row small{color:var(--muted-ui)}.pv-gain-row strong{text-align:right}
