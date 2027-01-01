@@ -58,4 +58,12 @@ class RuntimeTest(unittest.TestCase):
    self.assertEqual(old.read_bytes(),before)
    with sqlite3.connect(old,isolation_level=None) as db:
     restored=Ledger(db,t+timedelta(days=1));self.assertEqual(restored.summary('2026-04-01')['totals'],expected)
+ def test_config_restart_and_activation_at_next_quarter(self):
+  with tempfile.TemporaryDirectory() as d:
+   p=Path(d)/'gain.sqlite3';t=datetime(2027,1,1,10,0,tzinfo=timezone.utc);q=timedelta(minutes=15)
+   with sqlite3.connect(p) as db:
+    v=PVValue(db);v.set_rates(t,buy='.20',sell='.05',go_eligible=False,go_rate=None)
+    v.set_rates(t+q,buy='.22',sell='.06',go_eligible=True,go_rate='.02',quarterly_confirmed=True)
+   a=read_existing(p,now=t+timedelta(minutes=12));self.assertEqual(a['active_configuration']['buy'],'0.20');self.assertEqual(a['scheduled_configuration']['buy'],'0.22');self.assertEqual(a['configuration']['quarterly_confirmed'],1);self.assertEqual(a['configuration']['go_eligible'],1)
+   Runtime(p,Event(),lambda:True);b=read_existing(p,now=t+q);self.assertIsNone(b['scheduled_configuration']);self.assertEqual(b['active_configuration']['buy'],'0.22');self.assertEqual(b['active_configuration']['go_rate'],'0.02');self.assertEqual(b['active_configuration']['quarterly_confirmed'],1)
 if __name__=='__main__':unittest.main()

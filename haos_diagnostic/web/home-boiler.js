@@ -606,16 +606,18 @@
       allocation == null ? total.kwh : allocation.unknown_kwh;
     draw(el('ce-bar'), el('ce-legend'), [
       ['pv', allocation?.estimated_origin ? 'Solaire (estimé)' : 'Solaire (PV)',solar], ['grid', allocation?.estimated_origin ? 'Réseau (estimé)' : allocation?.grid_convention_kwh > 0 ? 'Import réseau (estimé en partie)' : 'Import réseau',
-        allocation?.grid_kwh, allocation?.estimated_origin ? 'Comprend le repli réseau estimé' : allocation?.grid_convention_kwh > 0 ? 'Estimation avec PV à 0 W' :
+        allocation?.grid_kwh, allocation?.estimated_origin && allocation?.grid_fallback_kwh > 0 ? 'Comprend le repli réseau estimé' : allocation?.grid_convention_kwh > 0 ? 'Estimation avec PV à 0 W' :
           'Attribué sur les périodes qualifiées'],
-      ...(!allocation?.estimated_origin ? [['unknown','Origine non attribuée',unknown]] : [])
+      ...(!allocation?.estimated_origin || unknown > 0 ? [['unknown','Origine non attribuée',unknown]] : [])
     ], included || allocation == null ? total.kwh : allocation.total_kwh, !!allocation?.estimated_origin);
     if (el('ce-status')) el('ce-status').textContent = allocation ?
       (allocation.estimated_origin ? 'Énergie comptée sur ' : included ? 'Origine qualifiée sur ' : 'Périmètre distinct : origine sur ') +
       indicativeDuration(allocation.seconds) + ' · jusqu’à ' + when(allocation.through) +
       (allocation.estimated_origin ? ' · origines estimées' : ' · import attribué uniquement sur cette période') : 'Répartition indisponible';
-    if (el('ce-status') && allocation?.estimated_origin) el('ce-status').textContent +=
+    if (el('ce-status') && allocation?.estimated_origin && allocation.grid_fallback_kwh > 0) el('ce-status').textContent +=
       ' · Repli réseau estimé : ' + kwh(allocation.grid_fallback_kwh) + ' sans origine qualifiée.';
+    if (el('ce-status') && allocation?.estimated_origin && unknown > 0) el('ce-status').textContent +=
+      ' · Origine non attribuée : ' + kwh(unknown) + '.';
     if (el('ce-status') && allocation?.grid_reclassified_kwh > 0) el('ce-status').textContent +=
       ' · Surplus estimé malgré une part réseau qualifiée : ' + kwh(allocation.grid_reclassified_kwh) + '.';
     normalEnergyText('ce-status', !allocation ? 'Répartition indisponible' :

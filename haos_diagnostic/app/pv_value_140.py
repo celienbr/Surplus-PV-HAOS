@@ -21,6 +21,8 @@ class PVValue:
   db.execute('CREATE TABLE IF NOT EXISTS pv140_rates (at_us INTEGER PRIMARY KEY, buy TEXT, sell TEXT, go_eligible INTEGER NOT NULL, go_rate TEXT)')
   db.execute('CREATE TABLE IF NOT EXISTS pv140_go (start_us INTEGER PRIMARY KEY, eligible INTEGER NOT NULL, rate TEXT)')
   db.execute('CREATE TABLE IF NOT EXISTS pv140_intervals (start_us INTEGER PRIMARY KEY, end_us INTEGER NOT NULL, pv TEXT NOT NULL, self_kwh TEXT NOT NULL, export_kwh TEXT NOT NULL, buy TEXT, sell TEXT)')
+  db.execute("CREATE TABLE IF NOT EXISTS pv140_daily (start_us INTEGER PRIMARY KEY, source TEXT NOT NULL DEFAULT 'index journaliers')")
+  if 'source' not in {row[1] for row in db.execute('PRAGMA table_info(pv140_daily)')}:db.execute("ALTER TABLE pv140_daily ADD COLUMN source TEXT NOT NULL DEFAULT 'index journaliers'")
  def set_rates(self,at,*,buy,sell,go_eligible,go_rate,quarterly_confirmed=False):
   """Store immutable prospective rates. Caller supplies current effective instant."""
   if type(quarterly_confirmed) is not bool:raise ValueError('Contrat trimestriel invalide')
@@ -57,6 +59,39 @@ class PVValue:
     return False
    if self.db.execute('SELECT 1 FROM pv140_intervals WHERE start_us<? AND end_us>? LIMIT 1',(b,a)).fetchone():raise ValueError('Intervalle chevauchant')
    self.db.execute('INSERT INTO pv140_intervals VALUES (?,?,?,?,?,?,?)',row)
+  return True
+ def record_period(self,start,end,pv,export_kwh,buy,sell,go_eligible,go_rate,quarterly,source="index journaliers"):
+  """Store a validated same-day counter period; extend only with monotone evidence."""
+  from datetime import timedelta
+  a,b=stamp(start),stamp(end);zone=ZoneInfo('Europe/Zurich');local=start.astimezone(zone)
+  day_end=(local.replace(hour=0,minute=0,second=0,microsecond=0)+timedelta(days=1)).astimezone(timezone.utc)
+  if b<=a or end.astimezone(timezone.utc)>day_end:raise ValueError('Période journalière invalide')
+  p=number(pv,0,Decimal('2400'));e=number(export_kwh,0,Decimal('2400'));c=p-e
+  if c<0:raise ValueError('Injection supérieure à la production')
+  buy=None if buy is None else str(number(buy,Decimal('-10'),Decimal('10')))
+  sell=None if sell is None else str(number(sell,Decimal('-10'),Decimal('10')))
+  if source not in ('index journaliers','bilan figé estimé'):raise ValueError('Source invalide')
+  if type(go_eligible) is not bool or type(quarterly) is not bool:raise ValueError('Contrat invalide')
+  if not go_eligible and go_rate is not None:raise ValueError('GO invalide')
+  go_rate=None if go_rate is None else str(number(go_rate,0,Decimal('10')))
+  with self.db:
+   old=self.db.execute('SELECT end_us,pv,self_kwh,export_kwh,buy,sell FROM pv140_intervals WHERE start_us=?',(a,)).fetchone()
+   marker=self.db.execute('SELECT source FROM pv140_daily WHERE start_us=?',(a,)).fetchone()
+   if old and (not marker or marker[0]!=source):raise ValueError('Source de période contradictoire')
+   if self.db.execute('SELECT 1 FROM pv140_intervals WHERE start_us<>? AND start_us<? AND end_us>? LIMIT 1',(a,b,a)).fetchone():raise ValueError('Périodes chevauchantes')
+   if old:
+    if old[4:]!=(buy,sell):raise ValueError('Tarif contradictoire')
+    if b<old[0]:return False
+    if b==old[0]:
+     if (Decimal(old[1]),Decimal(old[2]),Decimal(old[3]))!=(p,c,e):raise ValueError('Index contradictoires')
+     return False
+    if p<Decimal(old[1]) or c<Decimal(old[2]) or e<Decimal(old[3]):raise ValueError('Index non monotones')
+    self.db.execute('UPDATE pv140_intervals SET end_us=?,pv=?,self_kwh=?,export_kwh=? WHERE start_us=?',(b,str(p),str(c),str(e),a))
+   else:
+    self.db.execute('INSERT INTO pv140_intervals VALUES (?,?,?,?,?,?,?)',(a,b,str(p),str(c),str(e),buy,sell))
+    self.db.execute('INSERT INTO pv140_daily VALUES (?,?)',(a,source))
+    self.db.execute('INSERT INTO pv140_go VALUES (?,?,?)',(a,int(go_eligible),go_rate))
+    if quarterly:self.db.execute('INSERT INTO pv140_quarterly VALUES (?,NULL,NULL)',(a,))
   return True
  def record_go(self,start,eligible,rate):
   """Freeze eligibility and rate per interval, independently of energy sale."""
@@ -116,8 +151,11 @@ class PVValue:
    record=self.db.execute('SELECT eligible,rate FROM pv140_go WHERE start_us=?',(a,)).fetchone()
    if record is None or (record[0] and record[1] is None):go_unknown+=e
    elif record[0]:go+=e*Decimal(record[1])
+  has_daily=bool(self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pv140_daily'").fetchone())
+  daily_count=self.db.execute('SELECT count(*) FROM pv140_daily').fetchone()[0] if has_daily else 0
+  methods=([r[0] for r in self.db.execute('SELECT DISTINCT source FROM pv140_daily ORDER BY source')] if has_daily and daily_count and 'source' in {r[1] for r in self.db.execute('PRAGMA table_info(pv140_daily)')} else (["index journaliers"] if daily_count else []))+(["quarts couverts"] if len(rows)>daily_count else [])
   quarterly_rates=[{'year':year,'quarter':q,'provisional_rates':sorted(g['provisional_rates'],key=Decimal),'provisional_unpriced':g['provisional_unpriced'],'final_rates':sorted(g['final_rates'],key=Decimal)} for (year,q),g in sorted(quarters.items())]
-  return {'quarterly_rates':quarterly_rates,'status':'partial' if gaps or missing or go_unknown else 'complete','start_us':rows[0][0],'end_us':rows[-1][1],'gaps':gaps,'provisional_intervals':provisional,'quarter_final_rates':[r[0] for r in self.db.execute('SELECT DISTINCT final_rate FROM pv140_quarterly WHERE final_rate IS NOT NULL ORDER BY final_rate')],'pv_kwh':str(pv),'self_kwh':str(own),'export_kwh':str(sold),'self_chf':str(own_cost),'sale_chf':str(sale),'go_chf':str(go),'go_unknown_kwh':str(go_unknown),'total_chf':str(own_cost+sale+go),'unpriced_kwh':str(missing)}
+  return {'methods':methods,'quarterly_rates':quarterly_rates,'status':'partial' if gaps or missing or go_unknown else 'complete','start_us':rows[0][0],'end_us':rows[-1][1],'gaps':gaps,'provisional_intervals':provisional,'quarter_final_rates':[r[0] for r in self.db.execute('SELECT DISTINCT final_rate FROM pv140_quarterly WHERE final_rate IS NOT NULL ORDER BY final_rate')],'pv_kwh':str(pv),'self_kwh':str(own),'export_kwh':str(sold),'self_chf':str(own_cost),'sale_chf':str(sale),'go_chf':str(go),'go_unknown_kwh':str(go_unknown),'total_chf':str(own_cost+sale+go),'unpriced_kwh':str(missing)}
 
 def collect_replay(ledger, slots, *, topology_verified, effective_at, buy, sell, go_eligible, go_rate):
  """Import only complete replay quarters after explicit rate configuration.
@@ -150,7 +188,7 @@ def collect_replay(ledger, slots, *, topology_verified, effective_at, buy, sell,
  return {'accepted':accepted,'duplicates':duplicates,'skipped':skipped}
 
 
-def read_existing(path):
+def read_existing(path, *, now=None):
  """Read only an existing ledger, without creating or migrating a database."""
  if path is None or not path.is_file():return {'status':'unavailable','reason':'Aucun bilan valorisé disponible'}
  try:
@@ -160,8 +198,15 @@ def read_existing(path):
    # Bypass schema initialization, which must never run from a GET.
    ledger=object.__new__(PVValue);ledger.db=db
    result=ledger.summary()
-   row=db.execute('SELECT at_us,buy,sell,go_eligible,go_rate FROM pv140_rates ORDER BY at_us DESC LIMIT 1').fetchone()
-   result['configuration']=dict(zip(('at_us','buy','sell','go_eligible','go_rate'),row)) if row else None
+   instant=stamp(now if now is not None else datetime.now(timezone.utc))
+   query=('SELECT r.at_us,r.buy,r.sell,r.go_eligible,r.go_rate,COALESCE(c.quarterly,0) '
+          'FROM pv140_rates r LEFT JOIN pv140_contract c ON c.at_us=r.at_us ')
+   fields=('at_us','buy','sell','go_eligible','go_rate','quarterly_confirmed')
+   active=db.execute(query+'WHERE r.at_us<=? ORDER BY r.at_us DESC LIMIT 1',(instant,)).fetchone()
+   pending=db.execute(query+'WHERE r.at_us>? ORDER BY r.at_us DESC LIMIT 1',(instant,)).fetchone()
+   result['active_configuration']=dict(zip(fields,active)) if active else None
+   result['scheduled_configuration']=dict(zip(fields,pending)) if pending else None
+   result['configuration']=result['scheduled_configuration'] or result['active_configuration']
    return result
  except (OSError,sqlite3.Error,ValueError,TypeError):return {'status':'unavailable','reason':'Registre illisible ou incompatible'}
 

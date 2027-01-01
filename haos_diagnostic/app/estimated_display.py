@@ -5,7 +5,7 @@ def _number(value):
     return type(value) in (int, float) and isfinite(value) and value >= 0
 
 def estimated_distribution(total, qualified, witness=None, origins=None):
-    """Preserve qualified origins and assign only the remaining total to grid.
+    """Preserve qualified origins and leave unsupported energy unattributed.
 
     This is a display estimate, not a measurement, and never creates energy
     for intervals absent from the independent boiler ledger.
@@ -42,15 +42,16 @@ def estimated_distribution(total, qualified, witness=None, origins=None):
         provenance=None;surplus_wh=added=reclassified=0.
     added=max(0.,min(added,remainder+grid))
     solar += added
-    # Only grid not previously qualified remains subject to the fallback.
-    fallback=max(0.,remainder-max(0.,added-reclassified))
-    grid=amount-solar
+    # Only the grid portion actually qualified by evidence remains grid.
+    # A missing origin is never converted to an electrical import.
+    grid=max(0.,grid-reclassified)
+    unknown=max(0.,amount-solar-grid)
     return {'subset_of_boiler_total':True,'seconds':total['seconds'],'through':total.get('through'),
-            'boiler_kwh':solar,'grid_kwh':grid,'unknown_kwh':0.,'total_kwh':amount,
+            'boiler_kwh':solar,'grid_kwh':grid,'unknown_kwh':unknown,'total_kwh':amount,
             'grid_convention_kwh':None if reclassified > 0 else convention,'other_kwh':baseline.get('other_kwh'),
             'export_kwh':baseline.get('export_kwh'),
             'boiler_only_export':bool(surplus_wh>0 or not baseline or baseline.get('boiler_only_export',False)),
-            'grid_fallback_kwh':fallback,'unattributed_before_estimation_kwh':remainder,
+            'grid_fallback_kwh':0.,'unattributed_before_estimation_kwh':remainder,
             'grid_fallback_reason':'UNRESOLVED_ORIGIN',
             'surplus_convention_kwh':surplus_wh/1000, 'grid_reclassified_kwh':reclassified,
             'estimated_origin':True}

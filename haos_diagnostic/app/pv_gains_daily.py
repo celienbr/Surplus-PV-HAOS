@@ -1,0 +1,84 @@
+"""Read-only, prospective site-counter periods for PV valuation."""
+from contextlib import closing
+from datetime import datetime,time,timedelta,timezone
+import sqlite3
+import json
+from math import isfinite
+from zoneinfo import ZoneInfo
+from .grid_indices import SENSORS, BOUNDARY, _read, _valid_window, boundary_value, counter_delta, enabled
+
+UTC=timezone.utc
+ZONE=ZoneInfo('Europe/Zurich')
+
+def read_daily(path,day,now,options,rates):
+    """Only use exactly bounded counters. No interpolation or synthetic prices."""
+    if path is None or not enabled(options):return {'periods':[],'incomplete':True}
+    start=datetime.combine(day,time.min,tzinfo=ZONE).astimezone(UTC)
+    end=datetime.combine(day+timedelta(days=1),time.min,tzinfo=ZONE).astimezone(UTC)
+    cutoff=min(end,now.astimezone(UTC))
+    if cutoff<=start:return {'periods':[],'incomplete':True}
+    try:
+        with closing(sqlite3.connect(path.absolute().as_uri()+'?mode=ro',uri=True,timeout=2)) as db:
+            db.execute('PRAGMA query_only=ON');db.execute('BEGIN')
+            override=options.get('gplugk_energy_index_unit','auto')
+            solar=_read(db,'today',options['pv_actual_energy_today_entity'],start,cutoff)
+            exported=_read(db,'grid_export',SENSORS['grid_export'],start-BOUNDARY,cutoff,override)
+    except (OSError,ValueError,TypeError,sqlite3.Error):
+        return frozen_daily(path,day,now,options,rates)
+    if not solar or not exported:return frozen_daily(path,day,now,options,rates)
+    # A confirmed zero shortly after midnight proves zero at midnight for a
+    # non-negative daily counter; no such inference is made for network indices.
+    if solar[0][0]>start and solar[0][0]-start<=BOUNDARY and solar[0][1]==0:
+        solar.insert(0,(start,0.))
+    groups=[];incomplete=not rates or rates[0]['at']>start
+    for index,rate in enumerate(rates):
+        if rate.get('skip'):continue
+        a=max(start,rate['at']);b=min(cutoff,rates[index+1]['at'] if index+1<len(rates) else cutoff)
+        if a>=b:continue
+        # If the tariff boundary is not evidenced, start at the first later
+        # common counter instant and explicitly mark the omitted prefix.
+        starts=[a]+sorted({at for at,v in solar+exported if v is not None and a<at<b})
+        first=next((at for at in starts if boundary_value(solar,at) is not None
+                    and boundary_value(exported,at) is not None),None)
+        if first is None:incomplete=True;continue
+        if first>a:incomplete=True
+        a=first
+        # Prefer the latest evidenced endpoint, including at dusk. A tariff
+        # boundary is never crossed; an uncovered suffix stays a visible gap.
+        candidates=sorted({at for at,v in solar+exported if v is not None and a<at<=b}|{b},reverse=True)
+        found=None
+        for stop in candidates:
+            if not _valid_window(solar,a,stop) or not _valid_window(exported,a,stop):continue
+            try:
+                pv=counter_delta(solar,a,stop);out=counter_delta(exported,a,stop)
+            except (TypeError,ValueError,OverflowError):continue
+            if pv is None or out is None or out>pv+1e-9:continue
+            found={'start':a,'end':stop,'pv':pv,'export_kwh':out,**{k:rate[k] for k in ('buy','sell','go_eligible','go_rate','quarterly')}};break
+        if found is None:incomplete=True
+        else:
+            groups.append(found)
+            if found['end']<b:incomplete=True
+    return {'periods':groups,'incomplete':incomplete} if groups else frozen_daily(path,day,now,options,rates)
+
+
+def frozen_daily(path,day,now,options,rates):
+    """Fallback only for a frozen same-period index balance under one tariff."""
+    empty={'periods':[],'incomplete':True}
+    if not enabled(options) or not rates or any(r.get('skip') for r in rates):return empty
+    start=datetime.combine(day,time.min,tzinfo=ZONE).astimezone(UTC)
+    end=datetime.combine(day+timedelta(days=1),time.min,tzinfo=ZONE).astimezone(UTC)
+    try:
+        with closing(sqlite3.connect(path.absolute().as_uri()+'?mode=ro',uri=True,timeout=2)) as db:
+            row=db.execute('SELECT captured_at,payload FROM daily_energy_snapshot_v1 WHERE local_day=?',(day.isoformat(),)).fetchone()
+        if not row:return empty
+        captured=datetime.fromisoformat(row[0]);data=json.loads(row[1]);counter=data.get('counter_pv')
+        if not isinstance(counter,dict):return empty
+        through=datetime.fromisoformat(counter['through']);seconds=counter['seconds'];pv=counter['production_kwh'];exported=counter['export_kwh']
+        if captured.tzinfo is None or through.tzinfo is None or captured>now or through>captured or not start<through<=end:return empty
+        if any(type(x) not in (int,float) or not isfinite(x) or x<0 for x in (seconds,pv,exported)):return empty
+        if abs(seconds-(through-start).total_seconds())>1 or exported>pv or pv>2400:return empty
+        applicable=[r for r in rates if r['at']<=start]
+        if not applicable or any(start<r['at']<through for r in rates):return empty
+        rate=applicable[-1];period={'start':start,'end':through,'pv':pv,'export_kwh':exported,'source':'bilan figé estimé',**{k:rate[k] for k in ('buy','sell','go_eligible','go_rate','quarterly')}}
+        return {'periods':[period],'incomplete':True}
+    except (OSError,ValueError,KeyError,TypeError,sqlite3.Error,OverflowError):return empty
