@@ -125,6 +125,9 @@ def pv_gains_140(payload):
     body=obj(payload)
     if body.get('status') not in ('complete','partial','unavailable'):return None
     result={'status':body['status'],'provenance':'estimated'}
+    allowed=('available','partial','source_incomplete','source_unavailable','topology_unconfirmed','unconfigured','waiting','unavailable')
+    result['collector']=body.get('collector') if body.get('collector') in allowed else 'unavailable'
+    gaps=body.get('gaps');result['gaps']=gaps if type(gaps) is int and 0<=gaps<=1000000 else None
     for field in ('pv_kwh','self_kwh','export_kwh','unpriced_kwh','go_unknown_kwh','self_chf','sale_chf','go_chf','total_chf'):
         raw=body.get(field)
         try:
@@ -927,7 +930,7 @@ def main(option_file=Path("/data/options.json"), data=Path("/data/surplus_pv_tel
                 except (OSError,ValueError,TypeError,KeyError):
                     diagnostic['bkw_collection'] = {'status':'unavailable'}
                 diagnostic['comfort'] = comfort_diagnostic(energy)
-                if extra and row['available']:
+                if extra:
                     pv_gains = pv_gains_140(src.read('pv_gains'))
                     if pv_gains is not None: diagnostic['pv_gains_140'] = pv_gains
                 if cumulative is not None:
