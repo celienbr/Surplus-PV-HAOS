@@ -8,6 +8,17 @@ from zoneinfo import ZoneInfo
 from .pv_value_140 import PVValue,collect_dated_replay
 from .simulation.real_data import read
 
+def split_rates(rates,quarters,start,end):
+ """Keep covered quarters disjoint from index-valued periods."""
+ cuts={max(start,r['at']) for r in rates if r['at']<end}
+ for a,b in quarters:cuts.update((max(start,a),min(end,b)))
+ result=[]
+ for at in sorted(x for x in cuts if start<=x<end):
+  candidates=[r for r in rates if r['at']<=at]
+  if not candidates:continue
+  result.append({**candidates[-1],'at':at,'skip':any(a<=at<b for a,b in quarters)})
+ return result
+
 class Runtime:
  def __init__(self,path,stop,topology,reader=read,reference=None,daily_reader=None):
   self.path=Path(path);self.stop=stop;self.topology=topology;self.reader=reader;self.lock=Lock();self.status='unconfigured';self.reference=reference;self.daily_reader=daily_reader;self.ofen_status='not_checked'
@@ -32,17 +43,18 @@ class Runtime:
       from datetime import time
       z=ZoneInfo('Europe/Zurich');start=datetime.combine(day,time.min,tzinfo=z).astimezone(timezone.utc);end=datetime.combine(day+timedelta(days=1),time.min,tzinfo=z).astimezone(timezone.utc)
       us=lambda t:int(t.timestamp()*1000000)
-      existing=db.execute('SELECT i.start_us FROM pv140_intervals i LEFT JOIN pv140_daily d ON d.start_us=i.start_us WHERE i.start_us<? AND i.end_us>? AND d.start_us IS NULL LIMIT 1',(us(end),us(start))).fetchone()
-      if existing is None:
-       raw=db.execute('SELECT r.at_us,r.buy,r.sell,r.go_eligible,r.go_rate,COALESCE(c.quarterly,0) FROM pv140_rates r LEFT JOIN pv140_contract c ON c.at_us=r.at_us WHERE r.at_us<? AND (r.at_us>=? OR r.at_us=(SELECT max(at_us) FROM pv140_rates WHERE at_us<?)) ORDER BY r.at_us',(us(end),us(start),us(start))).fetchall()
-       rates=[dict(at=datetime.fromtimestamp(a/1000000,timezone.utc),buy=b,sell=s,go_eligible=bool(g),go_rate=gr,quarterly=bool(q)) for a,b,s,g,gr,q in raw]
-       try:daily=self.daily_reader(day,now,rates)
-       except (OSError,ValueError,TypeError,sqlite3.Error):daily={'periods':[],'incomplete':True}
-       for period in daily.get('periods',[]):ledger.record_period(**period)
-       if daily.get('periods'):
-        readable=True;incomplete=incomplete or daily.get('incomplete',True);continue
-       if db.execute('SELECT 1 FROM pv140_daily d JOIN pv140_intervals i ON i.start_us=d.start_us WHERE i.start_us<? AND i.end_us>? LIMIT 1',(us(end),us(start))).fetchone():
-        readable=True;incomplete=True;continue
+      existing=db.execute('SELECT i.start_us,i.end_us FROM pv140_intervals i LEFT JOIN pv140_daily d ON d.start_us=i.start_us WHERE i.start_us<? AND i.end_us>? AND d.start_us IS NULL ORDER BY i.start_us',(us(end),us(start))).fetchall()
+      quarters=[(datetime.fromtimestamp(a/1000000,timezone.utc),datetime.fromtimestamp(b/1000000,timezone.utc)) for a,b in existing]
+      raw=db.execute('SELECT r.at_us,r.buy,r.sell,r.go_eligible,r.go_rate,COALESCE(c.quarterly,0) FROM pv140_rates r LEFT JOIN pv140_contract c ON c.at_us=r.at_us WHERE r.at_us<? AND (r.at_us>=? OR r.at_us=(SELECT max(at_us) FROM pv140_rates WHERE at_us<?)) ORDER BY r.at_us',(us(end),us(start),us(start))).fetchall()
+      base=[dict(at=datetime.fromtimestamp(a/1000000,timezone.utc),buy=b,sell=s,go_eligible=bool(g),go_rate=gr,quarterly=bool(q)) for a,b,s,g,gr,q in raw]
+      rates=split_rates(base,quarters,start,end)
+      try:daily=self.daily_reader(day,now,rates)
+      except (OSError,ValueError,TypeError,sqlite3.Error):daily={'periods':[],'incomplete':True}
+      for period in daily.get('periods',[]):ledger.record_period(**period)
+      if daily.get('periods'):
+       readable=True;incomplete=incomplete or daily.get('incomplete',True);continue
+      if db.execute('SELECT 1 FROM pv140_daily d JOIN pv140_intervals i ON i.start_us=d.start_us WHERE i.start_us<? AND i.end_us>? LIMIT 1',(us(end),us(start))).fetchone():
+       readable=True;incomplete=True;continue
      try:data=self.reader(day=day,combine=True)
      except (OSError,ValueError,TypeError):incomplete=True;continue
      if data.get('status')!='ok' or data.get('page',{}).get('partial'):
