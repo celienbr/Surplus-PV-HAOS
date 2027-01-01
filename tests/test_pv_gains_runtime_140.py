@@ -37,10 +37,10 @@ class RuntimeTest(unittest.TestCase):
   from unittest.mock import patch
   from haos_diagnostic.app.simulation import archive,real_data
   with tempfile.TemporaryDirectory() as m,tempfile.TemporaryDirectory() as data,patch.object(archive.os.path,'ismount',return_value=True),patch.object(archive,'_vfat_mount',return_value=True),patch.object(archive,'_validate_mountfd'),patch.object(archive,'_verify_identity'),patch.object(archive,'ALLOWED_MOUNT',Path(m)),patch.object(archive,'MIN_FREE',0):
-   (Path(m)/'surplus-pv-archives').mkdir();t=datetime(2026,4,1,12,tzinfo=timezone.utc);rows=[]
+   (Path(m)/'surplus-pv-archives').mkdir();t=datetime(2026,4,1,12,tzinfo=timezone.utc);rows=[];traces=[]
    for i in range(91):
-    at=t+timedelta(seconds=i*10);stamp=at.isoformat().replace('+00:00','Z');row={'sample_at':stamp,'available':True,'grid_net_w':-500,'grid_age_s':0,'grid_coverage':'TWO_RECENT','pv_ac_w':1000,'pv_at':stamp};rows.append({'t':int(at.timestamp()),'v':json.dumps(row)})
-   name=archive.write_archive(m,json.dumps({'kind':'spv-native','source':'queue','table':'sample','rows':rows}).encode(),enabled=True)
+    at=t+timedelta(seconds=i*10);stamp=at.isoformat().replace('+00:00','Z');row={'sample_at':stamp,'available':True,'grid_net_w':-500,'grid_age_s':0,'grid_coverage':'TWO_RECENT'};rows.append({'t':int(at.timestamp()),'v':json.dumps(row)});event={'at':stamp,'pv_at':stamp,'pv_w':1000,'pv_state':'OK'};traces.append({'t':int(at.timestamp()),'session':1,'seq':i,'v':json.dumps(event)})
+   name=archive.write_archive(m,json.dumps({'kind':'spv-native','source':'queue','table':'sample','rows':rows}).encode(),enabled=True);trace=archive.write_archive(m,json.dumps({'kind':'spv-native','source':'queue','table':'trace_v2','rows':traces}).encode(),enabled=True)
    before=(Path(m)/'surplus-pv-archives'/name).read_bytes();dbpath=Path(data)/'gain.sqlite3'
    with sqlite3.connect(dbpath) as db:PVValue(db).set_rates(t,buy='.24',sell='.06',go_eligible=True,go_rate='.02')
    rt=Runtime(dbpath,Event(),lambda:True,lambda **kw:real_data.read(Path(m),Path(data),**kw));rt.collect_once(t+timedelta(minutes=16));result=read_existing(dbpath)
