@@ -1,0 +1,180 @@
+"""Separate, prospective PV valuation ledger. No control or frozen-balance writes."""
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+from decimal import Decimal, InvalidOperation
+import sqlite3
+
+def stamp(value):
+ if not isinstance(value,datetime) or value.tzinfo is None or value.utcoffset() is None: raise ValueError('Horodatage sans fuseau')
+ return int(value.astimezone(timezone.utc).timestamp()*1000000)
+def number(value,lower,upper):
+ if isinstance(value,bool): raise ValueError('Nombre invalide')
+ try: x=Decimal(str(value))
+ except (InvalidOperation,ValueError): raise ValueError('Nombre invalide') from None
+ if not x.is_finite() or not lower<=x<=upper: raise ValueError('Nombre hors limites')
+ return x
+class PVValue:
+ def __init__(self,db):
+  self.db=db
+  db.execute('CREATE TABLE IF NOT EXISTS pv140_contract (at_us INTEGER PRIMARY KEY, quarterly INTEGER NOT NULL)')
+  db.execute('CREATE TABLE IF NOT EXISTS pv140_quarterly (start_us INTEGER PRIMARY KEY, final_rate TEXT, source TEXT)')
+  db.execute('CREATE TABLE IF NOT EXISTS pv140_rates (at_us INTEGER PRIMARY KEY, buy TEXT, sell TEXT, go_eligible INTEGER NOT NULL, go_rate TEXT)')
+  db.execute('CREATE TABLE IF NOT EXISTS pv140_go (start_us INTEGER PRIMARY KEY, eligible INTEGER NOT NULL, rate TEXT)')
+  db.execute('CREATE TABLE IF NOT EXISTS pv140_intervals (start_us INTEGER PRIMARY KEY, end_us INTEGER NOT NULL, pv TEXT NOT NULL, self_kwh TEXT NOT NULL, export_kwh TEXT NOT NULL, buy TEXT, sell TEXT)')
+ def set_rates(self,at,*,buy,sell,go_eligible,go_rate,quarterly_confirmed=False):
+  """Store immutable prospective rates. Caller supplies current effective instant."""
+  if type(quarterly_confirmed) is not bool:raise ValueError('Contrat trimestriel invalide')
+  if type(go_eligible) is not bool or (not go_eligible and go_rate is not None):raise ValueError('Éligibilité GO invalide')
+  buy=None if buy is None else str(number(buy,Decimal('-10'),Decimal('10')))
+  sell=None if sell is None else str(number(sell,Decimal('-10'),Decimal('10')))
+  go_rate=None if go_rate is None else str(number(go_rate,Decimal('0'),Decimal('10')))
+  key=stamp(at);row=(key,buy,sell,int(go_eligible),go_rate)
+  with self.db:
+   latest=self.db.execute('SELECT max(at_us) FROM pv140_rates').fetchone()[0]
+   if latest is not None and key<=latest:raise ValueError('Date tarifaire non croissante')
+   latest_interval=self.db.execute('SELECT max(end_us) FROM pv140_intervals').fetchone()[0]
+   if latest_interval is not None and key<latest_interval:raise ValueError('Tarif antérieur aux données enregistrées')
+   self.db.execute('INSERT INTO pv140_rates VALUES (?,?,?,?,?)',row)
+   self.db.execute('INSERT INTO pv140_contract VALUES (?,?)',(key,int(quarterly_confirmed)))
+ def rates_at(self,at,end):
+  a,b=stamp(at),stamp(end)
+  row=self.db.execute('SELECT at_us,buy,sell,go_eligible,go_rate FROM pv140_rates WHERE at_us<=? ORDER BY at_us DESC LIMIT 1',(a,)).fetchone()
+  crossing=self.db.execute('SELECT 1 FROM pv140_rates WHERE at_us>? AND at_us<? LIMIT 1',(a,b)).fetchone()
+  if row is None or crossing:return None
+  return {'buy':row[1],'sell':row[2],'go_eligible':bool(row[3]),'go_rate':row[4]}
+ def record(self,start,end,pv,self_kwh,export_kwh,buy,sell):
+  a,b=stamp(start),stamp(end)
+  if b<=a or b-a>900000000:raise ValueError('Intervalle invalide')
+  p,c,e=[number(x,0,Decimal('25')) for x in (pv,self_kwh,export_kwh)]
+  if abs(p-c-e)>Decimal('0.000001'):raise ValueError('Bilan incohérent')
+  buy=None if buy is None else number(buy,Decimal('-10'),Decimal('10'))
+  sell=None if sell is None else number(sell,Decimal('-10'),Decimal('10'))
+  row=(a,b,str(p),str(c),str(e),None if buy is None else str(buy),None if sell is None else str(sell))
+  with self.db:
+   old=self.db.execute('SELECT start_us,end_us,pv,self_kwh,export_kwh,buy,sell FROM pv140_intervals WHERE start_us=?',(a,)).fetchone()
+   if old:
+    if old!=row:raise ValueError('Intervalle déjà enregistré différemment')
+    return False
+   if self.db.execute('SELECT 1 FROM pv140_intervals WHERE start_us<? AND end_us>? LIMIT 1',(b,a)).fetchone():raise ValueError('Intervalle chevauchant')
+   self.db.execute('INSERT INTO pv140_intervals VALUES (?,?,?,?,?,?,?)',row)
+  return True
+ def record_go(self,start,eligible,rate):
+  """Freeze eligibility and rate per interval, independently of energy sale."""
+  key=stamp(start)
+  if type(eligible) is not bool:raise ValueError('Éligibilité GO inconnue')
+  if not eligible and rate is not None:raise ValueError('Taux GO sans éligibilité')
+  value=None if rate is None else number(rate,Decimal('0'),Decimal('10'))
+  row=(key,int(eligible),None if value is None else str(value))
+  with self.db:
+   if not self.db.execute('SELECT 1 FROM pv140_intervals WHERE start_us=?',(key,)).fetchone():raise ValueError('Intervalle absent')
+   old=self.db.execute('SELECT start_us,eligible,rate FROM pv140_go WHERE start_us=?',(key,)).fetchone()
+   if old:
+    if old!=row:raise ValueError('GO déjà enregistrée différemment')
+    return False
+   self.db.execute('INSERT INTO pv140_go VALUES (?,?,?)',row)
+  return True
+ def mark_quarterly(self,start,*,contract_confirmed,minimum_confirmed):
+  if contract_confirmed is not True or minimum_confirmed is not True:raise ValueError('Contrat et plancher non confirmés')
+  key=stamp(start)
+  with self.db:
+   if not self.db.execute('SELECT 1 FROM pv140_intervals WHERE start_us=?',(key,)).fetchone():raise ValueError('Intervalle absent')
+   self.db.execute('INSERT OR IGNORE INTO pv140_quarterly VALUES (?,NULL,NULL)',(key,))
+ def settle_quarter(self,start,end,rate,*,source):
+  """Settle explicitly marked intervals only; energy and GO stay immutable."""
+  a,b=stamp(start),stamp(end);value=number(rate,Decimal('-10'),Decimal('10'))
+  if b<=a or not isinstance(source,str) or not source.strip():raise ValueError('Référence invalide')
+  final=str(max(Decimal('.06'),value))
+  with self.db:
+   rows=self.db.execute('SELECT q.start_us,q.final_rate,q.source FROM pv140_quarterly q JOIN pv140_intervals i ON i.start_us=q.start_us WHERE i.start_us>=? AND i.end_us<=?',(a,b)).fetchall()
+   if not rows:raise ValueError('Aucun intervalle trimestriel')
+   for key,old,src in rows:
+    if old is not None and (Decimal(old)!=Decimal(final) or src!=source):raise ValueError('Prix définitif contradictoire')
+   self.db.executemany('UPDATE pv140_quarterly SET final_rate=?,source=? WHERE start_us=?',[(final,source,key) for key,_,_ in rows])
+  return len(rows)
+ def summary(self):
+  rows=self.db.execute('SELECT start_us,end_us,pv,self_kwh,export_kwh,buy,sell FROM pv140_intervals ORDER BY start_us').fetchall()
+  if not rows:return {'status':'unavailable','reason':'Aucun intervalle couvert'}
+  pv=own=sold=own_cost=sale=missing=go=go_unknown=Decimal(0);gaps=0;previous=None;provisional=0;quarters={}
+  for a,b,p,c,e,buy,sell in rows:
+   if previous is not None and a!=previous:gaps+=1
+   previous=b;p,c,e=map(Decimal,(p,c,e));pv+=p;own+=c;sold+=e
+   if buy is None:missing+=c
+   else:own_cost+=c*Decimal(buy)
+   quarter=self.db.execute('SELECT final_rate FROM pv140_quarterly WHERE start_us=?',(a,)).fetchone()
+   if quarter is not None:
+    local=datetime.fromtimestamp(a/1000000,timezone.utc).astimezone(ZoneInfo('Europe/Zurich'))
+    key=(local.year,(local.month-1)//3+1)
+    group=quarters.setdefault(key,{'provisional_rates':set(),'final_rates':set(),'provisional_unpriced':False})
+    if quarter[0] is None:
+     provisional+=1
+     if sell is None:group['provisional_unpriced']=True
+     else:group['provisional_rates'].add(sell)
+    else:
+     sell=quarter[0];group['final_rates'].add(sell)
+   if sell is None:missing+=e
+   else:sale+=e*Decimal(sell)
+   record=self.db.execute('SELECT eligible,rate FROM pv140_go WHERE start_us=?',(a,)).fetchone()
+   if record is None or (record[0] and record[1] is None):go_unknown+=e
+   elif record[0]:go+=e*Decimal(record[1])
+  quarterly_rates=[{'year':year,'quarter':q,'provisional_rates':sorted(g['provisional_rates'],key=Decimal),'provisional_unpriced':g['provisional_unpriced'],'final_rates':sorted(g['final_rates'],key=Decimal)} for (year,q),g in sorted(quarters.items())]
+  return {'quarterly_rates':quarterly_rates,'status':'partial' if gaps or missing or go_unknown else 'complete','start_us':rows[0][0],'end_us':rows[-1][1],'gaps':gaps,'provisional_intervals':provisional,'quarter_final_rates':[r[0] for r in self.db.execute('SELECT DISTINCT final_rate FROM pv140_quarterly WHERE final_rate IS NOT NULL ORDER BY final_rate')],'pv_kwh':str(pv),'self_kwh':str(own),'export_kwh':str(sold),'self_chf':str(own_cost),'sale_chf':str(sale),'go_chf':str(go),'go_unknown_kwh':str(go_unknown),'total_chf':str(own_cost+sale+go),'unpriced_kwh':str(missing)}
+
+def collect_replay(ledger, slots, *, topology_verified, effective_at, buy, sell, go_eligible, go_rate):
+ """Import only complete replay quarters after explicit rate configuration.
+
+ `boiler` is already included in self-consumption. No frozen summary is edited.
+ Returns counts of accepted, duplicate and unqualified intervals.
+ """
+ if topology_verified is not True: raise ValueError('Topologie photovoltaïque non confirmée')
+ if type(go_eligible) is not bool or (not go_eligible and go_rate is not None):raise ValueError('Paramètres GO invalides')
+ if go_rate is not None:number(go_rate,Decimal('0'),Decimal('10'))
+ if buy is not None:number(buy,Decimal('-10'),Decimal('10'))
+ if sell is not None:number(sell,Decimal('-10'),Decimal('10'))
+ effective=stamp(effective_at);accepted=duplicates=skipped=0
+ for row in slots:
+  try:
+   at=datetime.fromisoformat(row['start_utc'].replace('Z','+00:00'));a=stamp(at)
+   if a%900000000 or a<effective:skipped+=1;continue
+   p=number(row['pv_kwh'],0,Decimal('25'));e=number(row['export_kwh'],0,Decimal('25'))
+   if row.get('import_kwh') is None or e>p:skipped+=1;continue
+   number(row['import_kwh'],0,Decimal('25'))
+   from datetime import timedelta
+  except (KeyError,TypeError,ValueError,OverflowError):
+   skipped+=1;continue
+  new=ledger.record(at,at+timedelta(minutes=15),p,p-e,e,buy,sell)
+  ledger.record_go(at,go_eligible,go_rate)
+  contract=ledger.db.execute('SELECT quarterly FROM pv140_contract WHERE at_us<=? ORDER BY at_us DESC LIMIT 1',(a,)).fetchone()
+  if contract and contract[0]:ledger.mark_quarterly(at,contract_confirmed=True,minimum_confirmed=True)
+  if new:accepted+=1
+  else:duplicates+=1
+ return {'accepted':accepted,'duplicates':duplicates,'skipped':skipped}
+
+
+def read_existing(path):
+ """Read only an existing ledger, without creating or migrating a database."""
+ if path is None or not path.is_file():return {'status':'unavailable','reason':'Aucun bilan valorisé disponible'}
+ try:
+  from contextlib import closing
+  with closing(sqlite3.connect(path.absolute().as_uri()+'?mode=ro',uri=True,timeout=.2)) as db:
+   db.execute('PRAGMA query_only=ON')
+   # Bypass schema initialization, which must never run from a GET.
+   ledger=object.__new__(PVValue);ledger.db=db
+   result=ledger.summary()
+   row=db.execute('SELECT at_us,buy,sell,go_eligible,go_rate FROM pv140_rates ORDER BY at_us DESC LIMIT 1').fetchone()
+   result['configuration']=dict(zip(('at_us','buy','sell','go_eligible','go_rate'),row)) if row else None
+   return result
+ except (OSError,sqlite3.Error,ValueError,TypeError):return {'status':'unavailable','reason':'Registre illisible ou incompatible'}
+
+def collect_dated_replay(ledger,slots,*,topology_verified):
+ """Value replay quarters only when one configuration covers the whole interval."""
+ from datetime import timedelta
+ if topology_verified is not True:raise ValueError('Topologie photovoltaïque non confirmée')
+ result={'accepted':0,'duplicates':0,'skipped':0,'unconfigured':0}
+ for row in slots:
+  try:
+   at=datetime.fromisoformat(row['start_utc'].replace('Z','+00:00'));rate=ledger.rates_at(at,at+timedelta(minutes=15))
+  except (KeyError,TypeError,ValueError,OverflowError):result['skipped']+=1;continue
+  if rate is None:result['unconfigured']+=1;continue
+  batch=collect_replay(ledger,[row],topology_verified=True,effective_at=at,**rate)
+  for k,v in batch.items():result[k]+=v
+ return result
