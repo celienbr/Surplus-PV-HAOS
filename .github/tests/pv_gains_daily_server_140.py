@@ -21,6 +21,7 @@ with TemporaryDirectory() as d:
  def put(kind,at,value):hist.record([dict(kind=kind,entity_id=SENSORS.get(kind,'sensor.pv_today'),at=at.isoformat(),observed_at=at.isoformat(),status='OK',reason='fixture',anchor=True,value=value,raw_numeric=value,unit_basis='HA',original_unit='kWh')])
  put('today',start+timedelta(seconds=30),0);put('today',end+timedelta(seconds=5),4)
  for seconds,value in [(-25,200),(20,200),(28800,201),(28810,201)]:put('grid_export',start+timedelta(seconds=seconds),value)
+ put('grid_import',start,300);put('grid_import',end+timedelta(seconds=5),302)
  path=root/'surplus_pv_gain_total.sqlite3'
  with sqlite3.connect(path) as db:PVValue(db).set_rates(start,buy='.24',sell='.06',go_eligible=True,go_rate='.02',quarterly_confirmed=True)
  runtime=Runtime(path,Event(),lambda:True,reader=lambda **kw:{'status':'unavailable'},daily_reader=lambda day,now,rates:read_daily(store.path,day,now,opts,rates));runtime.collect_once(start+timedelta(hours=22))
