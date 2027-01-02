@@ -12,6 +12,9 @@ class GainsCostsTest(unittest.TestCase):
     v=PVValue(db);v.record_period(t,end,50,20,'.20','.08',True,'.02',False);self.assertTrue(v.record_import(t,end,25));self.assertFalse(v.record_import(t,end,25))
    result=read_existing(p);self.assertEqual(Decimal(result['purchase_chf']),Decimal('5'));self.assertEqual(Decimal(result['total_chf']),Decimal('8'));self.assertEqual(Decimal(result['comparison_chf']),Decimal('-3'));self.assertEqual(Decimal(result['net_bill_chf']),Decimal('3'));self.assertEqual(Decimal(result['house_kwh']),Decimal('55'));self.assertEqual(Decimal(result['self_ratio']),Decimal('.6'));self.assertEqual(Decimal(result['autonomy_ratio']),Decimal(30)/55)
    out=pv_gains_140(result);self.assertEqual(out['comparison_chf'],-3);self.assertEqual(out['net_bill_chf'],3);self.assertNotIn('configuration',out)
+   from haos_diagnostic.app.telemetry_export import index_valuation,grid_index_probe
+   value=index_valuation(result);self.assertEqual(value['import_kwh'],25.);self.assertEqual(value['export_kwh'],20.);self.assertEqual(value['coverage_seconds'],21600.);self.assertEqual(value['sell_origin'],'configured');self.assertEqual(value['buy_chf_kwh'],.2)
+   safe=grid_index_probe({},dict(value,secret='never-export',method='private-entity'),'2027-01-02T06:00:00Z');self.assertNotIn('secret',safe['valuation']);self.assertIsNone(safe['valuation']['method'])
  def test_missing_vs_zero_and_changed_rate(self):
   db=sqlite3.connect(':memory:');v=PVValue(db);t=datetime(2027,1,2,tzinfo=timezone.utc);q=timedelta(minutes=15)
   v.record(t,t+q,2,1,1,'.20','-.02');v.record_go(t,False,None)

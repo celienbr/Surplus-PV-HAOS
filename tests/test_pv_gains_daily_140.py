@@ -82,6 +82,7 @@ class DailyGainsTest(unittest.TestCase):
   rt=self.runtime(db,START+timedelta(hours=22));before=read_existing(db);self.assertEqual(before['provisional_intervals'],1)
   rt.reference=lambda year,quarter:Decimal('.09');rt.settle_once(datetime(2027,1,2,tzinfo=UTC));after=read_existing(db)
   self.assertEqual(after['provisional_intervals'],0);self.assertEqual(after['pv_kwh'],before['pv_kwh']);self.assertEqual(after['go_chf'],before['go_chf']);self.assertEqual(Decimal(after['sale_chf']),Decimal('.09'))
+  self.assertEqual(after['last_applied']['sell_origin'],'ofen');self.assertEqual(after['last_applied']['sell_basis'],'quarterly_final');self.assertEqual(after['last_applied']['sell_chf_kwh'],'0.09')
   # Old reader's essential query remains valid: no tables or historical rows rewritten.
   with sqlite3.connect(db) as conn:self.assertEqual(conn.execute('SELECT count(*) FROM pv140_intervals').fetchone()[0],1)
  def test_daily_periods_fill_around_existing_quarter(self):

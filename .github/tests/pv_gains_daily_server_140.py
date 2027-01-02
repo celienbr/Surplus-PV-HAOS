@@ -25,7 +25,7 @@ with TemporaryDirectory() as d:
  path=root/'surplus_pv_gain_total.sqlite3'
  with sqlite3.connect(path) as db:PVValue(db).set_rates(start,buy='.24',sell='.06',go_eligible=True,go_rate='.02',quarterly_confirmed=True)
  runtime=Runtime(path,Event(),lambda:True,reader=lambda **kw:{'status':'unavailable'},daily_reader=lambda day,now,rates:read_daily(store.path,day,now,opts,rates));runtime.collect_once(start+timedelta(hours=22))
- diag=Fixture();diag.cumul_runtime=SimpleNamespace(ledger_path=root/'cumul.sqlite3');diag.pv_gain_runtime=runtime
+ diag=Fixture();diag.grid_index_probe={'poller':'running','indices':{'grid_import':{'result':'accepted','unit':'kWh','unit_basis':'HA','age_s':3,'persisted':'stored_or_duplicate'},'grid_export':{'result':'unit_missing','unit':'absent','unit_basis':'none','age_s':4,'persisted':'not_attempted'}}};diag.cumul_runtime=SimpleNamespace(ledger_path=root/'cumul.sqlite3');diag.pv_gain_runtime=runtime
  class Handler(handler_factory(diag)):
   def do_GET(self):
    if not self.path.startswith(PREFIX+'/'):self.send_error(404);return

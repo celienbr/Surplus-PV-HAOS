@@ -1,3 +1,8 @@
+# 1.1.25 — Diagnostic des index réseau
+
+- Ajoute des indications de lecture, unité, fraîcheur et archivage des index import et injection ; aucune cause terrain n'est présumée.
+- Présente la dernière période valorisée et les tarifs appliqués lorsqu'ils sont disponibles. La qualification sur installation reste nécessaire.
+
 # 1.1.24 — Gains et coûts
 
 - Présente les achats réseau, le solde gains/coûts et la facture variable nette comme deux indicateurs distincts, sur des périodes communes qualifiées.

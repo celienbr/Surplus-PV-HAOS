@@ -66,6 +66,51 @@ def observation(kind, state, now, unit_override, age_limit):
     return item
 
 
+def index_probe(kind, state, now, unit_override, age_limit, *, api_result='ok'):
+    """Bounded, non-sensitive evidence of why the canonical index was rejected."""
+    result={'attempted_at':now.isoformat(),'api_result':api_result,'result':'not_attempted',
+            'unit':'absent','unit_basis':'none','device_class':'absent',
+            'last_reported':None,'last_updated':None,'timestamp_basis':'none',
+            'age_s':None,'stationary_report':None,'persisted':'not_attempted'}
+    if api_result!='ok':result['result']=api_result;return result
+    if not isinstance(state,dict):result['result']='invalid_response';return result
+    if state.get('entity_id')!=SENSORS[kind]:result['result']='entity_mismatch';return result
+    attrs=state.get('attributes') if isinstance(state.get('attributes'),dict) else {}
+    unit=attrs.get('unit_of_measurement');device=attrs.get('device_class')
+    result['unit']=unit if isinstance(unit,str) and unit in UNITS else 'absent' if unit in (None,'') else 'other'
+    result['unit_basis']='HA' if unit not in (None,'') else 'explicit' if unit_override in UNITS else 'none'
+    result['device_class']='energy' if device=='energy' else 'absent' if device in (None,'') else 'other'
+    times={}
+    for key in ('last_reported','last_updated'):
+        raw=state.get(key)
+        try:
+            parsed=parse_time(raw) if raw else None
+            if parsed is not None and parsed.tzinfo is not None:
+                times[key]=parsed;result[key]=parsed.isoformat()
+        except (ValueError,TypeError,OverflowError,AttributeError):pass
+    selected='last_reported' if state.get('last_reported') else 'last_updated'
+    result['timestamp_basis']=selected if state.get(selected) else 'none'
+    if selected in times:
+        delta=(now-times[selected]).total_seconds();result['age_s']=round(delta,1) if -86400<=delta<=31536000 else None
+    if 'last_reported' in times and 'last_updated' in times:
+        result['stationary_report']=times['last_reported']>times['last_updated']
+    value=state.get('state')
+    if value in (None,'','unavailable','unknown'):result['result']='state_unavailable';return result
+    if result['timestamp_basis']=='none':result['result']='timestamp_missing';return result
+    if selected not in times:result['result']='timestamp_invalid';return result
+    delta=(now-times[selected]).total_seconds()
+    if delta<0:result['result']='timestamp_future';return result
+    if delta>age_limit:result['result']='timestamp_stale';return result
+    if unit in (None,'') and unit_override=='auto':result['result']='unit_missing';return result
+    if unit not in (None,'') and unit_override!='auto' and unit!=unit_override:result['result']='unit_conflict';return result
+    selected_unit=unit if unit not in (None,'') else unit_override
+    if not isinstance(selected_unit,str) or selected_unit not in UNITS:result['result']='unit_invalid';return result
+    if result['device_class']=='other':result['result']='device_class_invalid';return result
+    item=observation(kind,state,now,unit_override,age_limit)
+    result['result']='accepted' if item is not None and item.get('status')=='OK' else 'value_invalid'
+    return result
+
+
 def boundary_value(rows, when):
     """An exact value, or equal valid indices immediately bracketing it.
 

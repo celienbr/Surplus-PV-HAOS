@@ -145,7 +145,7 @@ class PVValue:
  def summary(self):
   rows=self.db.execute('SELECT start_us,end_us,pv,self_kwh,export_kwh,buy,sell FROM pv140_intervals ORDER BY start_us').fetchall()
   if not rows:return {'status':'unavailable','reason':'Aucun intervalle couvert'}
-  pv=own=sold=own_cost=sale=missing=go=go_unknown=Decimal(0);imported=import_cost=Decimal(0);import_missing=import_unpriced=0;gaps=0;previous=None;provisional=0;quarters={}
+  pv=own=sold=own_cost=sale=missing=go=go_unknown=Decimal(0);imported=import_cost=Decimal(0);import_missing=import_unpriced=0;gaps=0;previous=None;provisional=0;quarters={};last_applied=None
   has_import=bool(self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pv143_import'").fetchone())
   for a,b,p,c,e,buy,sell in rows:
    if previous is not None and a!=previous:gaps+=1
@@ -159,7 +159,7 @@ class PVValue:
     if buy is None:
      if volume>0:import_unpriced+=1
     else:import_cost+=volume*Decimal(buy)
-   quarter=self.db.execute('SELECT final_rate FROM pv140_quarterly WHERE start_us=?',(a,)).fetchone()
+   quarter=self.db.execute('SELECT final_rate,source FROM pv140_quarterly WHERE start_us=?',(a,)).fetchone()
    if quarter is not None:
     local=datetime.fromtimestamp(a/1000000,timezone.utc).astimezone(ZoneInfo('Europe/Zurich'))
     key=(local.year,(local.month-1)//3+1)
@@ -175,13 +175,31 @@ class PVValue:
    record=self.db.execute('SELECT eligible,rate FROM pv140_go WHERE start_us=?',(a,)).fetchone()
    if record is None or (record[0] and record[1] is None):go_unknown+=e
    elif record[0]:go+=e*Decimal(record[1])
+   last_applied={'start_us':a,'end_us':b,'pv_kwh':str(p),'export_kwh':str(e),
+                 'import_kwh':record_import[0] if record_import else None,'buy_chf_kwh':buy,
+                 'sell_chf_kwh':sell,'sell_basis':'quarterly_final' if quarter and quarter[0] is not None else 'quarterly_provisional' if quarter else 'configured',
+                 'go_eligible':bool(record[0]) if record else None,'go_chf_kwh':record[1] if record and record[0] else None}
   has_daily=bool(self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pv140_daily'").fetchone())
   daily_count=self.db.execute('SELECT count(*) FROM pv140_daily').fetchone()[0] if has_daily else 0
+  if last_applied is not None:
+   daily_source=None
+   if has_daily:
+    cols={r[1] for r in self.db.execute('PRAGMA table_info(pv140_daily)')}
+    row=self.db.execute('SELECT '+('source' if 'source' in cols else "'index journaliers'")+' FROM pv140_daily WHERE start_us=?',(last_applied['start_us'],)).fetchone()
+    if row:daily_source=row[0]
+   last_applied['method']=daily_source or 'quarts couverts'
+   last_applied['coverage_seconds']=(last_applied['end_us']-last_applied['start_us'])/1000000
+   last_applied['import_coverage']='qualified' if last_applied['import_kwh'] is not None else 'missing'
+   last_applied['export_coverage']='qualified'
+   if last_applied['sell_basis']=='quarterly_final':
+    from .ofen_reference_140 import URL
+    last_applied['sell_origin']='ofen' if quarter and quarter[1]==URL else 'other'
+   else:last_applied['sell_origin']='configured'
   methods=([r[0] for r in self.db.execute('SELECT DISTINCT source FROM pv140_daily ORDER BY source')] if has_daily and daily_count and 'source' in {r[1] for r in self.db.execute('PRAGMA table_info(pv140_daily)')} else (["index journaliers"] if daily_count else []))+(["quarts couverts"] if len(rows)>daily_count else [])
   quarterly_rates=[{'year':year,'quarter':q,'provisional_rates':sorted(g['provisional_rates'],key=Decimal),'provisional_unpriced':g['provisional_unpriced'],'final_rates':sorted(g['final_rates'],key=Decimal)} for (year,q),g in sorted(quarters.items())]
   comparable=not (import_missing or import_unpriced or missing or go_unknown)
   financial={'import_kwh':str(imported) if not import_missing else None,'house_kwh':str(own+imported) if not import_missing else None,'self_ratio':str(own/pv) if pv>0 else None,'autonomy_ratio':str(own/(own+imported)) if not import_missing and own+imported>0 else None,'import_missing_periods':import_missing,'import_unpriced_periods':import_unpriced,'purchase_chf':str(import_cost) if not (import_missing or import_unpriced) else None,'comparison_chf':str(import_cost-own_cost-sale-go) if comparable else None,'net_bill_chf':str(import_cost-sale-go) if comparable else None}
-  return {**financial,'methods':methods,'quarterly_rates':quarterly_rates,'status':'partial' if gaps or missing or go_unknown else 'complete','start_us':rows[0][0],'end_us':rows[-1][1],'gaps':gaps,'provisional_intervals':provisional,'quarter_final_rates':[r[0] for r in self.db.execute('SELECT DISTINCT final_rate FROM pv140_quarterly WHERE final_rate IS NOT NULL ORDER BY final_rate')],'pv_kwh':str(pv),'self_kwh':str(own),'export_kwh':str(sold),'self_chf':str(own_cost),'sale_chf':str(sale),'go_chf':str(go),'go_unknown_kwh':str(go_unknown),'total_chf':str(own_cost+sale+go),'unpriced_kwh':str(missing)}
+  return {**financial,'last_applied':last_applied,'methods':methods,'quarterly_rates':quarterly_rates,'status':'partial' if gaps or missing or go_unknown else 'complete','start_us':rows[0][0],'end_us':rows[-1][1],'gaps':gaps,'provisional_intervals':provisional,'quarter_final_rates':[r[0] for r in self.db.execute('SELECT DISTINCT final_rate FROM pv140_quarterly WHERE final_rate IS NOT NULL ORDER BY final_rate')],'pv_kwh':str(pv),'self_kwh':str(own),'export_kwh':str(sold),'self_chf':str(own_cost),'sale_chf':str(sale),'go_chf':str(go),'go_unknown_kwh':str(go_unknown),'total_chf':str(own_cost+sale+go),'unpriced_kwh':str(missing)}
 
 def collect_replay(ledger, slots, *, topology_verified, effective_at, buy, sell, go_eligible, go_rate):
  """Import only complete replay quarters after explicit rate configuration.

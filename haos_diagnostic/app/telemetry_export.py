@@ -148,6 +148,63 @@ def pv_gains_140(payload):
         result[field]=val
     return result
 
+def index_valuation(payload):
+    """One applied fixed/quarterly rate and qualified deltas; never a price series."""
+    data=obj(obj(payload).get('last_applied'));out={}
+    for key in ('start_us','end_us'):
+        value=data.get(key)
+        try:out[key[:-3]+'_at']=stamp(value/1000000) if type(value) is int and 0<=value<=4102444800000000 else None
+        except (ValueError,OverflowError,OSError):out[key[:-3]+'_at']=None
+    if not out.get('start_at') or not out.get('end_at') or out['start_at']>=out['end_at']:return None
+    for key in ('pv_kwh','export_kwh','import_kwh','buy_chf_kwh','sell_chf_kwh','go_chf_kwh'):
+        value=data.get(key)
+        try:
+            n=float(value) if type(value) is str and len(value)<=48 else None
+            out[key]=n if n is not None and math.isfinite(n) and (-10<=n<=10 if key.endswith('chf_kwh') else 0<=n<=2400) else None
+        except (ValueError,OverflowError):out[key]=None
+    out['method']=data.get('method') if data.get('method') in ('index journaliers','bilan figé estimé','quarts couverts') else None
+    out['coverage_seconds']=num(data.get('coverage_seconds'),0,90000)
+    out['import_coverage']=data.get('import_coverage') if data.get('import_coverage') in ('qualified','missing') else None
+    out['export_coverage']=data.get('export_coverage') if data.get('export_coverage') in ('qualified','missing') else None
+    out['sell_origin']=data.get('sell_origin') if data.get('sell_origin') in ('ofen','configured','other') else None
+    out['go_eligible']=flag(data.get('go_eligible'))
+    out['sell_basis']=data.get('sell_basis') if data.get('sell_basis') in ('configured','quarterly_provisional','quarterly_final') else None
+    return out
+
+def grid_index_probe(payload,valuation=None,valuation_checked_at=None):
+    """Allowlist compact poll diagnostics; no raw readings or entity identifiers."""
+    raw=obj(obj(payload).get('grid_index_probe'));poller=raw.get('poller')
+    pollers=('not_started','configuration_disabled','client_missing','history_missing','running')
+    checked=parse_stamp(valuation_checked_at)
+    safe=None
+    if isinstance(valuation,dict):
+        begin=parse_stamp(valuation.get('start_at'));end=parse_stamp(valuation.get('end_at'))
+        if begin and end and begin<end:
+            safe={'start_at':stamp(begin.timestamp()),'end_at':stamp(end.timestamp())}
+            for key in ('pv_kwh','export_kwh','import_kwh'):safe[key]=exact_num(valuation.get(key),0,2400)
+            for key in ('buy_chf_kwh','sell_chf_kwh','go_chf_kwh'):safe[key]=exact_num(valuation.get(key),-10,10)
+            safe['coverage_seconds']=num(valuation.get('coverage_seconds'),0,90000)
+            safe['go_eligible']=flag(valuation.get('go_eligible'))
+            for key,allowed in (('method',('index journaliers','bilan figé estimé','quarts couverts')),('import_coverage',('qualified','missing')),('export_coverage',('qualified','missing')),('sell_origin',('ofen','configured','other')),('sell_basis',('configured','quarterly_provisional','quarterly_final'))):
+                safe[key]=valuation.get(key) if valuation.get(key) in allowed else None
+    result={'poller':poller if poller in pollers else 'source_unavailable','indices':{},'valuation':safe,'valuation_checked_at':stamp(checked.timestamp()) if checked else None}
+    valid_results=('not_attempted','not_found','http_error','read_error','invalid_response','entity_mismatch','state_unavailable','timestamp_missing','timestamp_invalid','timestamp_future','timestamp_stale','unit_missing','unit_conflict','unit_invalid','device_class_invalid','value_invalid','accepted','diagnostic_error','observation_error')
+    for kind in ('grid_import','grid_export'):
+        item=obj(obj(raw.get('indices')).get(kind));row={}
+        for key in ('attempted_at','last_reported','last_updated'):
+            at=parse_stamp(item.get(key));row[key]=stamp(at.timestamp()) if at else None
+        row['api_result']=item.get('api_result') if item.get('api_result') in ('ok','not_found','http_error','read_error') else None
+        row['result']=item.get('result') if item.get('result') in valid_results else 'not_attempted'
+        row['unit']=item.get('unit') if item.get('unit') in ('Wh','kWh','absent','other') else None
+        row['unit_basis']=item.get('unit_basis') if item.get('unit_basis') in ('HA','explicit','none') else None
+        row['device_class']=item.get('device_class') if item.get('device_class') in ('energy','absent','other') else None
+        row['timestamp_basis']=item.get('timestamp_basis') if item.get('timestamp_basis') in ('last_reported','last_updated','none') else None
+        row['age_s']=num(item.get('age_s'),-86400,31536000);row['stationary_report']=flag(item.get('stationary_report'))
+        row['persisted']=item.get('persisted') if item.get('persisted') in ('not_attempted','pending','stored_or_duplicate','write_error') else 'not_attempted'
+        result['indices'][kind]=row
+    return result
+
+
 def cumulative_135(payload):
     """Explicitly allowlisted aggregate; never return raw API fields."""
     body = obj(payload)
@@ -493,6 +550,16 @@ def latest_blob(sample, energy, t, lost, exceptional, diagnostics=None):
     if len(encoded) > 16 * 1024 and isinstance(energy, dict) and 'pv_home' in energy:
         body['energy_estimates'] = {k: v for k, v in energy.items() if k not in ('pv_home', 'pv_home_status')}
         encoded = json.dumps(body, allow_nan=False, separators=(",", ":"), sort_keys=True).encode()
+    if len(encoded)>16*1024 and isinstance(diagnostics,dict) and 'grid_index_probe' in diagnostics:
+        # Preserve the compact index evidence under transport pressure. Older
+        # optional aggregates remain in the local queue/archives, not this summary.
+        body['diagnostics']={'grid_index_probe':diagnostics['grid_index_probe'],'summary_truncated':True}
+        body['energy_estimates']=None
+        encoded=json.dumps(body,allow_nan=False,separators=(',',':'),sort_keys=True).encode()
+        if len(encoded)>16*1024:
+            body['sample']={k:sample.get(k) for k in ('sample_at','available','version') if isinstance(sample,dict) and k in sample}
+            body['exceptional']=False
+            encoded=json.dumps(body,allow_nan=False,separators=(',',':'),sort_keys=True).encode()
     return encoded
 
 
@@ -907,6 +974,8 @@ def main(option_file=Path("/data/options.json"), data=Path("/data/surplus_pv_tel
         Thread(target=usb_export.loop, args=(data, stop), daemon=True).start()
     print(f"Surplus PV telemetry: {'export opt-in' if enabled else 'local preview only'}", flush=True)
     previous_health = None
+    index_value_cache = None
+    index_value_checked_at = None
     misses = 0
     next_read = 0
     try:
@@ -945,8 +1014,12 @@ def main(option_file=Path("/data/options.json"), data=Path("/data/surplus_pv_tel
                     diagnostic['bkw_collection'] = {'status':'unavailable'}
                 diagnostic['comfort'] = comfort_diagnostic(energy)
                 if extra:
-                    pv_gains = pv_gains_140(src.read('pv_gains'))
+                    raw_gains=src.read('pv_gains')
+                    pv_gains = pv_gains_140(raw_gains)
+                    index_value_cache=index_valuation(raw_gains)
+                    index_value_checked_at=stamp(time.time()) if isinstance(raw_gains,dict) else None
                     if pv_gains is not None: diagnostic['pv_gains_140'] = pv_gains
+                diagnostic['grid_index_probe']=grid_index_probe(payload,index_value_cache,index_value_checked_at)
                 if cumulative is not None:
                     diagnostic['cumulative_135'] = cumulative
                 local.record(t, row, alarms.observe(row), energy,
