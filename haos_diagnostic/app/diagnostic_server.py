@@ -41,7 +41,7 @@ from .display_estimates import indicative_display
 from .interval_display_energy import daily_interval_estimate
 from .boiler_energy import BoilerEnergy, Reading, dac_reading, meter_reading
 from .pv_actual import PVAcquisition, read_observation
-from .grid_indices import daily_counter_bars, enabled as grid_indices_enabled, observation as index_observation, SENSORS as GRID_INDICES
+from .grid_indices import daily_counter_bars, enabled as grid_indices_enabled, observation as index_observation, index_probe, SENSORS as GRID_INDICES
 from .energy_balance import DailyEnergyBalance, synchronized_sample
 from .daily_comfort_goal import DailyComfortGoal, DailyEnergySnapshots
 from .gp8600 import make_dac, number
@@ -352,6 +352,7 @@ class Diagnostic:
         self.trace_balance = (None, None)
         self.trace_pv = {}
         self.trace_indices = {}
+        self.grid_index_probe = {'poller':'not_started','indices':{}}
         configured_options = dict(options)
         configured_options.pop("requested_mode", None)
         settings_existed = (self.user_settings_path is not None and
@@ -2716,7 +2717,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.1.24",
+            "version": "1.1.25",
             "curve_smooth_active": self.curve_smooth_active if self.output.power_curve is not None else None,
             "curve_smooth_next": self.curve_smooth_next,
             "weather_toggle_token": self.weather_toggle_token,
@@ -2848,30 +2849,44 @@ class Diagnostic:
             LOG.exception('Objectif quotidien de confort indisponible')
 
     def poll_grid_indices(self):
-        """The optional display worker must not delay power or comfort sampling."""
+        """Read canonical indices only; diagnostic metadata never affects control."""
+        from urllib.error import HTTPError
         history = self.pv_actual.history
         if self.client is None or history is None or not history.exists or not grid_indices_enabled(self.options):
+            reason = ('configuration_disabled' if not grid_indices_enabled(self.options) else
+                      'client_missing' if self.client is None else 'history_missing')
+            self.grid_index_probe={'poller':reason,'indices':{}}
             return
-        observed = []
-        for kind, entity in GRID_INDICES.items():
+        observed=[];probes={};override=self.options['gplugk_energy_index_unit'];limit=min(180,self.options['pv_actual_max_age_seconds'])
+        for kind,entity in GRID_INDICES.items():
+            state=None;api='ok'
+            try:state=self.client.get_state(entity)
+            except HTTPError as error:api='not_found' if error.code==404 else 'http_error'
+            except (OSError,ValueError,RuntimeError,TypeError):api='read_error'
+            now=datetime.now(timezone.utc)
+            try:probe=index_probe(kind,state,now,override,limit,api_result=api)
+            except Exception:
+                # Passive diagnostics must not stop the existing index reader.
+                probe={'attempted_at':now.isoformat(),'api_result':api,'result':'diagnostic_error','persisted':'not_attempted'}
             try:
-                state = self.client.get_state(entity)
-                item = index_observation(kind, state, datetime.now(timezone.utc),
-                                         self.options['gplugk_energy_index_unit'],
-                                         min(180, self.options['pv_actual_max_age_seconds']))
-                if item is not None:
-                    observed.append(item)
+                item=index_observation(kind,state,now,override,limit) if api=='ok' else None
             except (OSError, ValueError, RuntimeError, TypeError):
-                continue
+                item=None
+                probe['result']='observation_error'
+            if item is not None:observed.append(item);probe['persisted']='pending'
+            probes[kind]=probe
         if self.trace_enabled:
-            self.trace_indices = {key: value for item in observed for key, value in (
-                (item['kind']+'_kwh', item['value'] if item['status']=='OK' else None),
-                (item['kind']+'_at', item['at']))}
+            self.trace_indices={key:value for item in observed for key,value in (
+                (item['kind']+'_kwh',item['value'] if item['status']=='OK' else None),
+                (item['kind']+'_at',item['at']))}
         if observed:
             try:
                 history.record(observed)
-            except (OSError, ValueError, sqlite3.Error):
+                for item in observed:probes[item['kind']]['persisted']='stored_or_duplicate'
+            except (OSError,ValueError,sqlite3.Error):
+                for item in observed:probes[item['kind']]['persisted']='write_error'
                 LOG.warning('Index réseau non archivés')
+        self.grid_index_probe={'poller':'running','indices':probes}
 
     def observe_boiler_energy(self):
         energy = self.boiler_energy
@@ -3290,6 +3305,7 @@ def handler_factory(diag: Diagnostic):
                 result = read_existing(runtime.ledger_path.with_name('surplus_pv_gain_total.sqlite3') if runtime else None)
                 result['collector'] = getattr(getattr(diag, 'pv_gain_runtime', None), 'status', 'unavailable')
                 result['index_diagnostics'] = getattr(getattr(diag, 'pv_gain_runtime', None), 'index_diagnostics', [])
+                result['grid_index_probe'] = getattr(diag, 'grid_index_probe', {'poller':'not_started','indices':{}})
                 result['ofen'] = getattr(getattr(diag, 'pv_gain_runtime', None), 'ofen_status', 'unavailable')
                 if result.get('status') == 'complete' and result['collector'] in ('partial', 'source_incomplete', 'source_unavailable'):
                     result['status'] = 'partial'
@@ -3597,6 +3613,7 @@ def handler_factory(diag: Diagnostic):
                         "requested_boiler_w", "control_state", "comfort")}
                     state['control_decision'] = control_decision
                     state['decision_trace_v2'] = trace
+                    state['grid_index_probe'] = getattr(diag, 'grid_index_probe', {'poller':'not_started','indices':{}})
                     if getattr(diag, 'trace_enabled', False):
                         profile = profile or {}
                         state['forecast_diagnostic'] = {
@@ -3785,6 +3802,10 @@ def main():
             diag.pv_gain_runtime.start()
     except Exception:
         LOG.warning("Cumul des économies indisponible; régulation inchangée")
+    if not grid_indices_enabled(diag.options):
+        diag.grid_index_probe = {'poller':'configuration_disabled','indices':{}}
+    elif client is None:
+        diag.grid_index_probe = {'poller':'client_missing','indices':{}}
     if grid_indices_enabled(diag.options) and client is not None:
         def grid_index_loop():
             while not stop.is_set():
