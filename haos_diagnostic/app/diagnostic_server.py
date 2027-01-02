@@ -2716,7 +2716,7 @@ class Diagnostic:
                            'NON_VERIFIABLE' if 'NON_VERIFIABLE' in states or reasons else 'OK')
         health['reasons'] = reasons
         return {
-            "version": "1.1.23",
+            "version": "1.1.24",
             "curve_smooth_active": self.curve_smooth_active if self.output.power_curve is not None else None,
             "curve_smooth_next": self.curve_smooth_next,
             "weather_toggle_token": self.weather_toggle_token,
@@ -3289,6 +3289,7 @@ def handler_factory(diag: Diagnostic):
                 runtime = getattr(diag, 'cumul_runtime', None)
                 result = read_existing(runtime.ledger_path.with_name('surplus_pv_gain_total.sqlite3') if runtime else None)
                 result['collector'] = getattr(getattr(diag, 'pv_gain_runtime', None), 'status', 'unavailable')
+                result['index_diagnostics'] = getattr(getattr(diag, 'pv_gain_runtime', None), 'index_diagnostics', [])
                 result['ofen'] = getattr(getattr(diag, 'pv_gain_runtime', None), 'ofen_status', 'unavailable')
                 if result.get('status') == 'complete' and result['collector'] in ('partial', 'source_incomplete', 'source_unavailable'):
                     result['status'] = 'partial'
