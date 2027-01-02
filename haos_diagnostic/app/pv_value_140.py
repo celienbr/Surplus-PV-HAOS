@@ -22,6 +22,7 @@ class PVValue:
   db.execute('CREATE TABLE IF NOT EXISTS pv140_go (start_us INTEGER PRIMARY KEY, eligible INTEGER NOT NULL, rate TEXT)')
   db.execute('CREATE TABLE IF NOT EXISTS pv140_intervals (start_us INTEGER PRIMARY KEY, end_us INTEGER NOT NULL, pv TEXT NOT NULL, self_kwh TEXT NOT NULL, export_kwh TEXT NOT NULL, buy TEXT, sell TEXT)')
   db.execute("CREATE TABLE IF NOT EXISTS pv140_daily (start_us INTEGER PRIMARY KEY, source TEXT NOT NULL DEFAULT 'index journaliers')")
+  db.execute('CREATE TABLE IF NOT EXISTS pv143_import (start_us INTEGER PRIMARY KEY,end_us INTEGER NOT NULL,kwh TEXT NOT NULL)')
   if 'source' not in {row[1] for row in db.execute('PRAGMA table_info(pv140_daily)')}:db.execute("ALTER TABLE pv140_daily ADD COLUMN source TEXT NOT NULL DEFAULT 'index journaliers'")
  def set_rates(self,at,*,buy,sell,go_eligible,go_rate,quarterly_confirmed=False):
   """Store immutable prospective rates. Caller supplies current effective instant."""
@@ -93,6 +94,21 @@ class PVValue:
     self.db.execute('INSERT INTO pv140_go VALUES (?,?,?)',(a,int(go_eligible),go_rate))
     if quarterly:self.db.execute('INSERT INTO pv140_quarterly VALUES (?,NULL,NULL)',(a,))
   return True
+ def record_import(self,start,end,kwh):
+  """Persist a qualified import on exactly an existing valuation period."""
+  a,b=stamp(start),stamp(end);value=number(kwh,0,Decimal('2400'))
+  with self.db:
+   interval=self.db.execute('SELECT end_us FROM pv140_intervals WHERE start_us=?',(a,)).fetchone()
+   if interval is None or interval[0]!=b:raise ValueError('Période import non comparable')
+   old=self.db.execute('SELECT end_us,kwh FROM pv143_import WHERE start_us=?',(a,)).fetchone()
+   if old:
+    if b<old[0] or (b>old[0] and value<Decimal(old[1])):raise ValueError('Index import non monotone')
+    if b==old[0]:
+     if value!=Decimal(old[1]):raise ValueError('Index import contradictoire')
+     return False
+    self.db.execute('UPDATE pv143_import SET end_us=?,kwh=? WHERE start_us=?',(b,str(value),a))
+   else:self.db.execute('INSERT INTO pv143_import VALUES (?,?,?)',(a,b,str(value)))
+  return True
  def record_go(self,start,eligible,rate):
   """Freeze eligibility and rate per interval, independently of energy sale."""
   key=stamp(start)
@@ -129,12 +145,20 @@ class PVValue:
  def summary(self):
   rows=self.db.execute('SELECT start_us,end_us,pv,self_kwh,export_kwh,buy,sell FROM pv140_intervals ORDER BY start_us').fetchall()
   if not rows:return {'status':'unavailable','reason':'Aucun intervalle couvert'}
-  pv=own=sold=own_cost=sale=missing=go=go_unknown=Decimal(0);gaps=0;previous=None;provisional=0;quarters={}
+  pv=own=sold=own_cost=sale=missing=go=go_unknown=Decimal(0);imported=import_cost=Decimal(0);import_missing=import_unpriced=0;gaps=0;previous=None;provisional=0;quarters={}
+  has_import=bool(self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pv143_import'").fetchone())
   for a,b,p,c,e,buy,sell in rows:
    if previous is not None and a!=previous:gaps+=1
    previous=b;p,c,e=map(Decimal,(p,c,e));pv+=p;own+=c;sold+=e
    if buy is None:missing+=c
    else:own_cost+=c*Decimal(buy)
+   record_import=self.db.execute('SELECT kwh FROM pv143_import WHERE start_us=? AND end_us=?',(a,b)).fetchone() if has_import else None
+   if record_import is None:import_missing+=1
+   else:
+    volume=Decimal(record_import[0]);imported+=volume
+    if buy is None:
+     if volume>0:import_unpriced+=1
+    else:import_cost+=volume*Decimal(buy)
    quarter=self.db.execute('SELECT final_rate FROM pv140_quarterly WHERE start_us=?',(a,)).fetchone()
    if quarter is not None:
     local=datetime.fromtimestamp(a/1000000,timezone.utc).astimezone(ZoneInfo('Europe/Zurich'))
@@ -155,7 +179,9 @@ class PVValue:
   daily_count=self.db.execute('SELECT count(*) FROM pv140_daily').fetchone()[0] if has_daily else 0
   methods=([r[0] for r in self.db.execute('SELECT DISTINCT source FROM pv140_daily ORDER BY source')] if has_daily and daily_count and 'source' in {r[1] for r in self.db.execute('PRAGMA table_info(pv140_daily)')} else (["index journaliers"] if daily_count else []))+(["quarts couverts"] if len(rows)>daily_count else [])
   quarterly_rates=[{'year':year,'quarter':q,'provisional_rates':sorted(g['provisional_rates'],key=Decimal),'provisional_unpriced':g['provisional_unpriced'],'final_rates':sorted(g['final_rates'],key=Decimal)} for (year,q),g in sorted(quarters.items())]
-  return {'methods':methods,'quarterly_rates':quarterly_rates,'status':'partial' if gaps or missing or go_unknown else 'complete','start_us':rows[0][0],'end_us':rows[-1][1],'gaps':gaps,'provisional_intervals':provisional,'quarter_final_rates':[r[0] for r in self.db.execute('SELECT DISTINCT final_rate FROM pv140_quarterly WHERE final_rate IS NOT NULL ORDER BY final_rate')],'pv_kwh':str(pv),'self_kwh':str(own),'export_kwh':str(sold),'self_chf':str(own_cost),'sale_chf':str(sale),'go_chf':str(go),'go_unknown_kwh':str(go_unknown),'total_chf':str(own_cost+sale+go),'unpriced_kwh':str(missing)}
+  comparable=not (import_missing or import_unpriced or missing or go_unknown)
+  financial={'import_kwh':str(imported) if not import_missing else None,'house_kwh':str(own+imported) if not import_missing else None,'self_ratio':str(own/pv) if pv>0 else None,'autonomy_ratio':str(own/(own+imported)) if not import_missing and own+imported>0 else None,'import_missing_periods':import_missing,'import_unpriced_periods':import_unpriced,'purchase_chf':str(import_cost) if not (import_missing or import_unpriced) else None,'comparison_chf':str(import_cost-own_cost-sale-go) if comparable else None,'net_bill_chf':str(import_cost-sale-go) if comparable else None}
+  return {**financial,'methods':methods,'quarterly_rates':quarterly_rates,'status':'partial' if gaps or missing or go_unknown else 'complete','start_us':rows[0][0],'end_us':rows[-1][1],'gaps':gaps,'provisional_intervals':provisional,'quarter_final_rates':[r[0] for r in self.db.execute('SELECT DISTINCT final_rate FROM pv140_quarterly WHERE final_rate IS NOT NULL ORDER BY final_rate')],'pv_kwh':str(pv),'self_kwh':str(own),'export_kwh':str(sold),'self_chf':str(own_cost),'sale_chf':str(sale),'go_chf':str(go),'go_unknown_kwh':str(go_unknown),'total_chf':str(own_cost+sale+go),'unpriced_kwh':str(missing)}
 
 def collect_replay(ledger, slots, *, topology_verified, effective_at, buy, sell, go_eligible, go_rate):
  """Import only complete replay quarters after explicit rate configuration.
@@ -181,6 +207,7 @@ def collect_replay(ledger, slots, *, topology_verified, effective_at, buy, sell,
    skipped+=1;continue
   new=ledger.record(at,at+timedelta(minutes=15),p,p-e,e,buy,sell)
   ledger.record_go(at,go_eligible,go_rate)
+  ledger.record_import(at,at+timedelta(minutes=15),row['import_kwh'])
   contract=ledger.db.execute('SELECT quarterly FROM pv140_contract WHERE at_us<=? ORDER BY at_us DESC LIMIT 1',(a,)).fetchone()
   if contract and contract[0]:ledger.mark_quarterly(at,contract_confirmed=True,minimum_confirmed=True)
   if new:accepted+=1
