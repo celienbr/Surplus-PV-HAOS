@@ -44,6 +44,7 @@ jobs:
           docker run --rm --network none -v "$PWD:/source:ro" -e PYTHONPATH=/source -e PYTHONDONTWRITEBYTECODE=1 --entrypoint python "spv-validation:$version" -m unittest discover -s /source/tests -p 'test_weather*_139.py' -v
           docker run --rm --network none -v "$PWD:/source:ro" -e PYTHONPATH=/source -e PYTHONDONTWRITEBYTECODE=1 --entrypoint python "spv-validation:$version" -m unittest discover -s /source/tests -p 'test_*140.py' -v
           docker run --rm --network none -v "$PWD:/source:ro" -e PYTHONPATH=/source:/source/tests -e PYTHONDONTWRITEBYTECODE=1 --entrypoint python "spv-validation:$version" -m unittest tests.test_ack_origin_142 tests.test_grid_indices_bars -v
+          docker run --rm --network none -v "$PWD:/source:ro" -e PYTHONPATH=/source:/source/tests -e PYTHONDONTWRITEBYTECODE=1 --entrypoint python "spv-validation:$version" -m unittest tests.test_gains_costs_143 -v
   mobile:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -76,6 +77,7 @@ jobs:
           node .github/tests/check_mobile_138.js
           node tests/test_pv_gains_ui_140.cjs
           node .github/tests/check_mobile_140.js
+          node tests/test_gains_costs_143_ui.cjs
           node tests/test_unknown_origin_142.js
           node tests/test_pv_gains_config_140.cjs
           node .github/tests/check_pv_gains_config_140.js

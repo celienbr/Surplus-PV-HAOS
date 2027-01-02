@@ -1,3 +1,9 @@
+# 1.1.24 — Gains et coûts
+
+- Présente les achats réseau, le solde gains/coûts et la facture variable nette comme deux indicateurs distincts, sur des périodes communes qualifiées.
+- Réutilise les index cumulés d’import et d’injection, sans rétrovalorisation ; l’import ou le tarif manquant laisse les montants comparatifs indisponibles. Autoconsommation et autonomie restent estimatives et limitées aux périodes couvertes.
+- Ajoute un diagnostic borné des sources d’index, sans relevés bruts. Qualification synthétique ; couverture terrain et retour arrière physique restent à vérifier. Frais fixes et taxes non renseignées exclus.
+
 # 1.1.23 — Gains PV et provenance boiler
 
 - Valorisation prospective à partir des index journaliers Solarman et gPlugK lorsque les bornes sont démontrées ; bilan figé compatible en repli estimé, périodes manquantes signalées.

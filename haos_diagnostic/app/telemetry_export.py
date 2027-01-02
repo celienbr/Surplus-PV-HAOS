@@ -128,11 +128,22 @@ def pv_gains_140(payload):
     allowed=('available','partial','source_incomplete','source_unavailable','topology_unconfirmed','unconfigured','waiting','unavailable')
     result['collector']=body.get('collector') if body.get('collector') in allowed else 'unavailable'
     gaps=body.get('gaps');result['gaps']=gaps if type(gaps) is int and 0<=gaps<=1000000 else None
-    for field in ('pv_kwh','self_kwh','export_kwh','unpriced_kwh','go_unknown_kwh','self_chf','sale_chf','go_chf','total_chf'):
+    for key in ('import_missing_periods','import_unpriced_periods'):
+        value=body.get(key);result[key]=value if type(value) is int and 0<=value<=1000000 else None
+    reasons=('configuration_incomplete','period_not_started','history_unavailable','solar_absent','export_absent','tariff_absent','no_common_bounds','frozen_fallback','import_incomplete','bounds_partial','covered')
+    diagnostics=body.get('index_diagnostics');result['index_diagnostics']=[]
+    if isinstance(diagnostics,list):
+        for item in diagnostics[-2:]:
+            if not isinstance(item,dict) or item.get('reason') not in reasons or not isinstance(item.get('day'),str) or not re.fullmatch(r'20[0-9]{2}-[0-9]{2}-[0-9]{2}',item['day']):continue
+            entry={'day':item['day'],'reason':item['reason']}
+            for key in ('solar_valid','export_valid','import_valid','invalid'):
+                value=item.get(key);entry[key]=value if type(value) is int and 0<=value<=100000 else None
+            result['index_diagnostics'].append(entry)
+    for field in ('pv_kwh','self_kwh','export_kwh','unpriced_kwh','go_unknown_kwh','self_chf','sale_chf','go_chf','total_chf','import_kwh','house_kwh','self_ratio','autonomy_ratio','purchase_chf','comparison_chf','net_bill_chf'):
         raw=body.get(field)
         try:
             val=float(raw) if type(raw) is str and len(raw)<=48 else None
-            if val is None or not math.isfinite(val) or abs(val)>1e12 or (field.endswith('_kwh') and val<0):val=None
+            if val is None or not math.isfinite(val) or abs(val)>1e12 or (field.endswith('_kwh') and val<0) or (field.endswith('_ratio') and not 0<=val<=1):val=None
         except (ValueError,OverflowError):val=None
         result[field]=val
     return result

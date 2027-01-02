@@ -21,7 +21,7 @@ def split_rates(rates,quarters,start,end):
 
 class Runtime:
  def __init__(self,path,stop,topology,reader=read,reference=None,daily_reader=None):
-  self.path=Path(path);self.stop=stop;self.topology=topology;self.reader=reader;self.lock=Lock();self.status='unconfigured';self.reference=reference;self.daily_reader=daily_reader;self.ofen_status='not_checked'
+  self.path=Path(path);self.stop=stop;self.topology=topology;self.reader=reader;self.lock=Lock();self.status='unconfigured';self.reference=reference;self.daily_reader=daily_reader;self.index_diagnostics=[];self.ofen_status='not_checked'
  def configure(self,command):
   if not isinstance(command,dict) or set(command) not in ({'buy','sell','go_eligible','go_rate'},{'buy','sell','go_eligible','go_rate','quarterly_confirmed'}):raise ValueError('Paramètres invalides')
   now=datetime.now(timezone.utc);now=now.replace(second=0,microsecond=0)+timedelta(minutes=(-now.minute)%15)
@@ -29,6 +29,7 @@ class Runtime:
    PVValue(db).set_rates(now,**command)
   self.status='waiting'
  def collect_once(self,now=None):
+  self.index_diagnostics=[]
   if not self.topology():self.status='topology_unconfirmed';return
   if not self.path.is_file():self.status='unconfigured';return
   now=now or datetime.now(timezone.utc)
@@ -50,7 +51,14 @@ class Runtime:
       rates=split_rates(base,quarters,start,end)
       try:daily=self.daily_reader(day,now,rates)
       except (OSError,ValueError,TypeError,sqlite3.Error):daily={'periods':[],'incomplete':True}
-      for period in daily.get('periods',[]):ledger.record_period(**period)
+      for item in daily.get('imports',[]):
+       try:ledger.record_import(**item)
+       except ValueError:incomplete=True
+      info=daily.get('diagnostic')
+      if isinstance(info,dict):self.index_diagnostics.append({'day':day.isoformat(),**info})
+      for period in daily.get('periods',[]):
+       item=dict(period);incoming=item.pop('import_kwh',None);ledger.record_period(**item)
+       if incoming is not None:ledger.record_import(item['start'],item['end'],incoming)
       if daily.get('periods'):
        readable=True;incomplete=incomplete or daily.get('incomplete',True);continue
       if db.execute('SELECT 1 FROM pv140_daily d JOIN pv140_intervals i ON i.start_us=d.start_us WHERE i.start_us<? AND i.end_us>? LIMIT 1',(us(end),us(start))).fetchone():
